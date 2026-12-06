@@ -16,21 +16,25 @@
 
 **Contributions welcome.** Ideas, questions, bug reports and code are all welcome. Topics where help is especially wanted are collected in the [Discussions](https://github.com/i3cm-org/i3cm-base/discussions). The [documentation](https://github.com/i3cm-org/i3cm-base/tree/main/docs) explains the concepts.
 
-**This repository** is the `farben` module of [i3cm](https://github.com/i3cm-org/i3cm-base). Modules bring the business functions, such as tasks, documents and mail. The kernel provides objects, versions, rights and the interfaces for people and agents.
+**This repository** is the `colors` module of [i3cm](https://github.com/i3cm-org/i3cm-base). Modules bring the business functions, such as tasks, documents and mail. The kernel provides objects, versions, rights and the interfaces for people and agents.
 
 ## The color schemes module
+
+> **Status: planned.** The module is designed but not built yet. The quickstart above starts i3cm without it.
 
 Color schemes module for [i3cm](https://github.com/i3cm-org/i3cm-base). It defines how modules, surfaces, text and signals are colored, and makes that choice checkable.
 
 It provides:
 
 - the **color scheme** type, either a *base scheme* or a *signal scheme*; both are objects, can be cloned and are checked the same way;
-- a **base scheme** is an ordered color wheel of (by default) 24 colors in which neighbouring numbers are similar; a module is told apart by a start number far from those of other modules; colors are declared in OKLCH, sRGB is derived;
-- six **shade rules** per base scheme (much lighter to much darker, in OKLCH), fixed roles built from them (surface, selection, header, hover, pressed, border, text in module color), four or more **text colors** with a rule for which applies on which surface, and a **light and a dark variant** derived by rule, with a per-color lock;
+- a **base scheme** is an ordered color wheel of (by default) 24 colors in which neighboring numbers are similar; a module is told apart by a start number far from those of other modules; colors are declared in OKLCH, sRGB is derived;
+- six **shade rules** per base scheme (much lighter to much darker, in OKLCH), fixed roles built from them (surface, selection, header, hover, pressed, border, text in module color), four **text colors** with a rule for which applies on which surface, and a **light and a dark variant** derived by rule, with a per-color lock;
 - a **signal scheme** with 16 classes, the same for all modules, each with its own color and icon;
 - built-in schemes (read-only) that can be cloned and adapted, and **checks shown as live views**: text contrast, distance between module start numbers, surfaces that are hard to tell apart, appearance under color vision deficiencies, and values that had to be clipped to the sRGB gamut.
 
-Status: in preparation, no code yet.
+## Documentation
+
+Start at [docs/README.md](docs/README.md): [architecture](docs/architecture.md), [types](docs/developer/types.md), [operations](docs/developer/operations.md), [color rules](docs/developer/color-rules.md), [checks](docs/developer/checks.md), [user interface and icons](docs/developer/ui.md), [operation](docs/operator/README.md), [tenant administration](docs/tenant-admin/README.md) and the [architecture decisions](docs/decisions/README.md).
 
 ## License
 
