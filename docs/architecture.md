@@ -1,7 +1,5 @@
 # Architecture
 
-> **Status: planned.** Nothing on this page is built yet.
-
 ## Parts and who does what
 
 | Part | Provided by |

@@ -1,7 +1,5 @@
 # Tenant administration
 
-> **Status: planned.** Nothing on this page is built yet.
-
 ## What a tenant decides
 
 The tenant's choice is the object `colors:Config` in the room `colors`. Whoever holds the profile

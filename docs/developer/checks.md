@@ -1,7 +1,5 @@
 # Checks
 
-> **Status: planned.** Nothing on this page is built yet.
-
 Every check is a live view. It computes from the current state of the scheme and, where named,
 from the modules installed in the tenant. Nothing is stored. The `main` page shows the results
 for each scheme; agents and other modules read them through the operation `check`.

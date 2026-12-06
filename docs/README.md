@@ -2,11 +2,6 @@
 
 Reference documentation of the `colors` module of i3cm.
 
-> **Status: planned.** The module is designed but not built yet. The `main` branch
-> holds no module code so far. Every page here describes the planned design and is
-> marked *planned*. The pages are updated as the parts are built, and each part is
-> then marked as built. The design is in review, so names and details may still change.
-
 ## Where to start
 
 | You want to | Read |
@@ -39,10 +34,10 @@ Each person chooses their own scheme, light, dark or system mode, and high contr
 
 ## Requirements
 
-- **Kernel:** i3cm kernel 0.12 or later (*planned*). The module uses three things the 0.12
+- **Kernel:** i3cm kernel 0.12 or later. The module uses three things the 0.12
   kernel brings: module-tenant configuration, settings per person and module, and module start
   numbers in the manifest.
-- **Mandatory (*planned*):** The module is to be a mandatory module, active in every tenant.
+- **Mandatory:** The module is a mandatory module, active in every tenant.
 
 The kernel's documentation explains the concepts these pages build on:
 [architecture](https://github.com/i3cm-org/i3cm-base/blob/main/docs/architecture.md),

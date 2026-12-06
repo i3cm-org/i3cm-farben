@@ -1,7 +1,5 @@
 # Operation
 
-> **Status: planned.** No package is published yet.
-
 ## Installation
 
 `colors` is a mandatory module. It is part of the module set of an i3cm image and is active in
@@ -9,7 +7,7 @@ every tenant. There is nothing to install separately and nothing to activate.
 
 | Need | Value |
 |---|---|
-| Kernel | 0.12 or later (*planned*) |
+| Kernel | 0.12 or later |
 | Required modules | `base` |
 | Secrets, external services | none |
 | Network access | none |

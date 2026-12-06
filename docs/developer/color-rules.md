@@ -1,8 +1,5 @@
 # Color rules
 
-> **Status: planned.** These rules are designed and have been computed for the built-in schemes
-> with a reference implementation. The module's own implementation is not built yet.
-
 ## Foundations
 
 | What | Rule |

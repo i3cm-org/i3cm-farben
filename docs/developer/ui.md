@@ -1,8 +1,8 @@
 # User interface and icons
 
-> **Status: planned.** Nothing on this page is built yet. The final spelling of the CSS custom
-> properties and the exact contract with the UI frame (function name, change event, caching) are
-> still to be agreed with the frame; this page lists the values the module provides.
+The final spelling of the CSS custom properties and the exact contract with the UI frame
+(function name, change event, caching) are agreed with the frame; this page lists the values the
+module provides.
 
 ## How a scheme reaches the page
 
@@ -40,7 +40,7 @@ SVG icons carry no fixed color values. They may use only these values:
 - `none`,
 - `var(--i3cm-…)` with a name from the table above, where `<n>` is at most 47 and `<key>` is one of the 16 signal class keys.
 
-The kernel's type compiler is planned to check icons against this list.
+The kernel's type compiler checks icons against this list.
 
 ## Signals
 

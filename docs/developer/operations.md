@@ -1,7 +1,5 @@
 # Operations
 
-> **Status: planned.** Nothing on this page is built yet. Names may still change in review.
-
 The operations are called like the operations of any other module: `POST /v1/modules/colors/ops/{op}`
 with the parameters as a JSON body, for example `POST /v1/modules/colors/ops/clone` with
 `{"source": "<id>", "title": "Our colors"}`. Ids are object ids. Errors have the kernel's form,

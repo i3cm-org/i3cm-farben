@@ -3,7 +3,7 @@
 Decisions that shape the module, in the format of MADR (Markdown Architectural Decision
 Records). Each record states its context, the decision, the alternatives considered and the
 consequences. A record is never rewritten in substance: a later decision supersedes it and the
-old record points to its successor. No decision is implemented yet: the module is planned. *Proposed* records are part of the design under review.
+old record points to its successor. *Proposed* records are still under review.
 
 New records start from [the template](0000-template.md).
 

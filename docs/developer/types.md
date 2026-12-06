@@ -1,7 +1,5 @@
 # Types
 
-> **Status: planned.** Nothing on this page is built yet. Names may still change in review.
-
 All types live in the namespace `colors:` and are declared in `i3cm/types/colors.ts`. Value types
 use the kernel's notation (`string`, `boolean`, `Int`, `Decimal<P,S>`, `Enum`, `Ref`, `Text`,
 `Struct<{…}>`, `T[]`).
