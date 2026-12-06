@@ -15,6 +15,13 @@ Two rules keep the parts apart:
 2. **The browser computes no colors.** All shades, the dark variant, sRGB values and check
    values come from the module's WebAssembly component on the server.
 
+## One base scheme for the whole frame
+
+The whole frame carries one base scheme at a time. A module is told apart by its start number,
+not by a scheme of its own. The kernel's module configuration has a `colorScheme` attribute for
+every module; this module evaluates it only for itself, as the tenant's default scheme
+([decision 0014](decisions/0014-one-base-scheme-per-frame.md), proposed).
+
 ## Code layout
 
 ```

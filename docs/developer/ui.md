@@ -34,13 +34,14 @@ The values for light and dark are both in the result. The frame chooses based on
 
 ## Colors in icons
 
-SVG icons carry no fixed color values. They may use only these values:
+SVG icons carry no fixed color values ([decision 0017](../decisions/0017-icon-colors-only-through-variables.md)). They may use only these values:
 
 - `currentColor`,
 - `none`,
 - `var(--i3cm-…)` with a name from the table above, where `<n>` is at most 47 and `<key>` is one of the 16 signal class keys.
 
-The kernel's type compiler checks icons against this list.
+**Open question:** whether the kernel's type compiler checks icons against this list, or the
+module's own check does.
 
 ## Signals
 

@@ -8,7 +8,7 @@ Check results never block saving or choosing a scheme. A finding is information 
 designer. Only structural errors are rejected (see [operations.md](operations.md#validate-errors)).
 
 The thresholds are fixed values of the module and the same for all schemes, so results can be
-compared.
+compared ([decision 0016](../decisions/0016-fixed-thresholds.md), proposed).
 
 ## Levels
 
@@ -28,7 +28,7 @@ compared.
 | `surface.paper` | surface against paper | ΔE ≥ 2 | `warning` |
 | `surface.selected` | selected against surface | ΔE ≥ 5 | `warning` |
 | `border.contrast` | border and focus against surface and against paper | ≥ 3.0:1 (WCAG 1.4.11) | `violation` |
-| `neighbor.step` | ΔE between number n and n + 1 around the whole wheel, including last to 0; per mode and view | largest step ≤ 12 | `warning` |
+| `neighbor.step` | ΔE between number n and n + 1 around the whole wheel, including last to 0; light and dark, normal view | largest step ≤ 12 | `warning`; in the views `deut`, `prot`, `trit` the largest step is reported as `note` |
 | `start.same` | two installed modules with the same start number (modulo `length`) | — | `warning` |
 | `start.near` | circular distance of two start numbers | ≥ 3 | `warning` |
 | `start.distance` | smallest ΔE per pair of start numbers, base color light and dark | < 3 warning, < 7 note | `warning` / `note` |
@@ -43,10 +43,11 @@ compared.
 ## What each check reports
 
 - **Text and surfaces:** each finding names the number, the mode, the role, the colors and the value.
-- **Neighbor step:** shows whether the wheel is ordered by similarity and closed. It reports the mean step and the largest step with its place, per mode and view.
+- **Neighbor step:** shows whether the wheel is ordered by similarity and closed. It reports the mean step and the largest step with its place, per mode; the threshold applies to the normal view.
 - **Start numbers:**
   - Each module's start number comes from its manifest, never from the scheme.
   - Each pair finding names the two modules, their numbers, the smallest ΔE and the view in which it occurs.
+  - As long as several mandatory modules use the same start number, `start.same` reports it in every tenant (open question: start numbers of the mandatory modules).
   - With more than six active modules, the summary says that color alone may no longer tell them apart and that icon and name do.
 - **Color vision deficiencies:** the `main` page shows the wheel and the signal classes in all four views.
 - **Clipping:** every clipped value is listed with its place, the target C and the actual C. The page marks clipped fields.

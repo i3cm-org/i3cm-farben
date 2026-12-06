@@ -65,16 +65,16 @@ The roles and their rules are the same for every scheme:
 | Role | Light | Dark |
 |---|---|---|
 | `surface` | `muchLighter` | `muchDarker` |
-| `selected` | `lighter` | `darker` |
+| `selected` | `lighter` | `darker` (by rule, not by mixing; [decision 0015](../decisions/0015-selection-by-shade-rule.md)) |
 | `header` | base color | base color |
-| `hover` | away from the header text: `slightlyLighter` if the header text is dark, `slightlyDarker` if it is light | same |
-| `pressed` | away from the header text: `lighter` or `darker` | same |
+| `hover` (proposed) | away from the header text: `slightlyLighter` if the header text is dark, `slightlyDarker` if it is light | same |
+| `pressed` (proposed) | away from the header text: `lighter` or `darker` | same |
 | `border` | `darker` | `lighter` |
 | `text` (text in module color) | `muchDarker` | `muchLighter` |
 | `rowHover` (not yet fixed) | midway between surface and selected, in OKLCH | same |
 | `focus` (not yet fixed) | as border | as border |
 
-Hover and pressed move away from the header's text color. The text color therefore does not
+Hover and pressed move away from the header's text color (proposed, see [decision 0004](../decisions/0004-fixed-roles-from-six-shade-rules.md)). The text color therefore does not
 change on hover, and contrast rises instead of falling.
 
 ## Text colors
@@ -128,14 +128,20 @@ The start number of a module is set by the module developer in the module manife
 (`color.start`). It is a place on the wheel, not a fixed color: the module looks different in
 each base scheme but keeps its place. The number is taken modulo the wheel's length.
 
-Recommended start numbers were computed over all built-in schemes. Each set has a minimum
-circular distance of 3, so the neighbors ±1 of two modules never meet. The smallest ΔE is
-taken over light, dark, deuteranopia and protanopia:
+Recommended start numbers were computed over the five built-in base schemes. Each set has a
+minimum circular distance of 3, so the neighbors ±1 of two modules never meet. The smallest ΔE
+is taken over light and dark and over deuteranopia, protanopia and tritanopia in both modes:
 
 | Modules | Recommended start numbers | Smallest ΔE |
 |---|---|---|
-| 4 | 0, 8, 13, 19 | 7.1 |
-| 6 | 1, 4, 8, 11, 16, 21 | 2.7 |
-| 8 | 1, 4, 7, 10, 13, 16, 19, 22 | 0.9 |
+| 4 | 0, 5, 13, 18 | 4.3 |
+| 6 | 1, 4, 9, 12, 17, 22 | 2.3 |
+| 8 | 2, 5, 8, 11, 14, 17, 20, 23 | 0.8 |
 
-The sets maximize the smallest distance; they can still produce warnings in the start-number checks, which also look at tritanopia. A regular grid such as 0, 4, 8 … 20 is worse: for six modules its smallest ΔE is 1.5. With more than six modules shown at once, color alone may no longer tell modules apart (for eight, the best set reaches only ΔE 0.9); icon and name do.
+The sets maximize the smallest distance; they can still produce warnings in the start-number
+checks. A regular grid is worse: for six modules (0, 4, 8 … 20) its smallest ΔE is 1.6. With
+more than six modules shown at once, color alone may no longer tell modules apart; icon and
+name do.
+
+**Open question:** which start numbers the mandatory modules use. As long as several of them
+use the same number, the start-number checks report it in every tenant.

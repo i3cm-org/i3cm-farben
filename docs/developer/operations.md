@@ -47,7 +47,7 @@ class `ok`):
                     "slightlyDarker": "#cc5752", "darker": "#a03433", "muchDarker": "#630b10" },
         "roles": { "surface": "#ffedeb", "selected": "#ffc6c0", "header": "#e36c65",
                    "hover": "#f4817a", "pressed": "#ffc6c0", "border": "#a03433", "text": "#630b10",
-                   "rowHover": "…", "focus": "#a03433" },
+                   "rowHover": "…", "focus": "#a03433" },   // rowHover and focus: not yet fixed
         "on": { "surface": "text", "selected": "text", "header": "text", "hover": "text", "pressed": "text" },
         "mutedOn": { "surface": true, "selected": false, "header": false } }
     ],
@@ -119,7 +119,7 @@ Check results never block a save. `validate` only rejects broken structure:
 
 | Error | When |
 |---|---|
-| `colors.config_scheme` | the tenant's `colorScheme` is empty or not a base scheme; an entry of `allowed` or `contrast` that is not a base scheme; a `signal` that is not a signal scheme |
+| `colors.config_scheme` | the tenant's `colorScheme` is empty or not a base scheme; an entry of `allowed` or `contrastScheme` that is not a base scheme; a `signal` that is not a signal scheme |
 | `colors.not_allowed` | a person's `scheme` that is neither the default nor in `allowed` |
 
 `resolve` and `check` reject a scheme of an unknown data format with `colors.format`. Every
@@ -132,8 +132,8 @@ error carries a `hint` with the next step.
 - **Missing built-in schemes:** creates them in `colors-builtin` and freezes them.
 - **New edition of a built-in scheme:** creates it as a new object. Its `key` names the new edition, it shares the `family`, and `supersedes` points to the previous edition. The previous edition stays.
 - **Tenant configuration:** if none exists, it creates one with these defaults:
-  - default scheme `standard`,
-  - allowed alternatives `office`, `contrast`, `duet` and `vivid`,
-  - signal scheme `signal-standard`,
-  - contrast scheme `contrast`.
+  - default scheme: family `standard`,
+  - allowed alternatives: families `office`, `contrast`, `duet` and `vivid` (proposed default),
+  - signal scheme: family `signal-standard`,
+  - contrast scheme: family `contrast`.
 - **Existing configuration:** never changed.

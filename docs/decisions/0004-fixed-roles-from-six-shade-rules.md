@@ -20,3 +20,8 @@ Every module needs the same kinds of colors: surface, selection, header, hover, 
 ## Consequences
 
 A scheme is a small set of notated values. All roles follow from the rules and can be checked automatically.
+
+## Open questions
+
+- Point 3 (hover and pressed move away from the header's text color) is proposed, not yet accepted.
+- Two further roles, row hover and focus, are not yet fixed.

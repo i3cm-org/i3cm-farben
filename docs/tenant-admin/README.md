@@ -7,10 +7,10 @@ The tenant's choice is the object `colors:Config` in the room `colors`. Whoever 
 
 | Setting | Meaning | Default after activation |
 |---|---|---|
-| default scheme (`colorScheme`) | base scheme for everyone who has not chosen another | `standard` |
-| allowed alternatives (`allowed`) | base schemes people may choose | `office`, `contrast`, `duet`, `vivid` |
-| signal scheme (`signal`) | signal scheme of the tenant, for everyone | `signal-standard` |
-| contrast scheme (`contrast`) | base scheme used when a person asks for high contrast | `contrast` |
+| default scheme (`colorScheme`) | base scheme for everyone who has not chosen another | family `standard` |
+| allowed alternatives (`allowed`) | base schemes people may choose | `office`, `contrast`, `duet`, `vivid` (proposed default) |
+| signal scheme (`signal`) | signal scheme of the tenant, for everyone | family `signal-standard` |
+| contrast scheme (`contrastScheme`) | base scheme used when a person asks for high contrast | family `contrast` |
 | logo | a PNG logo attached to an own base scheme | none |
 
 Built-in schemes cannot be changed. To adapt one, clone it on the `main` page and change the
@@ -33,6 +33,9 @@ schemes on behalf of the caller. The color values of the chosen schemes are not 
 the tenant. This covers only the resolved values: which other actions (choosing among the
 alternatives, seeing the logo) a person without `colors:reader` may take is still open.
 
+**Open question:** until that is settled, choosing a scheme on the page `choice` requires `colors:reader`. See
+[decision 0011](../decisions/0011-rights-and-reading-on-behalf.md).
+
 ## What a person decides
 
 Each person chooses on the page `choice` (level `self`) or through `PUT /v1/settings/colors`:
@@ -41,7 +44,7 @@ Each person chooses on the page `choice` (level `self`) or through `PUT /v1/sett
 |---|---|
 | scheme | the default or one of the allowed alternatives |
 | mode | `system` (follows the device), `light`, `dark` |
-| high contrast | on or off |
+| high contrast (`highContrast`) | on or off |
 
 The light/dark switch in the person menu writes the same `mode`. Only the person can read and
 change their own settings.
@@ -54,10 +57,10 @@ The base scheme that applies to a person is chosen in this order:
    is not among the allowed alternatives.
 2. The person's own scheme, if it is the default or allowed.
 3. The tenant's default scheme.
-4. Without a tenant configuration: the newest edition of `standard`.
+4. Without a tenant configuration: the newest edition of the family `standard`.
 
 The signal scheme is always the tenant's. Agents, drones and system accounts have no settings;
 step 3 applies to them.
 
-If a reference points to an older edition of a built-in scheme, the newest edition of the same
+The full rule is [decision 0010](../decisions/0010-choice-per-tenant-and-person.md). If a reference points to an older edition of a built-in scheme, the newest edition of the same
 family applies. The reference itself is not rewritten; the `choice` and `tenant` pages show it.

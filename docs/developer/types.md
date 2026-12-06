@@ -38,7 +38,7 @@ Extends `colors:Scheme`.
 
 | Attribute | Type | Meaning |
 |---|---|---|
-| `length` | `Int` | number of colors, 6 to 48; the built-in schemes have 24. After the last color comes color 0 |
+| `length` | `Int` | number of colors, 6 to 48 (proposed range); the built-in schemes have 24. After the last color comes color 0 |
 | `colors` | `Struct<{ l, c, h, origin, darkLock, darkL?, darkC?, darkH? }>[]` | the colors in wheel order; the index is the color's number |
 | `shadeRules` | `Struct<{ name, kind, amount, chroma }>[]` | exactly six shade rules |
 | `darkRule` | `Struct<{ l0, l1, cf }>` | derivation of the dark base color |
@@ -48,7 +48,7 @@ Extends `colors:Scheme`.
 The fields are filled as follows:
 
 - **`colors`:** Neighboring numbers are similar colors, and the wheel is closed.
-  - `origin` says how a color came about: `adopted`, `added` (an in-between color), `built` or `manual`.
+  - `origin` says how a color came about: `adopted` (taken over unchanged from the palette the scheme was derived from), `added` (an in-between color), `built` or `manual`.
 - **`darkLock`:** If `true`, the color's dark variant is `darkL`, `darkC`, `darkH`, and all three are required. If `false`, all three are empty and `darkRule` applies.
 - **`shadeRules`:**
   - `name` is one of `muchLighter`, `lighter`, `slightlyLighter`, `slightlyDarker`, `darker`, `muchDarker`.
@@ -87,7 +87,7 @@ A signal scheme has no paper of its own. It is always resolved and checked toget
 
 ## `colors:Logo`
 
-A logo belongs to a base scheme.
+A logo belongs to a base scheme (see [decision 0012](../decisions/0012-logo-as-png-part-of-the-scheme.md)).
 
 | Attribute | Type | Meaning |
 |---|---|---|
@@ -106,7 +106,7 @@ A logo belongs to a base scheme.
 export class Config extends ModuleConfig {   // inherits colorScheme: the tenant's default base scheme
   allowed!: Ref<BaseScheme, "allowedIn">[];               // alternatives people may choose
   signal!: Ref<SignalScheme, "signalOf">;                // the tenant's signal scheme
-  contrast?: Ref<BaseScheme, "contrastOf">;              // scheme used when a person asks for high contrast
+  contrastScheme?: Ref<BaseScheme, "contrastOf">;        // scheme used when a person asks for high contrast
 }
 ```
 
@@ -119,7 +119,7 @@ At most one `colors:Config` exists per tenant, in the room `colors`.
 export class Settings extends PersonSettings {
   scheme?: Ref<BaseScheme, "chosenBy">;                 // own choice: the default or one of the allowed
   mode!: Enum<"system" | "light" | "dark">;   // default "system"
-  contrast!: boolean;                         // high contrast, default false
+  highContrast!: boolean;                     // high contrast, default false
 }
 ```
 
@@ -148,4 +148,4 @@ object tree and in the file system that agents use.
 | `vivid` | base | strong working colors whose full tones carry light text at 4.5:1 |
 | `signal-standard` | signal | the 16 signal classes |
 
-All built-in base schemes have 24 colors.
+All built-in base schemes have 24 colors. **Open question:** whether one more base scheme is shipped and whether all built-in schemes keep length 24 is still to be decided; see [decision 0013](../decisions/0013-built-in-schemes.md).

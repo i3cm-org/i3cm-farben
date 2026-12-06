@@ -12,7 +12,7 @@ Each module needs a color of its own that differs from the other visible modules
 1. A base scheme is a closed wheel of colors (24 in the built-in schemes); neighboring numbers are similar, and after the last comes 0.
 2. A module has a start number, set by the module developer in its manifest. It is a place on the wheel, not a color.
 3. The neighbors of the start number serve as gentle variants of the module color.
-4. Recommended start numbers are computed over all built-in schemes; a check shows the distance between the modules actually installed.
+4. Recommended start numbers are computed over the built-in schemes, including the color vision deficiency views; a check shows the distance between the modules actually installed.
 
 ## Alternatives considered
 
@@ -22,3 +22,7 @@ Each module needs a color of its own that differs from the other visible modules
 ## Consequences
 
 A module keeps its place when the scheme changes. With more than six modules shown at once, icon and name must tell modules apart.
+
+## Open questions
+
+- Which start numbers the mandatory modules use.
