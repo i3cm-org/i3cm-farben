@@ -18,4 +18,4 @@ Designers need to see at once whether a change breaks contrast or makes modules 
 
 ## Consequences
 
-Findings are always current. A tenant can choose a scheme with warnings; the findings stay visible.
+Findings are always current ([checks](../developer/checks.md)). A tenant can choose a scheme with warnings; the findings stay visible.

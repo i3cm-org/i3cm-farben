@@ -2,21 +2,31 @@
 
 The operations are called like the operations of any other module: `POST /v1/modules/colors/ops/{op}`
 with the parameters as a JSON body, for example `POST /v1/modules/colors/ops/clone` with
-`{"source": "<id>", "title": "Our colors"}`. Ids are object ids. Errors have the kernel's form,
-with `hint` naming the next step. `dataSource` operations only read data. They return a result and write nothing.
+`{"source": "<id>", "title": "Our colors"}` (see the kernel's
+[REST API](https://github.com/i3cm-org/i3cm-base/blob/main/docs/developer/api.md) and
+[module operations](https://github.com/i3cm-org/i3cm-base/blob/main/docs/developer/modules.md)).
+Ids are object ids. Errors have the kernel's form, with `hint` naming the next step.
+`dataSource` operations only read data. They return a result and write nothing.
 
-| Operation | Kind | Parameters | Effect |
-|---|---|---|---|
-| `resolve` | data source | `{ base?, signal?, person? }` | final values for light and dark |
-| `check` | data source | `{ scheme, base?, modules? }` | check results |
-| `preview` | data source | `{ definition, base?, modules? }` | resolution and check results for a definition that is not saved; writes nothing |
-| `clone` | writing | `{ source, title, key? }` | creates a copy in the room `colors` |
-| `validate` | hook only, phase `commit` | — | structural validation on create, update and delete of schemes and logos |
-| `checkChoice` | hook only, phase `commit` | — | validation of the tenant's and a person's choice |
-| `setup` | lifecycle | — | hooks `activate` and `upgrade` |
+| Operation | Kind in the manifest | Works as | Parameters | Effect |
+|---|---|---|---|---|
+| [`resolve`](#resolve) | `dataSource`, `impersonates: ["system"]` | the person's settings: the caller. The tenant's configuration and the chosen schemes: the module's system account (see below). Schemes named explicitly: the caller | `{ base?, signal?, person?, etag? }` | final values for light and dark |
+| [`check`](#check) | `dataSource` | the caller | `{ scheme, base?, modules? }` | check results |
+| [`preview`](#preview) | `dataSource` | the caller | `{ definition, base?, modules? }` | resolution and check results for a definition that is not saved; writes nothing |
+| [`clone`](#clone) | writing | the caller | `{ source, title, key? }` | creates a copy in the room `colors` |
+| [`validate`](#validate-errors) | `hookOnly`, `impersonates: ["system"]`, phase `commit` | hook on behalf of the writer; reads the tenant's configuration as the system account | — | structural validation on create, update and delete of schemes and logos |
+| [`checkChoice`](#validate-errors) | `hookOnly`, `impersonates: ["system"]`, phase `commit` | hook on behalf of the writer; reads the configuration and the referenced schemes as the system account | — | validation of the tenant's and a person's choice |
+| [`setup`](#setup) | `hookOnly`, `impersonates: ["system"]` | the system account | — | lifecycle hooks `activate` and `upgrade` |
 
 Changing a scheme is an ordinary kernel `update`. There is no separate operation for it, and no
-separate "recompute" either: derived values are never stored.
+separate "recompute" either: derived values are never stored
+([decision 0009](../decisions/0009-colors-computed-on-the-server.md)).
+
+**Open question:** whether a `dataSource` operation may read as the module's system account is
+not yet confirmed with the kernel. If it may not, `resolve` without parameters fails for persons
+without the profile `colors:reader` with `colors.no_access`, and the frame keeps its fallback
+look, until the kernel can give every account a profile of a mandatory module
+([decision 0011](../decisions/0011-rights-and-reading-on-behalf.md)).
 
 ## `resolve`
 
@@ -24,10 +34,11 @@ separate "recompute" either: derived values are never stored.
 |---|---|
 | without parameters | resolves the caller's effective choice (see [tenant-admin/README.md](../tenant-admin/README.md#effective-choice)) |
 | with `base` and/or `signal` | resolves exactly these schemes, if the caller may read them |
-| with `person: false` | ignores the person's settings and uses the tenant default |
+| with `person: false` | ignores the person's settings and uses the tenant default (`person` defaults to `true`) |
+| with `etag` | if the caller's last result is still valid, answers only `{ "etag": "…", "unchanged": true }` without computing |
 
-Result (shortened; the values are those of the built-in `standard` scheme, color 0, and of the
-class `ok`):
+Result (shortened: `colors` has `length` entries, `signals` has 16; the values are those of the
+built-in `standard` scheme, color 0, and of the class `ok`):
 
 ```json
 {
@@ -40,19 +51,21 @@ class `ok`):
   "light": {
     "paper": "#ffffff",
     "text": { "text": "#181b20", "inverse": "#f9fafc", "muted": "#646870", "disabled": "#92959a",
-              "black": "#000000", "white": "#ffffff" },
+              "black": "#000000", "white": "#ffffff", "ruleFailed": [] },
     "colors": [
       { "n": 0, "oklch": [0.67176, 0.15, 25.0], "base": "#e36c65",
         "shades": { "muchLighter": "#ffedeb", "lighter": "#ffc6c0", "slightlyLighter": "#f4817a",
                     "slightlyDarker": "#cc5752", "darker": "#a03433", "muchDarker": "#630b10" },
         "roles": { "surface": "#ffedeb", "selected": "#ffc6c0", "header": "#e36c65",
                    "hover": "#f4817a", "pressed": "#ffc6c0", "border": "#a03433", "text": "#630b10",
-                   "rowHover": "…", "focus": "#a03433" },   // rowHover and focus: not yet fixed
-        "on": { "surface": "text", "selected": "text", "header": "text", "hover": "text", "pressed": "text" },
-        "mutedOn": { "surface": true, "selected": false, "header": false } }
+                   "rowHover": "#ffdad6", "focus": "#a03433" },
+        "on": { "surface": "text", "selected": "text", "header": "text", "hover": "text",
+                "pressed": "text", "rowHover": "text" },
+        "mutedOn": { "surface": true, "selected": false, "header": false, "rowHover": false } }
     ],
     "signals": [
-      { "key": "ok", "icon": "checkmark", "color": "#487726", "text": "#487726", "surface": "#f4f6f4" }
+      { "key": "ok", "icon": "checkmark", "color": "#487726", "text": "#487726", "surface": "#f4f6f4",
+        "textFound": true }
     ]
   },
   "dark": { "…": "same shape as light" },
@@ -62,37 +75,104 @@ class `ok`):
 
 What the result contains:
 
-- **For each mode:** paper, the text colors, and for every wheel number the base color, six shades and all roles.
-- **`on`:** for each filled role, which text color applies. It is one of `text`, `inverse`, `black`, `white`.
+- **For each mode:** paper, the text colors, and for every wheel number the base color, six shades and all nine [roles](color-rules.md#roles).
+- **`on`:** for each filled role (`surface`, `selected`, `header`, `hover`, `pressed`, `rowHover`), which [text color](color-rules.md#text-colors) applies. It is one of `text`, `inverse`, `black`, `white`.
 - **`mutedOn`:** whether muted text may be used on that role.
-- **Signals:** each signal class gives three values: signal color, signal text and signal surface.
-- **`clipped`:** lists every value that had to be clipped to sRGB.
-- **`etag`:** changes exactly when the chosen schemes, their versions, the choice or `calc` change.
+- **`ruleFailed`:** the text roles (`muted`, `disabled`) whose rule found no value; such a role then carries the color of `text` (see [text colors](color-rules.md#text-colors)). Empty for all built-in schemes.
+- **Signals:** each signal class gives three values: signal color, signal text and signal surface. `textFound` is `false` if the [search for the signal text](color-rules.md#signal-scheme) found no candidate; `text` is then the last candidate.
+- **`logo`:** `{ "id": "…", "version": 1 }` for the [logo that applies](types.md#colorslogo), or `null`. The frame loads the image through the kernel's content path with the person's own read right; for a caller without `colors:reader` the value is therefore `null`.
+- **`clipped`:** lists every value whose chroma was [clipped](color-rules.md#clipping) to sRGB by more than 0.002, with its place (`where`), the target C (`cTarget`) and the actual C (`cActual`). Smaller reductions are not listed. The size of the reduction is not a field here; it is the `value` of the finding `clip.base` or `clip.shade` in the [`check`](#check) result.
+- **`calc`:** the version of the color rules ([architecture](../architecture.md#determinism)).
+- **`etag`:** changes exactly when one of the two scheme versions, the choice (tenant configuration, the person's settings), the logo or `calc` changes. A conditional HTTP request (`If-None-Match`) does not exist for operations; pass the `etag` as a parameter instead.
 
 ## `check`
 
 `check` returns the findings for one scheme. Base schemes are checked together with the
-installed modules; signal schemes together with a base scheme.
+installed modules; signal schemes together with a base scheme (`base`, or else the tenant's
+default).
 
 ```json
-{ "scheme": "…", "version": 3, "calc": 1,
-  "findings": [ { "check": "text.contrast", "level": "violation", "mode": "dark", "view": "normal",
-                  "where": "7 header", "value": 4.31, "limit": 4.5 } ],
-  "summary": { "text.contrast": { "worst": 4.31, "violation": 1, "warning": 0, "note": 0 } } }
+{ "scheme": "…", "version": 1, "calc": 1,
+  "findings": [
+    { "check": "cvd.start", "level": "warning", "mode": "light", "view": "deut",
+      "where": "tasks(1)/colors(22)", "value": 2.3, "limit": 3.0 },
+    "…"
+  ],
+  "summary": {
+    "text.contrast": { "violation": 0, "warning": 0, "note": 0,
+                       "worst": [ { "mode": "light", "view": "normal", "value": 4.53 },
+                                  { "mode": "dark", "view": "normal", "value": 4.52 } ] },
+    "start.near":    { "violation": 0, "warning": 0, "note": 0,
+                       "worst": [ { "view": "normal", "value": 3.0 } ] },
+    "cvd.start":     { "violation": 0, "warning": 3, "note": 6,
+                       "worst": [ { "mode": "light", "view": "deut", "value": 2.3 }, "…" ] }
+  },
+  "views": { "light": { "deut": ["…"], "prot": ["…"], "trit": ["…"] },
+             "dark":  { "deut": ["…"], "prot": ["…"], "trit": ["…"] } },
+  "neighbor": { "light": { "normal": { "mean": 4.3, "max": 5.8, "at": [13, 14] }, "…": {} },
+                "dark": { "…": {} } },
+  "modulesWithoutStart": 0 }
 ```
 
-- **`level`:** `violation` (a fixed norm is missed), `warning` or `note`.
-- **`mode`:** `light` or `dark`.
-- **`view`:** `normal`, `deut`, `prot` or `trit`.
-- **`modules`:** the list `[{ name, start }]` of installed modules. If it is not passed and the kernel does not expose start numbers to module code, the start-number checks answer `skipped: "modules"` rather than pass.
+The example is shortened (`"…"` stands for left-out entries: eight more findings of `cvd.start`,
+further checks in `summary`, further modes and views). Its values are those of the built-in
+`vivid` scheme with the six
+[start numbers of the mandatory modules](color-rules.md#start-numbers-of-the-mandatory-modules),
+taken from the reference values of the tests. `scheme` and `version` name the checked object.
+
+- **`level`:** `violation` (a fixed norm is missed), `warning` or `note` ([levels](checks.md#levels)).
+- **`mode`:** `light` or `dark`. It is absent for checks that do not depend on the mode (`start.same`, `start.near`).
+- **`view`:** `normal`, `deut`, `prot` or `trit`. The deficiency views are computed per mode, so with `normal` there are eight combinations of mode and view.
+- **`where`:** the place, in these forms:
+
+  | Check | `where` | Example |
+  |---|---|---|
+  | `text.contrast` on a filled role | number and role | `7 hover` |
+  | `text.contrast`, text in module color | number and `text/surface` or `text/paper` | `7 text/paper` |
+  | `text.muted` | `paper`, or number and `surface` | `3 surface` |
+  | `text.disabled` | `paper` | `paper` |
+  | `text.muted`, `text.disabled` when the rule found no value | `rule` | `rule` |
+  | `surface.paper`, `surface.selected` | number and role | `3 surface`, `3 selected` |
+  | `border.contrast` | number, `border` and ground (focus is the same value and is not reported separately) | `3 border/surface`, `3 border/paper` |
+  | `neighbor.step` | the two numbers of the largest step | `23-0` |
+  | `start.*`, `cvd.start` | the two modules with their numbers | `tasks(1)/colors(22)` |
+  | `clip.base`, `clip.shade` | number, mode and what was clipped | `0 light muchLighter` |
+  | `signal.color` | class and `color/paper` | `warning color/paper` |
+  | `signal.text` | class and `text/paper` or `text/surface` | `ok text/surface` |
+  | `signal.text` when the search found no candidate | class and `rule` | `ok rule` |
+  | `signal.distance`, `signal.cvd` | the two classes | `ok/done` |
+
+- **`value`, `limit`:** the measured value and the threshold it missed. A finding of a text check also names the applying text color in `text`.
+- **How many findings:**
+  - Checks per number or class report one finding per number or class, role, ground and mode.
+  - `neighbor.step` reports at most one finding per mode and view: the largest step with its place.
+  - Checks per pair (`start.distance`, `cvd.start`, `signal.distance`, `signal.cvd`) report **at most one finding per pair and check**: the smallest value over the modes and views of that check, with the `mode` and `view` in which it occurs. If several are equally small, light comes before dark, then `deut`, `prot`, `trit`. With eight modules that is at most 28 findings per check.
+  - If two modules have the same start number, only `start.same` reports for that pair.
+- **`summary`:** for each check that was computed, the number of findings per level and `worst`, a list with the worst value per mode and view (for `start.near`, which has no mode, one entry with the view `normal`). The values are named even where no finding is reported.
+- **`neighbor`:** for a base scheme, per mode and view the mean step, the largest step and the two numbers between which it lies.
+- **`modulesWithoutStart`:** the number of modules that name no start number.
+- **`remark`:** present with more than six active modules: color alone may no longer tell them apart; icon and name do.
+- **`views`:** the colors as seen under color vision deficiencies, because the browser computes nothing: per mode and view (`deut`, `prot`, `trit`) the sRGB values of the base colors in number order (base scheme) or of the signal colors in class order (signal scheme), for example `views.light.deut[0]`. The `normal` view is in the `resolve` result.
+- **`modules`:** the list `[{ name, start }]` of installed modules, at most 200 entries. Every module sets its own start number in its manifest ([start numbers](color-rules.md#start-numbers)); it is taken modulo `length`. An entry with `start: null` means "this module names no start number"; it is left out of the four start-number checks.
+- **`skipped`:** a list, present only when something was skipped. If `modules` is not passed and the kernel does not expose start numbers to module code, the checks `start.same`, `start.near`, `start.distance` and `cvd.start` are not computed and the answer carries `"skipped": ["modules"]` rather than a false pass.
 
 The checks and their thresholds are in [checks.md](checks.md).
+
+## `preview`
+
+`preview` resolves and checks a definition that is not saved, for example to show the derived
+dark value before a lock is set.
+
+- **`definition`:** has the form of the object in the object API (the attributes of a `colors:BaseScheme` or `colors:SignalScheme`, with `type`), at most 64 KiB.
+- **Rounding:** numbers are rounded to the [precision of their type](types.md#numbers-and-precision) before computing.
+- **Validation:** the definition is validated like a saved object and rejected with the same [errors](#validate-errors). An invalid enumeration value reaches the module here, because the definition does not pass through the kernel; it gives `colors.value_enum` with the name of the field.
+- **Result:** the `resolve` result and the `check` result of the definition.
 
 ## `clone`
 
 - **Requires:** read access to the source and `create` in the room `colors`.
 - **What the copy takes over:** all notated values.
-- **What changes:** `builtin` becomes `false` and `edition` becomes `0`. `origin` points to the source, and `family` is set to the new key.
+- **What changes:** `builtin` becomes `false` and `edition` becomes `0`. `origin` points to the source, `family` is set to the new key, and `supersedes` is cleared.
 - **`key`:** the given key, or `<family of the source>-copy`. If that key is taken, a running number is added.
 - **Logos:** a logo is not copied.
 
@@ -100,40 +180,58 @@ Base and signal schemes are cloned the same way.
 
 ## `validate` errors
 
-Check results never block a save. `validate` only rejects broken structure:
+Check results never block a save ([decision 0008](../decisions/0008-checks-are-live-views.md)).
+`validate` only rejects broken structure:
 
 | Error | When |
 |---|---|
-| `colors.builtin_readonly` | writing or deleting a built-in scheme, or setting `builtin`, `edition`, `family` or `supersedes`, by anyone other than the module |
+| `colors.builtin_readonly` | writing or deleting an object with `builtin: true` by any account other than the module's system account; and, in the room `colors`, any object with `builtin: true`, an `edition` other than 0, a `supersedes` reference or a `family` different from its `key` |
+| `colors.key` | `key` or `family` violates the pattern `[a-z][a-z0-9-]*` or is longer than 64 characters; for a built-in scheme, `key` is not `<family>-<edition>` |
 | `colors.length` | `length` below 6 or above 48, or not equal to the number of colors |
-| `colors.value_range` | L, C, h, `amount`, `chroma` or a share out of range |
+| `colors.value_range` | a value outside its [range](types.md#value-ranges-and-sizes), also `min` above `max`; an `icon` that violates the pattern `[a-z][a-z0-9-]*` |
+| `colors.value_enum` | an enumeration field carries an invalid value: `origin`, `name`, `kind`, `role`, `mode`, `by`, `group`, `colorModel` or `derivation`. The error names the field. When writing through the object API the kernel itself usually rejects such a value first (`value.invalid`) |
+| `colors.text_length` | `title` empty or longer than 120 characters, `summary` longer than 4,000, `icon` longer than 64 |
 | `colors.rules` | not exactly the six shade rules, or `kind` does not match the name |
 | `colors.texts` | text rows missing or duplicated, or `by: "rule"` on `text` or `inverse` |
 | `colors.lock` | `darkLock` without the three dark values, or dark values without the lock |
 | `colors.signal_classes` | not exactly the 16 class keys |
 | `colors.signal_icon_duplicate` | two classes with the same icon |
 | `colors.logo_type`, `colors.logo_size` | logo not PNG, or larger than 256 KiB |
-| `colors.in_use` | deleting a scheme the tenant's configuration refers to |
+| `colors.in_use` | deleting a scheme the tenant's configuration refers to (`colorScheme`, `allowed`, `signal`, `contrastScheme`) |
 
 `checkChoice` rejects:
 
 | Error | When |
 |---|---|
-| `colors.config_scheme` | the tenant's `colorScheme` is empty or not a base scheme; an entry of `allowed` or `contrastScheme` that is not a base scheme; a `signal` that is not a signal scheme |
+| `colors.config_scheme` | the tenant's `colorScheme` is empty or not a base scheme; an entry of `allowed` or `contrastScheme` that is not a base scheme; a `signal` that is empty or not a signal scheme |
 | `colors.not_allowed` | a person's `scheme` that is neither the default nor in `allowed` |
 
-`resolve` and `check` reject a scheme of an unknown data format with `colors.format`. Every
-error carries a `hint` with the next step.
+The data-source operations reject:
+
+| Error | Operation | When |
+|---|---|---|
+| `colors.format` | `resolve`, `check`, `preview` | a scheme whose `format` is newer than the module, or below 1; every format from 1 up to the module's current one is valid (see [upgrades](../operator/README.md#upgrades)) |
+| `colors.too_large` | `check`, `preview` | `definition` above 64 KiB or more than 200 entries in `modules` |
+| `colors.no_access` | `resolve` | only if reading on behalf of the caller is not available (see the open question [above](#operations)): the caller may not read the chosen schemes |
+
+In addition the kernel's own errors apply: `config.exists` (a second `colors:Config`),
+`settings.exists` and `object.frozen` (a frozen built-in scheme). Every error carries a `hint`
+with the next step.
+
+A person's reference to a scheme may end: if a chosen own scheme is deleted or taken out of
+`allowed`, the tenant default applies to that person again
+([effective choice](../tenant-admin/README.md#effective-choice)). Nothing is rewritten.
 
 ## `setup`
 
-`setup` runs on activation and on every upgrade. Running it twice has the same effect as running it once. It does the following:
+`setup` runs on activation and on every upgrade. Running it twice has the same effect as running it once. It looks for built-in schemes only in the room `colors-builtin` and only among objects with `builtin: true`, by the key `<family>-<edition>`; an own scheme in the room `colors` that happens to carry the same key or family never counts. It does the following:
 
-- **Missing built-in schemes:** creates them in `colors-builtin` and freezes them.
-- **New edition of a built-in scheme:** creates it as a new object. Its `key` names the new edition, it shares the `family`, and `supersedes` points to the previous edition. The previous edition stays.
+- **Fresh tenant:** for each [built-in family](types.md#built-in-schemes) it creates only the newest edition the package carries, with an empty `supersedes`, and freezes it. Earlier editions are not created there. A fresh tenant thus holds seven built-in objects.
+- **New edition of a built-in scheme in an existing tenant:** creates the newest edition of the package as a new object. Its `key` names the new edition, it shares the `family`, and `supersedes` points to the newest edition the tenant had. The previous edition stays; editions in between are not created ([decision 0018](../decisions/0018-families-and-editions.md)).
 - **Tenant configuration:** if none exists, it creates one with these defaults:
   - default scheme: family `standard`,
   - allowed alternatives: families `office` and `contrast`,
   - signal scheme: family `signal-standard`,
   - contrast scheme: family `contrast`.
+  - `duet`, `vivid` and `rubric` are built in but not allowed by default; the tenant can allow them ([tenant administration](../tenant-admin/README.md#what-a-tenant-decides)).
 - **Existing configuration:** never changed.

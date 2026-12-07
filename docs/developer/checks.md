@@ -2,9 +2,11 @@
 
 Every check is a live view. It computes from the current state of the scheme and, where named,
 from the modules installed in the tenant. Nothing is stored. The `main` page shows the results
-for each scheme; agents and other modules read them through the operation `check`.
+for each scheme; agents and other modules read them through the operation
+[`check`](operations.md#check).
 
-Check results never block saving or choosing a scheme. A finding is information for the
+Check results never block saving or choosing a scheme
+([decision 0008](../decisions/0008-checks-are-live-views.md)). A finding is information for the
 designer. Only structural errors are rejected (see [operations.md](operations.md#validate-errors)).
 
 The thresholds are fixed values of the module and the same for all schemes, so results can be
@@ -20,38 +22,72 @@ compared ([decision 0016](../decisions/0016-fixed-thresholds.md), proposed).
 
 ## List of checks
 
-| Check | What | Threshold | Level |
+The column "Finding if" names the condition under which a finding is reported.
+
+| Check | What | Finding if | Level |
 |---|---|---|---|
-| `text.contrast` | applying text color on `surface`, `selected`, `header`, `hover`, `pressed`; text in module color on surface and on paper | ≥ 4.5:1 | `violation` |
-| `text.muted` | `muted` on paper and on every surface where it applies | ≥ 4.5:1 | `violation` |
-| `text.disabled` | `disabled` on paper | ≥ 3.0:1 | `note` |
-| `surface.paper` | surface against paper | ΔE ≥ 2 | `warning` |
-| `surface.selected` | selected against surface | ΔE ≥ 5 | `warning` |
-| `border.contrast` | border and focus against surface and against paper | ≥ 3.0:1 (WCAG 1.4.11) | `violation` |
-| `neighbor.step` | ΔE between number n and n + 1 around the whole wheel, including last to 0; light and dark, normal view | largest step ≤ 12 | `warning`; in the views `deut`, `prot`, `trit` the largest step is reported as `note` |
-| `start.same` | two installed modules with the same start number (modulo `length`) | — | `warning` |
-| `start.near` | circular distance of two start numbers | ≥ 3 | `warning` |
-| `start.distance` | smallest ΔE per pair of start numbers, base color light and dark | < 3 warning, < 7 note | `warning` / `note` |
-| `cvd.start` | the same in the views `deut`, `prot`, `trit` | < 3 warning, < 7 note | `warning` / `note` |
-| `clip.base` | clipping of a notated base color (light or dark) | reduction > 0.002 | `warning` |
-| `clip.shade` | clipping of a shade | reduction > 0.002 | `note` |
-| `signal.color` | signal color against paper | ≥ 3.0:1 | `violation` |
-| `signal.text` | signal text on paper and on signal surface | ≥ 4.5:1 | `violation` |
-| `signal.distance` | ΔE between any two signal colors, light and dark | ≥ 7 | `warning` |
-| `signal.cvd` | the same in the views `deut`, `prot`, `trit` | < 7 | `note`: the icon tells classes apart |
+| `text.contrast` | applying [text color](color-rules.md#text-colors) on `surface`, `selected`, `header`, `hover`, `pressed`, `rowHover`; text in module color on surface and on paper | below 4.5:1 | `violation` |
+| `text.muted` | `muted` on paper and on the `surface` of every number on which `text` applies (not on `selected`, `header` or `rowHover`) | below 4.5:1 | `violation` |
+| `text.muted` | the rule for `muted` found no value | — | `warning`, `where: "rule"`, no `limit` |
+| `text.disabled` | `disabled` on paper; the value is always named in the summary | below 3.0:1, or the rule found no value (`where: "rule"`) | `note` |
+| `surface.paper` | surface against paper | ΔE below 2 | `warning` |
+| `surface.selected` | selected against surface | ΔE below 5 | `warning` |
+| `border.contrast` | border against surface and against paper; likewise focus | below 3.0:1 (WCAG 1.4.11) | `violation` |
+| `neighbor.step` | ΔE between number n and n + 1 around the whole wheel, including last to 0; normal view, per mode | largest step of the mode above 12 | `warning` |
+| `neighbor.step` | the same in the views `deut`, `prot`, `trit`, per mode and view (six values) | largest step above 12 | `note` |
+| `start.same` | two active modules with the same start number (modulo `length`); no `mode` | equal | `warning`; the three following checks are dropped for this pair |
+| `start.near` | circular distance of two different start numbers (the neighbors ±1 would meet); no `mode` | below 3 | `warning` |
+| `start.distance` | per pair of start numbers, the smallest ΔE of the base colors over light and dark, normal view (two values) | below 3 | `warning` |
+| `start.distance` | the same | 3 to below 7 | `note` |
+| `cvd.start` | per pair, the smallest ΔE over light and dark in the views `deut`, `prot`, `trit` (six values) | below 3 | `warning` |
+| `cvd.start` | the same | 3 to below 7 | `note` |
+| `clip.base` | [clipping](color-rules.md#clipping) of a notated base color (light or dark) | reduction above 0.002 | `warning` |
+| `clip.shade` | clipping of a shade or of `rowHover` | reduction above 0.002 | `note` |
+| `signal.color` | signal color against paper | below 3.0:1 (WCAG 1.4.11; proposed, see [the open question](color-rules.md#signal-scheme)) | `violation` |
+| `signal.text` | signal text on paper and on signal surface | below 4.5:1 | `violation` |
+| `signal.text` | the search found no candidate and the last one is below 4.5:1 on paper or on the signal surface | `limit` 4.5 | `violation`, `where: "<class> rule"` |
+| `signal.text` | the search found no candidate, but the last one holds 4.5:1 | `limit` 4.55 | `warning`, `where: "<class> rule"` |
+| `signal.distance` | per pair of signal colors, the smallest ΔE over light and dark, normal view | below 7 | `warning` |
+| `signal.cvd` | per pair, the smallest ΔE over light and dark in the views `deut`, `prot`, `trit` | below 7 | `note`: the icon tells classes apart |
+
+If the search for the signal text finds no candidate, `signal.text` reports exactly one finding
+for the class, with `where: "<class> rule"` (for example `ok rule`) and the smaller of the two
+measured contrasts as value; the findings per ground are not reported in addition
+([signal scheme](color-rules.md#signal-scheme)).
+
+## How findings are counted
+
+The deficiency views are computed per mode, light and dark separately. With the normal view that
+gives eight combinations of mode and view.
+
+- **Checks per number or class** (`text.*`, `surface.*`, `border.contrast`, `clip.*`, `signal.color`, `signal.text`): one finding per number or class, role, ground and mode.
+- **`neighbor.step`:** at most one finding per mode and view, the largest step with its place.
+- **Checks per pair** (`start.distance`, `cvd.start`, `signal.distance`, `signal.cvd`): at most one finding per pair and check. It carries the smallest value over the modes and views of the row above, together with the `mode` and `view` in which it occurs; if several are equally small, light comes before dark, then `deut`, `prot`, `trit`. With eight modules that is at most 28 findings per check, not 28 per mode and view.
+- **Same start number:** only `start.same` reports for that pair; `start.near`, `start.distance` and `cvd.start` are dropped for it.
+- **`summary`:** names per check the number of findings per level and, in the list `worst`, the worst value per mode and view. `start.same` and `start.near` do not depend on the mode; `start.near` appears there with the view `normal` and without a mode. Values are named even when they cause no finding.
+
+The shape of the result and the forms of `where` are described in [operations.md](operations.md#check).
 
 ## What each check reports
 
-- **Text and surfaces:** each finding names the number, the mode, the role, the colors and the value.
-- **Neighbor step:** shows whether the wheel is ordered by similarity and closed. It reports the mean step and the largest step with its place, per mode; the threshold applies to the normal view.
+- **Text and surfaces:** each finding names the number, the mode, the role, the applying text color and the value. On `surface`, `selected`, `header` and `rowHover` `text.contrast` can never report, because the applying text color always reaches 4.5:1 there (pure black or white at least 4.58:1); a finding can only come from text in module color and, in own schemes with unusual values, from `hover` and `pressed`.
+- **Neighbor step:** shows whether the wheel is ordered by similarity and closed. The result always names the mean step and the largest step with its place, per mode and view (field `neighbor`). A finding is reported only for a largest step above 12: as `warning` in the normal view, as `note` in a deficiency view.
 - **Start numbers:**
-  - Each module's start number comes from its manifest, never from the scheme.
-  - Each pair finding names the two modules, their numbers, the smallest ΔE and the view in which it occurs.
-  - As long as several mandatory modules use the same start number, `start.same` reports it in every tenant (open question: start numbers of the mandatory modules).
-  - With more than six active modules, the summary says that color alone may no longer tell them apart and that icon and name do.
-- **Color vision deficiencies:** the `main` page shows the wheel and the signal classes in all four views.
-- **Clipping:** every clipped value is listed with its place, the target C and the actual C. The page marks clipped fields.
+  - Each module's start number comes from its manifest, never from the scheme. Every module sets its own number; the mandatory modules use an [agreed assignment](color-rules.md#start-numbers-of-the-mandatory-modules).
+  - Checked are the modules actually active in the tenant, against the checked base scheme.
+  - Each pair finding names the two modules, their numbers, the smallest ΔE and the mode and view in which it occurs.
+  - A module that names no start number (`start: null`) is left out of the four start-number checks; the result counts such modules (`modulesWithoutStart`). If the source of the module list cannot tell such a module from one with start number 0, `start.same` reports it.
+  - If the list of modules is not available, the four checks are `skipped` rather than passed ([`check`](operations.md#check)).
+  - With more than six active modules, the result says in `remark` that color alone may no longer tell them apart and that icon and name do.
+- **Color vision deficiencies:** the `main` page shows the wheel and the signal classes in all four views. The colors of the deficiency views come from the field `views` of the check result, because the browser computes nothing.
+- **Clipping:** every value clipped by more than 0.002 gives a finding; its `value` is the reduction of C. The [`resolve`](operations.md#resolve) result lists the same values in `clipped` with their place, the target C and the actual C. The page marks clipped fields.
 
 ## Built-in schemes
 
-None of the built-in schemes has a finding of level `violation`. This is part of the acceptance tests. Their smallest text contrasts lie between 4.52:1 and 4.67:1.
+None of the built-in schemes has a finding of level `violation`. This is part of the acceptance
+tests. Their smallest text contrasts lie between 4.52:1 and 4.67:1. Their largest neighbor step
+in the normal view is 11.0 (`duet`, light); under color vision deficiencies it stays below 12 as
+well (`duet`, light: 11.2, 11.9 and 11.5).
+
+With the agreed start numbers of the mandatory modules, `cvd.start` reports warnings in single
+built-in schemes ([details](color-rules.md#start-numbers-of-the-mandatory-modules)).

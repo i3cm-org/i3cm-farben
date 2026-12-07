@@ -9,8 +9,8 @@ Every account needs the colors of the chosen scheme, but the kernel grants right
 
 ## Decision
 
-1. Profiles: reader (read schemes), designer (create and change own schemes and logos), admin (change the tenant's choice).
-2. Built-in schemes are changed only by the module itself on activation and upgrade.
+1. Profiles for persons: reader (read schemes), designer (create and change own schemes and logos), admin (change the tenant's choice) ([profiles](../tenant-admin/README.md#profiles)).
+2. Built-in schemes are changed only by the module itself on activation and upgrade. Its system account holds a profile of its own (keeper), which is assigned to no one else.
 3. Until the kernel can give every account a profile of a mandatory module automatically, `resolve` reads the tenant's chosen schemes on behalf of the caller. The color values of the chosen schemes are not secret within the tenant.
 
 ## Alternatives considered
@@ -24,4 +24,5 @@ Everyone gets colors without setup. Reading on behalf of the caller is an except
 
 ## Open questions
 
+- Whether a read-only operation may read as the module's system account is not yet confirmed with the kernel; if not, a person without the reader profile gets no colors from the module and the frame keeps its fallback look.
 - Which other actions (choosing among the alternatives, seeing the logo) a person without the reader profile may take; until settled, choosing requires the reader profile.

@@ -1,24 +1,29 @@
 # Architecture
 
+This page describes the target design. Implemented so far is the logic crate with all color
+rules, checks and the built-in schemes; the runtime component, the types as kernel objects and
+the pages follow ([status](README.md)). The sections below say where this matters.
+
 ## Parts and who does what
 
 | Part | Provided by |
 |---|---|
 | Module-tenant configuration (`base:ModuleConfig` with `colorScheme`), settings per person (`base:PersonSettings`, `/v1/settings`), start number `color.start` in the module manifest, pages per level, freezing objects | kernel 0.12 |
-| Types of color schemes, built-in schemes, color rules, checks, resolution to final values, the module's own pages, choice per tenant and per person | this module |
-| Applying the values as CSS custom properties, the module area of each page, the light/dark switch in the person menu, a fallback look before sign-in or when resolution fails | the UI frame |
+| [Types](developer/types.md) of color schemes, [built-in schemes](developer/types.md#built-in-schemes), [color rules](developer/color-rules.md), [checks](developer/checks.md), [resolution](developer/operations.md#resolve) to final values, the module's own pages, [choice per tenant and per person](tenant-admin/README.md) | this module |
+| Applying the values as [CSS custom properties](developer/ui.md#values-for-css), the module area of each page, the light/dark switch in the person menu, a fallback look before sign-in or when resolution fails | the UI frame |
 
 Two rules keep the parts apart:
 
 1. **The frame computes no colors.** It does not know the scheme types. It receives final values
-   from the module's `resolve` operation and sets them.
+   from the module's [`resolve`](developer/operations.md#resolve) operation and sets them.
 2. **The browser computes no colors.** All shades, the dark variant, sRGB values and check
-   values come from the module's WebAssembly component on the server.
+   values come from the module's WebAssembly component on the server
+   ([decision 0009](decisions/0009-colors-computed-on-the-server.md)).
 
 ## One base scheme for the whole frame
 
-The whole frame carries one base scheme at a time. A module is told apart by its start number,
-not by a scheme of its own. The kernel's module configuration has a `colorScheme` attribute for
+The whole frame carries one base scheme at a time. A module is told apart by its
+[start number](developer/color-rules.md#start-numbers), not by a scheme of its own. The kernel's module configuration has a `colorScheme` attribute for
 every module; this module evaluates it only for itself, as the tenant's default scheme
 ([decision 0014](decisions/0014-one-base-scheme-per-frame.md), proposed).
 
@@ -38,37 +43,63 @@ ops/                  Rust workspace
   component/          WebAssembly component (wasm32-wasip2) for the kernel's module world
 ```
 
-The `logic` crate holds every rule and check. It has no host calls, so it can be tested on its
-own. The `component` crate connects it to the kernel: operations, hooks and lifecycle.
+The [`logic`](../ops/logic) crate (`colors-logic`) holds every rule and check. It has no host
+calls, so it can be tested on its own. The `component` crate connects it to the kernel:
+[operations](developer/operations.md), hooks and lifecycle.
+
+**Built so far:** `ops/logic/` with the built-in schemes and the reference values. `i3cm/` and
+`ops/component/` follow.
 
 ## Data flow
 
-1. On activation, the module creates the built-in schemes in every tenant and freezes them.
-   It also creates the tenant's configuration with defaults.
-2. A designer clones a scheme, changes notated values, and saves. The module validates the
-   structure on save. Check results never block a save.
-3. A person opens the UI. The frame calls the module's browser code. That code calls `resolve`
-   and gets the final values for light and dark: wheel colors, shades, roles, text colors and
+Of this flow, the computations behind steps 1 to 5 (definitions of the built-in schemes,
+validation, cloning, resolution, checks) are implemented in the logic crate. Creating and
+freezing objects, the operations over HTTP, the frame and the pages are not built yet.
+
+1. On activation, the module creates the seven [built-in schemes](developer/types.md#built-in-schemes)
+   in every tenant and freezes them. It also creates the tenant's configuration with defaults
+   ([`setup`](developer/operations.md#setup)).
+2. A designer [clones](developer/operations.md#clone) a scheme, changes notated values, and
+   saves. The module [validates the structure](developer/operations.md#validate-errors) on save.
+   Check results never block a save ([decision 0008](decisions/0008-checks-are-live-views.md)).
+3. A person opens the UI. The frame calls the module's browser code
+   ([user interface](developer/ui.md)). That code calls `resolve` and gets the final values for light and dark: wheel colors, shades, roles, text colors and
    signals.
 4. The frame sets these values as CSS custom properties. Each module area uses the roles of
    its own start number.
-5. The `main` page and agents call `check` and see the current findings, computed from the
-   current state.
+5. The `main` page and agents call [`check`](developer/operations.md#check) and see the current
+   findings, computed from the current state.
 
 Derived values are never stored. Every resolution computes from the current notated values, so
 there is nothing to keep in sync. The browser caches the last result under an `etag`, which
-changes when the chosen schemes, their versions or the rules change; how the browser learns of
-a change is still open.
+changes when the chosen schemes, their versions, the choice, the logo or the rules change. The
+browser code passes its last `etag` to `resolve` when the frame starts and after a change of
+the choice; if nothing changed, `resolve` answers `unchanged` without computing
+([`resolve`](developer/operations.md#resolve)).
 
 ## Determinism
 
-The computation is designed so that the same input gives the same output on every host, byte for byte. The `logic` crate uses no
-random numbers, no clock, no host floating-point functions and no hash-map order. Each result
-carries `calc`, the version of the color rules. When a module release changes a rule, `calc`
-goes up and the release notes name the affected roles.
+The computation is designed to be deterministic: the same input is meant to give the same
+output wherever the module runs. The `logic` crate uses no random numbers, no clock and no
+hash-map order, and it takes its mathematical functions (power, sine, cosine, square root) from
+a fixed pure-Rust library that is compiled into the crate, and so into the future component,
+not from the host. Contrast, ΔE and
+the deficiency views are computed from the 8-bit sRGB values, and rounding follows one fixed
+rule ([color rules](developer/color-rules.md#foundations)).
+
+What is verified: the reference tests compare every rounded result of the built-in schemes with
+reference values produced by an independent implementation of the same rules. That
+implementation uses another mathematics library, so agreement is established for the rounded
+values, not for the last bit of intermediate results. A difference of one unit at a rounding
+boundary on another platform is unlikely but not excluded.
+
+Each result carries `calc`, the version of the color rules. When a module release changes a
+rule, `calc` goes up and the release notes name the affected roles.
 
 ## Multiple tenants
 
 Schemes, configuration and settings are objects of the tenant. A scheme created in one tenant is
-not visible in any other. Built-in schemes are created in every tenant as separate objects, so
-references and clones are ordinary references.
+not visible in any other. Built-in schemes are created in every tenant as separate objects
+(seven in a fresh tenant: six base schemes and the signal scheme; every later edition adds one
+object, see [decision 0018](decisions/0018-families-and-editions.md)), so references and clones
+are ordinary references.

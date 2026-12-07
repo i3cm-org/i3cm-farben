@@ -23,3 +23,4 @@ Icons follow every scheme and mode without extra work.
 ## Open questions
 
 - Whether the kernel's type compiler or the module's own check enforces the rule.
+- The scheme's custom properties only reach icons that are embedded inline; how the frame embeds icons is still being agreed ([colors in icons](../developer/ui.md#colors-in-icons)).

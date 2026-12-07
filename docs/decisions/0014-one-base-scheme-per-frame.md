@@ -19,4 +19,4 @@ The kernel's module configuration has a color scheme attribute for every module.
 
 ## Consequences
 
-Module developers choose a start number, not colors. The color scheme attribute of other modules' configurations has no effect.
+Module developers choose a start number, not colors ([start numbers](../developer/color-rules.md#start-numbers)). The color scheme attribute of other modules' configurations has no effect.

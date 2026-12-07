@@ -1,6 +1,6 @@
 # i3cm-farben
 
-Due to limitations in my Claude plan, this repo contains only spec and decisions, implementation will be delivered soon.
+**Status.** Implemented so far: the pure logic library, the crate `colors-logic`. It resolves schemes to final values, checks them, validates their structure, clones them and determines the effective choice, with reference tests for every computed value. The runtime component (WebAssembly) and the user interface follow. See [Building](#building).
 
 **i3cm brings agentic work to systems of record.** AI agents are fast, flexible and productive. Business software has to be traceable, true to its data and reliable. i3cm joins the two. Every change is a transaction and creates a new version, nothing is overwritten, and every state can be traced and restored. That makes it safe to let agents work directly on the data a business depends on. The same base scales from one person's knowledge store to replacing an ERP.
 
@@ -27,18 +27,23 @@ Color schemes module for [i3cm](https://github.com/i3cm-org/i3cm-base). It defin
 It provides:
 
 - the **color scheme** type, either a *base scheme* or a *signal scheme*; both are objects, can be cloned and are checked the same way;
-- a **base scheme** is an ordered color wheel of (by default) 24 colors in which neighboring numbers are similar; a module is told apart by a start number far from those of other modules; colors are declared in OKLCH, sRGB is derived;
-- six **shade rules** per base scheme (much lighter to much darker, in OKLCH), fixed roles built from them (surface, selection, header, hover, pressed, border, text in module color), four **text colors** with a rule for which applies on which surface, and a **light and a dark variant** derived by rule, with a per-color lock;
+- a **base scheme** is an ordered color wheel (24 colors in every built-in scheme) in which neighboring numbers are similar; a module is told apart by its [start number](docs/developer/color-rules.md#start-numbers), a place on the wheel far from those of other modules; colors are declared in OKLCH, sRGB is derived;
+- six **shade rules** per base scheme (much lighter to much darker, in OKLCH), fixed [roles](docs/developer/color-rules.md#roles) built from them (surface, selection, header, hover, pressed, border, text in module color, row hover, focus), four **text colors** with a rule for which applies on which surface, and a **light and a dark variant** derived by rule, with a per-color lock;
 - a **signal scheme** with 16 classes, the same for all modules, each with its own color and icon;
-- built-in schemes (read-only) that can be cloned and adapted, and **checks shown as live views**: text contrast, distance between module start numbers, surfaces that are hard to tell apart, appearance under color vision deficiencies, and values that had to be clipped to the sRGB gamut.
+- seven [built-in schemes](docs/developer/types.md#built-in-schemes) (read-only) that can be cloned and adapted: the base schemes `standard`, `office`, `contrast`, `duet`, `vivid` and `rubric`, and the signal scheme `signal-standard`;
+- [**checks shown as live views**](docs/developer/checks.md): text contrast, distance between module start numbers, surfaces that are hard to tell apart, appearance under color vision deficiencies, and values that had to be clipped to the sRGB gamut.
 
 ## Building
 
-The code lives in [`ops/`](ops), a Rust workspace. Today it holds the crate `colors-logic`: the
-color rules, resolution and checks, free of host bindings, with the built-in schemes in
-`ops/logic/data/builtin.json`. In `ops/`, `cargo test -p colors-logic` compares every computed
-value with the reference values in `ops/logic/tests/reference/`. The WebAssembly component and
-the declarative module part follow.
+The code lives in [`ops/`](ops), a Rust workspace. Today it holds the crate
+[`colors-logic`](ops/logic): the [color rules](docs/developer/color-rules.md), resolution,
+[checks](docs/developer/checks.md), structural validation, cloning and the
+[effective choice](docs/tenant-admin/README.md#effective-choice), free of host bindings, with the
+built-in schemes in [`ops/logic/data/builtin.json`](ops/logic/data/builtin.json). In `ops/`,
+`cargo test -p colors-logic` compares every computed value with the reference values in
+[`ops/logic/tests/reference/`](ops/logic/tests/reference). The WebAssembly component, the
+declarative module part (types, pages, texts) and the user interface follow; the pages under
+[docs/](docs/README.md) describe the module as specified, including these parts.
 
 ## Documentation
 

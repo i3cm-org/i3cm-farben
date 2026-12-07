@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Date: 2026-12-06
+- Updated: 2026-12-07 (open question recorded)
 
 ## Context
 
@@ -22,4 +23,8 @@ Signals such as ok, warning or error must mean the same in every module. Text in
 
 ## Consequences
 
-Signals read the same everywhere. Under color vision deficiencies some classes come close in color; the icon tells them apart.
+Signals read the same everywhere. Under color vision deficiencies some classes come close in color; the icon tells them apart. A signal scheme has no paper of its own and is always resolved together with a base scheme ([signal scheme](../developer/color-rules.md#signal-scheme)).
+
+## Open questions
+
+- The threshold in point 2 for the signal color (at least 3:1 against paper for every class) is proposed, not yet accepted, and so is an additional minimum lightness for the light classes warning, hint and overdue. Until decided, 3:1 is what the check reports, and the module's rules contain no minimum lightness.

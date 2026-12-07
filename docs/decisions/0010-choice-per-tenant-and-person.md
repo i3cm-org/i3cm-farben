@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Date: 2026-12-06
+- Updated: 2026-12-07 (built-in schemes not allowed by default named)
 
 ## Context
 
@@ -9,8 +10,8 @@ People differ in what they can read and like, and tenants want a consistent look
 
 ## Decision
 
-1. The tenant's choice is one configuration object: a default base scheme, the allowed alternatives, the signal scheme and a contrast scheme. New tenants start with standard as default and office and contrast as alternatives.
-2. Each person chooses a scheme among the default and the allowed alternatives, a mode (system, light, dark) and high contrast.
+1. The tenant's choice is one configuration object: a default base scheme, the allowed alternatives, the signal scheme and a contrast scheme. New tenants start with standard as default, office and contrast as alternatives, and contrast as the contrast scheme, so each person can also reach it through high contrast. The other built-in base schemes (duet, vivid, rubric) are present but not allowed until the tenant allows them.
+2. Each person chooses a scheme among the default and the allowed alternatives, a mode (system, light, dark) and high contrast. Without a setting, system and no high contrast apply.
 3. The effective base scheme is, in this order: the contrast scheme if high contrast is on; the person's scheme if allowed; the tenant default; without configuration the newest edition of the standard family.
 4. The signal scheme is always the tenant's, so signals mean the same for everyone.
 5. Agents, drones and system accounts have no settings and use the tenant default.
@@ -22,4 +23,4 @@ People differ in what they can read and like, and tenants want a consistent look
 
 ## Consequences
 
-High contrast overrides the allowed list. A reference to an older edition of a built-in scheme resolves to the newest edition of its family (proposed).
+High contrast overrides the allowed list ([effective choice](../tenant-admin/README.md#effective-choice)). A reference to an older edition of a built-in scheme resolves to the newest edition of its family (proposed, [decision 0018](0018-families-and-editions.md)).

@@ -21,11 +21,13 @@ New records start from [the template](0000-template.md).
 | [0010](0010-choice-per-tenant-and-person.md) | The tenant chooses defaults and alternatives; each person chooses within them | accepted |
 | [0011](0011-rights-and-reading-on-behalf.md) | Three profiles; resolved colors are readable for every account of the tenant | proposed |
 | [0012](0012-logo-as-png-part-of-the-scheme.md) | A logo is part of a base scheme and is a PNG image | proposed |
-| [0013](0013-built-in-schemes.md) | Five base schemes and one signal scheme are built in | accepted |
+| [0013](0013-built-in-schemes.md) | Six base schemes and one signal scheme are built in | accepted |
 | [0014](0014-one-base-scheme-per-frame.md) | The whole frame carries one base scheme; modules differ by start number | proposed |
 | [0015](0015-selection-by-shade-rule.md) | The selection color comes from a shade rule, not from mixing | accepted |
 | [0016](0016-fixed-thresholds.md) | Check thresholds are fixed values of the module | proposed |
 | [0017](0017-icon-colors-only-through-variables.md) | Icons use colors only through the scheme's variables | accepted |
 | [0018](0018-families-and-editions.md) | Built-in schemes form families of editions | proposed |
 
-Records with open points list them under *Open questions*.
+Records with open points list them under *Open questions*. A record that was completed after its date carries an *Updated* line naming what was added.
+
+Decided on 2026-12-07 and entered in the records above: all built-in base schemes have 24 colors and `rubric` is shipped ([0013](0013-built-in-schemes.md)); the start number is a place on the wheel, the recommended sets and the start numbers of the mandatory modules ([0003](0003-wheel-by-similarity-and-start-numbers.md)); hover and pressed move away from the header text, row hover and focus ([0004](0004-fixed-roles-from-six-shade-rules.md)); paper and neutral text colors belong to the base scheme ([0005](0005-text-color-by-rule-with-black-and-white.md)); adopted colors are notated in OKLCH ([0002](0002-oklch-notation-srgb-derived.md)). Still open: the threshold and a minimum lightness for signal colors ([0007](0007-signal-scheme-with-two-values-and-icons.md)).

@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Date: 2026-12-06
+- Updated: 2026-12-07 (point 4 added)
 
 ## Context
 
@@ -12,6 +13,7 @@ Shade rules need a color space in which equal steps look like equal steps and in
 1. All colors are notated in OKLCH (lightness L, chroma C, hue h).
 2. sRGB values are always derived, never stored.
 3. A value outside sRGB keeps L and h; C is reduced, and every reduction is reported.
+4. Colors taken over from an existing palette are notated in OKLCH like all others; their origin is marked as adopted. No scheme holds a color in another notation.
 
 ## Alternatives considered
 
@@ -20,4 +22,4 @@ Shade rules need a color space in which equal steps look like equal steps and in
 
 ## Consequences
 
-Rules are simple formulas in L and C. Designers see every clipped value in the checks. Values are computed, never estimated.
+Rules are simple formulas in L and C ([color rules](../developer/color-rules.md)). Designers see every clipped value in the [checks](../developer/checks.md). Values are computed, never estimated.
