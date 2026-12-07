@@ -77,7 +77,7 @@ What the result contains:
 
 - **For each mode:** paper, the text colors, and for every wheel number the base color, six shades and all nine [roles](color-rules.md#roles).
 - **`on`:** for each filled role (`surface`, `selected`, `header`, `hover`, `pressed`, `rowHover`), which [text color](color-rules.md#text-colors) applies. It is one of `text`, `inverse`, `black`, `white`.
-- **`mutedOn`:** whether muted text may be used on that role.
+- **`mutedOn`:** whether muted text may be used on that role. The check `text.muted` measures exactly the roles marked `true` here.
 - **`ruleFailed`:** the text roles (`muted`, `disabled`) whose rule found no value; such a role then carries the color of `text` (see [text colors](color-rules.md#text-colors)). Empty for all built-in schemes.
 - **Signals:** each signal class gives three values: signal color, signal text and signal surface. `textFound` is `false` if the [search for the signal text](color-rules.md#signal-scheme) found no candidate; `text` is then the last candidate.
 - **`logo`:** `{ "id": "…", "version": 1 }` for the [logo that applies](types.md#colorslogo), or `null`. The frame loads the image through the kernel's content path with the person's own read right; for a caller without `colors:reader` the value is therefore `null`.
@@ -89,7 +89,8 @@ What the result contains:
 
 `check` returns the findings for one scheme. Base schemes are checked together with the
 installed modules; signal schemes together with a base scheme (`base`, or else the tenant's
-default).
+default; the logic library on its own currently falls back to the built-in `standard` scheme,
+see [known gaps](checks.md#known-gaps)).
 
 ```json
 { "scheme": "…", "version": 1, "calc": 1,
@@ -114,7 +115,8 @@ default).
   "modulesWithoutStart": 0 }
 ```
 
-The example is shortened (`"…"` stands for left-out entries: eight more findings of `cvd.start`,
+The shape of the result is pinned by snapshot tests
+([`ops/logic/tests/snapshot/`](../../ops/logic/tests/snapshot)). The example is shortened (`"…"` stands for left-out entries: eight more findings of `cvd.start`,
 further checks in `summary`, further modes and views). Its values are those of the built-in
 `vivid` scheme with the six
 [start numbers of the mandatory modules](color-rules.md#start-numbers-of-the-mandatory-modules),
@@ -129,7 +131,7 @@ taken from the reference values of the tests. `scheme` and `version` name the ch
   |---|---|---|
   | `text.contrast` on a filled role | number and role | `7 hover` |
   | `text.contrast`, text in module color | number and `text/surface` or `text/paper` | `7 text/paper` |
-  | `text.muted` | `paper`, or number and `surface` | `3 surface` |
+  | `text.muted` | `paper`, or number and role | `3 surface`, `3 rowHover` |
   | `text.disabled` | `paper` | `paper` |
   | `text.muted`, `text.disabled` when the rule found no value | `rule` | `rule` |
   | `surface.paper`, `surface.selected` | number and role | `3 surface`, `3 selected` |
@@ -171,6 +173,7 @@ dark value before a lock is set.
 ## `clone`
 
 - **Requires:** read access to the source and `create` in the room `colors`.
+- **Errors:** a given `key` that violates the key pattern is rejected with `colors.key`. The copy is validated as a whole before it is created, so `clone` can answer with any of the [`validate` errors](#validate-errors).
 - **What the copy takes over:** all notated values.
 - **What changes:** `builtin` becomes `false` and `edition` becomes `0`. `origin` points to the source, `family` is set to the new key, and `supersedes` is cleared.
 - **`key`:** the given key, or `<family of the source>-copy`. If that key is taken, a running number is added.
@@ -188,7 +191,7 @@ Check results never block a save ([decision 0008](../decisions/0008-checks-are-l
 | `colors.builtin_readonly` | writing or deleting an object with `builtin: true` by any account other than the module's system account; and, in the room `colors`, any object with `builtin: true`, an `edition` other than 0, a `supersedes` reference or a `family` different from its `key` |
 | `colors.key` | `key` or `family` violates the pattern `[a-z][a-z0-9-]*` or is longer than 64 characters; for a built-in scheme, `key` is not `<family>-<edition>` |
 | `colors.length` | `length` below 6 or above 48, or not equal to the number of colors |
-| `colors.value_range` | a value outside its [range](types.md#value-ranges-and-sizes), also `min` above `max`; an `icon` that violates the pattern `[a-z][a-z0-9-]*` |
+| `colors.value_range` | a value outside its [range](types.md#value-ranges-and-sizes), also `min` above `max`; a built-in scheme with an `edition` below 1 (field `edition`); an `icon` that violates the pattern `[a-z][a-z0-9-]*` |
 | `colors.value_enum` | an enumeration field carries an invalid value: `origin`, `name`, `kind`, `role`, `mode`, `by`, `group`, `colorModel` or `derivation`. The error names the field. When writing through the object API the kernel itself usually rejects such a value first (`value.invalid`) |
 | `colors.text_length` | `title` empty or longer than 120 characters, `summary` longer than 4,000, `icon` longer than 64 |
 | `colors.rules` | not exactly the six shade rules, or `kind` does not match the name |
@@ -196,7 +199,7 @@ Check results never block a save ([decision 0008](../decisions/0008-checks-are-l
 | `colors.lock` | `darkLock` without the three dark values, or dark values without the lock |
 | `colors.signal_classes` | not exactly the 16 class keys |
 | `colors.signal_icon_duplicate` | two classes with the same icon |
-| `colors.logo_type`, `colors.logo_size` | logo not PNG, or larger than 256 KiB |
+| `colors.logo_type`, `colors.logo_size` | logo not PNG (by its media type, and by the PNG signature of its first eight bytes, whatever the media type says), or larger than 256 KiB |
 | `colors.in_use` | deleting a scheme the tenant's configuration refers to (`colorScheme`, `allowed`, `signal`, `contrastScheme`) |
 
 `checkChoice` rejects:

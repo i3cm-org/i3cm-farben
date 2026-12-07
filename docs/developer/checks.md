@@ -20,6 +20,10 @@ compared ([decision 0016](../decisions/0016-fixed-thresholds.md), proposed).
 | `warning` | a value is outside the recommended range |
 | `note` | worth knowing, no action required |
 
+The level of a finding follows the rounded value, the one shown in the finding (contrast with two
+decimals, ΔE with one, a reduction of C with five): a contrast that rounds to 4.50 is not below
+4.5:1.
+
 ## List of checks
 
 The column "Finding if" names the condition under which a finding is reported.
@@ -27,7 +31,7 @@ The column "Finding if" names the condition under which a finding is reported.
 | Check | What | Finding if | Level |
 |---|---|---|---|
 | `text.contrast` | applying [text color](color-rules.md#text-colors) on `surface`, `selected`, `header`, `hover`, `pressed`, `rowHover`; text in module color on surface and on paper | below 4.5:1 | `violation` |
-| `text.muted` | `muted` on paper and on the `surface` of every number on which `text` applies (not on `selected`, `header` or `rowHover`) | below 4.5:1 | `violation` |
+| `text.muted` | `muted` on paper and on the roles `surface`, `selected`, `header` and `rowHover` of every number, there only where resolution says `mutedOn: true` (not on `hover` and `pressed`) | below 4.5:1 | `violation` |
 | `text.muted` | the rule for `muted` found no value | — | `warning`, `where: "rule"`, no `limit` |
 | `text.disabled` | `disabled` on paper; the value is always named in the summary | below 3.0:1, or the rule found no value (`where: "rule"`) | `note` |
 | `surface.paper` | surface against paper | ΔE below 2 | `warning` |
@@ -81,6 +85,12 @@ The shape of the result and the forms of `where` are described in [operations.md
   - With more than six active modules, the result says in `remark` that color alone may no longer tell them apart and that icon and name do.
 - **Color vision deficiencies:** the `main` page shows the wheel and the signal classes in all four views. The colors of the deficiency views come from the field `views` of the check result, because the browser computes nothing.
 - **Clipping:** every value clipped by more than 0.002 gives a finding; its `value` is the reduction of C. The [`resolve`](operations.md#resolve) result lists the same values in `clipped` with their place, the target C and the actual C. The page marks clipped fields.
+
+## Known gaps
+
+- **Clipping outside the wheel:** clipping is reported for base colors, shades and `rowHover`. Clipping of signal colors, of the paper and of the text colors is not reported yet.
+- **Many modules:** the start-number checks work on pairs, so the result grows quickly with the number of modules (up to three findings per pair, one each from `start.near`, `start.distance` and `cvd.start`; 200 modules are 19,900 pairs). No limit below the 200 entries of `modules` is applied yet.
+- **Signal scheme without a base scheme:** if no `base` is named, the logic library currently checks a signal scheme against the built-in `standard` scheme. Using the tenant's default instead needs the runtime component, which is not built yet.
 
 ## Built-in schemes
 

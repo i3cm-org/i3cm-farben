@@ -39,7 +39,7 @@ A color scheme is either a base scheme or a signal scheme; the kind is the subty
 | `derivation` | `Enum<"srgb">` | target space of the derived values |
 | `format` | `Int` | version of the data format, currently 1 (see [operation](../operator/README.md#upgrades)) |
 | `builtin` | `boolean`, indexed | built in and read-only |
-| `edition` | `Int` | edition of a built-in scheme, from 1; 0 for own schemes |
+| `edition` | `Int` | edition of a built-in scheme, 1 or higher (`colors.value_range` otherwise); 0 for own schemes |
 | `origin?` | `Ref<Scheme, "clones">` | the scheme this one was cloned from |
 | `supersedes?` | `Ref<Scheme, "supersededBy", "0..1">` | the previous edition of the same built-in scheme |
 
@@ -187,7 +187,7 @@ A logo belongs to a base scheme (see [decision 0012](../decisions/0012-logo-as-p
 | content | file (`@hasContent`) | the image |
 | `scheme` | `Ref<BaseScheme, "logo", "0..1">`, part of the scheme | the scheme it belongs to; at most one logo per scheme |
 
-- Only `image/png` up to 256 KiB is allowed.
+- Only `image/png` up to 256 KiB is allowed. The content must start with the PNG signature; a declared media type alone is not enough.
 - SVG is not allowed, because a script inside an SVG could run when the file is opened directly.
 - The logo takes its rights from its scheme.
 - Built-in schemes carry no logo.

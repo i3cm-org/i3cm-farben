@@ -32,6 +32,7 @@ On every upgrade the module's [`setup`](../developer/operations.md#setup) hook r
 
 ## Packages
 
-Today CI builds and tests the logic crate. Once the runtime component exists, the package will
+Today CI builds and tests the logic crate and also builds it for the component target
+`wasm32-wasip2`. Once the runtime component exists, the package will
 be built and tested in CI, signed when a release is tagged, and published to the module registry
 like other i3cm modules. Signing and publishing are not set up yet.

@@ -41,7 +41,9 @@ The code lives in [`ops/`](ops), a Rust workspace. Today it holds the crate
 [effective choice](docs/tenant-admin/README.md#effective-choice), free of host bindings, with the
 built-in schemes in [`ops/logic/data/builtin.json`](ops/logic/data/builtin.json). In `ops/`,
 `cargo test -p colors-logic` compares every computed value with the reference values in
-[`ops/logic/tests/reference/`](ops/logic/tests/reference). The WebAssembly component, the
+[`ops/logic/tests/reference/`](ops/logic/tests/reference), and snapshot tests in
+[`ops/logic/tests/snapshot/`](ops/logic/tests/snapshot) pin the shape of the check results. CI
+also builds the crate for the component target `wasm32-wasip2`. The WebAssembly component, the
 declarative module part (types, pages, texts) and the user interface follow; the pages under
 [docs/](docs/README.md) describe the module as specified, including these parts.
 
