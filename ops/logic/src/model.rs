@@ -1,0 +1,311 @@
+//! The data model of color schemes (attributes as stored), and the built-in schemes.
+
+use serde::{Deserialize, Serialize};
+
+/// Version of the data format this crate reads.
+pub const FORMAT: u32 = 1;
+
+/// Version of the color rules; part of every result.
+pub const CALC: u32 = 1;
+
+/// A color scheme: base scheme or signal scheme.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type")]
+pub enum Scheme {
+    #[serde(rename = "colors:BaseScheme")]
+    Base(BaseScheme),
+    #[serde(rename = "colors:SignalScheme")]
+    Signal(SignalScheme),
+}
+
+impl Scheme {
+    pub fn key(&self) -> &str {
+        match self {
+            Scheme::Base(s) => &s.key,
+            Scheme::Signal(s) => &s.key,
+        }
+    }
+
+    pub fn family(&self) -> &str {
+        match self {
+            Scheme::Base(s) => &s.family,
+            Scheme::Signal(s) => &s.family,
+        }
+    }
+}
+
+/// An OKLCH value.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Lch {
+    #[serde(with = "dec")]
+    pub l: f64,
+    #[serde(with = "dec")]
+    pub c: f64,
+    #[serde(with = "dec")]
+    pub h: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BaseScheme {
+    pub key: String,
+    pub family: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    pub color_model: String,
+    pub derivation: String,
+    pub format: u32,
+    pub builtin: bool,
+    pub edition: u32,
+    /// id of the scheme this one was cloned from
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supersedes: Option<String>,
+    pub length: usize,
+    pub colors: Vec<BaseColor>,
+    pub shade_rules: Vec<ShadeRule>,
+    pub dark_rule: DarkRule,
+    pub paper_light: Lch,
+    pub paper_dark: Lch,
+    pub texts: Vec<TextRow>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BaseColor {
+    #[serde(with = "dec")]
+    pub l: f64,
+    #[serde(with = "dec")]
+    pub c: f64,
+    #[serde(with = "dec")]
+    pub h: f64,
+    /// `adopted`, `added`, `built` or `manual`
+    pub origin: String,
+    pub dark_lock: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        rename = "darkL",
+        with = "dec_opt"
+    )]
+    pub dark_l: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        rename = "darkC",
+        with = "dec_opt"
+    )]
+    pub dark_c: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        rename = "darkH",
+        with = "dec_opt"
+    )]
+    pub dark_h: Option<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ShadeRule {
+    pub name: String,
+    /// `lighter` or `darker`
+    pub kind: String,
+    #[serde(with = "dec")]
+    pub amount: f64,
+    #[serde(with = "dec")]
+    pub chroma: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DarkRule {
+    #[serde(with = "dec")]
+    pub l0: f64,
+    #[serde(with = "dec")]
+    pub l1: f64,
+    #[serde(with = "dec")]
+    pub cf: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TextRow {
+    /// `text`, `inverse`, `muted` or `disabled`
+    pub role: String,
+    /// `light` or `dark`
+    pub mode: String,
+    /// `value` or `rule`
+    pub by: String,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "dec_opt")]
+    pub l: Option<f64>,
+    #[serde(with = "dec")]
+    pub c: f64,
+    #[serde(with = "dec")]
+    pub h: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignalScheme {
+    pub key: String,
+    pub family: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    pub color_model: String,
+    pub derivation: String,
+    pub format: u32,
+    pub builtin: bool,
+    pub edition: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supersedes: Option<String>,
+    pub classes: Vec<SignalClass>,
+    pub dark_rule: SignalDarkRule,
+    #[serde(with = "dec")]
+    pub surface_light: f64,
+    #[serde(with = "dec")]
+    pub surface_dark: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignalClass {
+    pub key: String,
+    pub group: String,
+    pub icon: String,
+    #[serde(with = "dec")]
+    pub l: f64,
+    #[serde(with = "dec")]
+    pub c: f64,
+    #[serde(with = "dec")]
+    pub h: f64,
+    pub dark_lock: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        rename = "darkL",
+        with = "dec_opt"
+    )]
+    pub dark_l: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        rename = "darkC",
+        with = "dec_opt"
+    )]
+    pub dark_c: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        rename = "darkH",
+        with = "dec_opt"
+    )]
+    pub dark_h: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SignalDarkRule {
+    #[serde(with = "dec")]
+    pub add: f64,
+    #[serde(with = "dec")]
+    pub min: f64,
+    #[serde(with = "dec")]
+    pub max: f64,
+    #[serde(with = "dec")]
+    pub cf: f64,
+}
+
+/// The names of the six shade rules, in this order.
+pub const SHADE_NAMES: [&str; 6] = [
+    "muchLighter",
+    "lighter",
+    "slightlyLighter",
+    "slightlyDarker",
+    "darker",
+    "muchDarker",
+];
+
+/// The 16 signal class keys.
+pub const SIGNAL_KEYS: [&str; 16] = [
+    "ok", "done", "approved", "info", "new", "progress", "warning", "hint", "overdue", "error",
+    "critical", "rejected", "draft", "waiting", "locked", "neutral",
+];
+
+/// Signal groups.
+pub const SIGNAL_GROUPS: [&str; 7] = ["green", "blue", "yellow", "red", "violet", "teal", "grey"];
+
+#[derive(Deserialize)]
+struct Builtin {
+    format: u32,
+    schemes: Vec<Scheme>,
+}
+
+/// The built-in schemes shipped with the module.
+pub fn builtin() -> Vec<Scheme> {
+    let b: Builtin =
+        serde_json::from_str(include_str!("../data/builtin.json")).expect("data/builtin.json");
+    assert_eq!(b.format, FORMAT);
+    b.schemes
+}
+
+/// The built-in scheme of a family.
+pub fn builtin_family(family: &str) -> Option<Scheme> {
+    builtin().into_iter().find(|s| s.family() == family)
+}
+
+/// `Decimal` values: a string in the object API (`"0.67176"`); a JSON number is accepted too.
+/// Written back as the shortest string that reads back to the same double.
+pub mod dec {
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Raw {
+        Text(String),
+        Number(f64),
+    }
+
+    pub fn parse(s: &str) -> Option<f64> {
+        let t = s.trim();
+        let ok = !t.is_empty()
+            && t.bytes()
+                .all(|b| b.is_ascii_digit() || b == b'.' || b == b'-' || b == b'+')
+            && t.bytes().filter(|&b| b == b'.').count() <= 1;
+        if !ok {
+            return None;
+        }
+        t.parse::<f64>().ok().filter(|x| x.is_finite())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+        match Raw::deserialize(d)? {
+            Raw::Number(x) => Ok(x),
+            Raw::Text(s) => {
+                parse(&s).ok_or_else(|| D::Error::custom(format!("not a decimal: {s:?}")))
+            }
+        }
+    }
+
+    pub fn serialize<S: Serializer>(x: &f64, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&format!("{x}"))
+    }
+}
+
+pub mod dec_opt {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
+        #[derive(Deserialize)]
+        struct W(#[serde(with = "super::dec")] f64);
+        Ok(Option::<W>::deserialize(d)?.map(|w| w.0))
+    }
+
+    pub fn serialize<S: Serializer>(x: &Option<f64>, s: S) -> Result<S::Ok, S::Error> {
+        match x {
+            Some(v) => super::dec::serialize(v, s),
+            None => s.serialize_none(),
+        }
+    }
+}

@@ -32,6 +32,14 @@ It provides:
 - a **signal scheme** with 16 classes, the same for all modules, each with its own color and icon;
 - built-in schemes (read-only) that can be cloned and adapted, and **checks shown as live views**: text contrast, distance between module start numbers, surfaces that are hard to tell apart, appearance under color vision deficiencies, and values that had to be clipped to the sRGB gamut.
 
+## Building
+
+The code lives in [`ops/`](ops), a Rust workspace. Today it holds the crate `colors-logic`: the
+color rules, resolution and checks, free of host bindings, with the built-in schemes in
+`ops/logic/data/builtin.json`. In `ops/`, `cargo test -p colors-logic` compares every computed
+value with the reference values in `ops/logic/tests/reference/`. The WebAssembly component and
+the declarative module part follow.
+
 ## Documentation
 
 Start at [docs/README.md](docs/README.md): [architecture](docs/architecture.md), [types](docs/developer/types.md), [operations](docs/developer/operations.md), [color rules](docs/developer/color-rules.md), [checks](docs/developer/checks.md), [user interface and icons](docs/developer/ui.md), [operation](docs/operator/README.md), [tenant administration](docs/tenant-admin/README.md) and the [architecture decisions](docs/decisions/README.md).

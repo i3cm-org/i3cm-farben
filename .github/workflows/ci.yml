@@ -1,0 +1,25 @@
+# CI of the colors module, from the shared template of i3cm-org/.github. Checks every push:
+# cargo fmt, clippy, build and tests of the Rust workspace in ops/ (today the crate colors-logic
+# with the color rules, resolution and checks). The declarative part (i3cm/, typecat), the
+# WebAssembly component and the release job follow with them; then this becomes kind: module.
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:                   # manual re-run of the checks
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: i3cm-org/.github/.github/workflows/push.yml@29bc570e83d6ad6dc507e58fe564dd6b85eaf7f2
+    with:
+      kind: rust-workspace
+      cargo-dir: ops
+      public: false
+      tag-runner: github
+      rust-toolchain: stable
+      # no internal register numbers in the code
+      lint-command: "! grep -rnE '(DEC|SPEC|EA|KW)-[0-9]+' ops/logic/src ops/logic/tests/*.rs ops/logic/data"

@@ -1,0 +1,575 @@
+//! Structural validation, cloning and the effective choice: the parts of the hooks and operations
+//! that need no kernel.
+
+use serde::Serialize;
+
+use crate::model::{
+    BaseScheme, FORMAT, SHADE_NAMES, SIGNAL_GROUPS, SIGNAL_KEYS, Scheme, SignalScheme,
+};
+
+/// An error of the module, in the kernel's form: an id and a hint with the next step.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Error {
+    pub error: &'static str,
+    pub hint: String,
+    /// the field concerned, where there is one
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+    /// the id of the object the next step concerns, where there is one
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+}
+
+fn err(error: &'static str, hint: impl Into<String>, field: Option<String>) -> Error {
+    Error {
+        error,
+        hint: hint.into(),
+        field,
+        target: None,
+    }
+}
+
+pub const MIN_LENGTH: usize = 6;
+pub const MAX_LENGTH: usize = 48;
+pub const MAX_KEY: usize = 64;
+pub const MAX_TITLE: usize = 120;
+pub const MAX_SUMMARY: usize = 4000;
+/// Largest `preview.definition` in bytes, and most entries of `modules`.
+pub const MAX_DEFINITION: usize = 64 * 1024;
+pub const MAX_MODULES: usize = 200;
+/// Logo: PNG up to 256 KiB.
+pub const MAX_LOGO: usize = 256 * 1024;
+
+fn key_ok(k: &str) -> bool {
+    let b = k.as_bytes();
+    !b.is_empty()
+        && b.len() <= MAX_KEY
+        && b[0].is_ascii_lowercase()
+        && b.iter()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+}
+
+fn range(field: &str, v: f64, lo: f64, hi: f64, hi_open: bool) -> Result<(), Error> {
+    let ok = v.is_finite() && v >= lo && if hi_open { v < hi } else { v <= hi };
+    if ok {
+        Ok(())
+    } else {
+        let upper = if hi_open { "below" } else { "up to" };
+        Err(err(
+            "colors.value_range",
+            format!("set {field} to a value from {lo} {upper} {hi}"),
+            Some(field.into()),
+        ))
+    }
+}
+
+fn lch(field: &str, l: f64, c: f64, h: f64) -> Result<(), Error> {
+    range(&format!("{field}.l"), l, 0.0, 1.0, false)?;
+    range(&format!("{field}.c"), c, 0.0, 0.5, false)?;
+    range(&format!("{field}.h"), h, 0.0, 360.0, true)
+}
+
+fn common(key: &str, family: &str, title: &str, summary: Option<&str>) -> Result<(), Error> {
+    for (f, v) in [("key", key), ("family", family)] {
+        if !key_ok(v) {
+            return Err(err(
+                "colors.key",
+                format!("{f} must match [a-z][a-z0-9-]* with at most 64 characters"),
+                Some(f.into()),
+            ));
+        }
+    }
+    let n = title.chars().count();
+    if n == 0 || n > MAX_TITLE {
+        return Err(err(
+            "colors.text_length",
+            "give a title of 1 to 120 characters",
+            Some("title".into()),
+        ));
+    }
+    if summary.is_some_and(|s| s.chars().count() > MAX_SUMMARY) {
+        return Err(err(
+            "colors.text_length",
+            "shorten the summary to at most 4000 characters",
+            Some("summary".into()),
+        ));
+    }
+    Ok(())
+}
+
+fn lock(
+    field: &str,
+    on: bool,
+    l: Option<f64>,
+    c: Option<f64>,
+    h: Option<f64>,
+) -> Result<(), Error> {
+    let n = [l, c, h].iter().filter(|x| x.is_some()).count();
+    if on && n != 3 {
+        return Err(err(
+            "colors.lock",
+            "a locked color needs darkL, darkC and darkH",
+            Some(field.into()),
+        ));
+    }
+    if !on && n != 0 {
+        return Err(err(
+            "colors.lock",
+            "remove darkL, darkC and darkH or set darkLock",
+            Some(field.into()),
+        ));
+    }
+    if let (Some(l), Some(c), Some(h)) = (l, c, h) {
+        lch(&format!("{field}.dark"), l, c, h)?;
+    }
+    Ok(())
+}
+
+/// Structural validation of a base scheme (hook `validate`).
+pub fn validate_base(s: &BaseScheme) -> Result<(), Error> {
+    common(&s.key, &s.family, &s.title, s.summary.as_deref())?;
+    if s.format != FORMAT {
+        return Err(err(
+            "colors.format",
+            format!("this module reads data format {FORMAT}"),
+            Some("format".into()),
+        ));
+    }
+    if !(MIN_LENGTH..=MAX_LENGTH).contains(&s.length) || s.length != s.colors.len() {
+        return Err(err(
+            "colors.length",
+            "length must be 6 to 48 and equal to the number of colors",
+            Some("length".into()),
+        ));
+    }
+    for (n, c) in s.colors.iter().enumerate() {
+        lch(&format!("colors[{n}]"), c.l, c.c, c.h)?;
+        if !["adopted", "added", "built", "manual"].contains(&c.origin.as_str()) {
+            return Err(err(
+                "colors.value_range",
+                "origin is adopted, added, built or manual",
+                Some(format!("colors[{n}].origin")),
+            ));
+        }
+        lock(
+            &format!("colors[{n}]"),
+            c.dark_lock,
+            c.dark_l,
+            c.dark_c,
+            c.dark_h,
+        )?;
+    }
+    if s.shade_rules.len() != 6 {
+        return Err(err(
+            "colors.rules",
+            "give exactly the six shade rules",
+            Some("shadeRules".into()),
+        ));
+    }
+    for name in SHADE_NAMES {
+        let found: Vec<_> = s.shade_rules.iter().filter(|r| r.name == name).collect();
+        if found.len() != 1 {
+            return Err(err(
+                "colors.rules",
+                format!("give the shade rule {name} exactly once"),
+                Some("shadeRules".into()),
+            ));
+        }
+        let r = found[0];
+        let kind = if name.ends_with("ighter") {
+            "lighter"
+        } else {
+            "darker"
+        };
+        if r.kind != kind {
+            return Err(err(
+                "colors.rules",
+                format!("the rule {name} has kind {kind}"),
+                Some(format!("shadeRules.{name}")),
+            ));
+        }
+        range(
+            &format!("shadeRules.{name}.amount"),
+            r.amount,
+            0.0,
+            1.0,
+            false,
+        )?;
+        range(
+            &format!("shadeRules.{name}.chroma"),
+            r.chroma,
+            0.0,
+            2.0,
+            false,
+        )?;
+    }
+    range("darkRule.l0", s.dark_rule.l0, 0.0, 1.0, false)?;
+    range("darkRule.l1", s.dark_rule.l1, 0.0, 1.0, false)?;
+    range("darkRule.cf", s.dark_rule.cf, 0.0, 2.0, false)?;
+    lch(
+        "paperLight",
+        s.paper_light.l,
+        s.paper_light.c,
+        s.paper_light.h,
+    )?;
+    lch("paperDark", s.paper_dark.l, s.paper_dark.c, s.paper_dark.h)?;
+    if s.texts.len() != 8 {
+        return Err(err(
+            "colors.texts",
+            "give one text row per role and mode (eight rows)",
+            Some("texts".into()),
+        ));
+    }
+    for mode in ["light", "dark"] {
+        for role in ["text", "inverse", "muted", "disabled"] {
+            let rows: Vec<_> = s
+                .texts
+                .iter()
+                .filter(|r| r.mode == mode && r.role == role)
+                .collect();
+            if rows.len() != 1 {
+                return Err(err(
+                    "colors.texts",
+                    format!("give the text row {role} for {mode} exactly once"),
+                    Some("texts".into()),
+                ));
+            }
+            let r = rows[0];
+            let field = format!("texts.{mode}.{role}");
+            match (r.by.as_str(), r.l) {
+                ("value", Some(l)) => lch(&field, l, r.c, r.h)?,
+                ("value", None) => {
+                    return Err(err("colors.texts", "by \"value\" needs l", Some(field)));
+                }
+                ("rule", _) if role == "text" || role == "inverse" => {
+                    return Err(err(
+                        "colors.texts",
+                        "text and inverse are given by value",
+                        Some(field),
+                    ));
+                }
+                ("rule", None) => lch(&field, 0.0, r.c, r.h)?,
+                ("rule", Some(_)) => {
+                    return Err(err(
+                        "colors.texts",
+                        "by \"rule\" leaves l empty",
+                        Some(field),
+                    ));
+                }
+                _ => return Err(err("colors.texts", "by is value or rule", Some(field))),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Structural validation of a signal scheme (hook `validate`).
+pub fn validate_signal(s: &SignalScheme) -> Result<(), Error> {
+    common(&s.key, &s.family, &s.title, s.summary.as_deref())?;
+    if s.format != FORMAT {
+        return Err(err(
+            "colors.format",
+            format!("this module reads data format {FORMAT}"),
+            Some("format".into()),
+        ));
+    }
+    let mut keys: Vec<&str> = s.classes.iter().map(|k| k.key.as_str()).collect();
+    keys.sort_unstable();
+    let mut want = SIGNAL_KEYS.to_vec();
+    want.sort_unstable();
+    if keys != want {
+        return Err(err(
+            "colors.signal_classes",
+            "give exactly the 16 signal classes",
+            Some("classes".into()),
+        ));
+    }
+    for (i, k) in s.classes.iter().enumerate() {
+        let field = format!("classes.{}", k.key);
+        if !SIGNAL_GROUPS.contains(&k.group.as_str()) {
+            return Err(err(
+                "colors.signal_classes",
+                "group is green, blue, yellow, red, violet, teal or grey",
+                Some(format!("{field}.group")),
+            ));
+        }
+        if !key_ok(&k.icon) {
+            return Err(err(
+                "colors.text_length",
+                "name an icon of the frame's icon set",
+                Some(format!("{field}.icon")),
+            ));
+        }
+        if s.classes[..i].iter().any(|o| o.icon == k.icon) {
+            return Err(err(
+                "colors.signal_icon_duplicate",
+                format!(
+                    "give {} its own icon: color vision deficiencies need the icon",
+                    k.key
+                ),
+                Some(format!("{field}.icon")),
+            ));
+        }
+        lch(&field, k.l, k.c, k.h)?;
+        lock(&field, k.dark_lock, k.dark_l, k.dark_c, k.dark_h)?;
+    }
+    let d = s.dark_rule;
+    range("darkRule.add", d.add, -1.0, 1.0, false)?;
+    range("darkRule.min", d.min, 0.0, 1.0, false)?;
+    range("darkRule.max", d.max, 0.0, 1.0, false)?;
+    range("darkRule.cf", d.cf, 0.0, 2.0, false)?;
+    if d.min > d.max {
+        return Err(err(
+            "colors.value_range",
+            "min must not be larger than max",
+            Some("darkRule.min".into()),
+        ));
+    }
+    range("surfaceLight", s.surface_light, 0.0, 1.0, false)?;
+    range("surfaceDark", s.surface_dark, 0.0, 1.0, false)?;
+    Ok(())
+}
+
+/// Structural validation of either kind.
+pub fn validate(s: &Scheme) -> Result<(), Error> {
+    match s {
+        Scheme::Base(b) => validate_base(b),
+        Scheme::Signal(g) => validate_signal(g),
+    }
+}
+
+/// The room rule of `validate`: in the room `colors` no object may be built in.
+pub fn validate_room(s: &Scheme, room: &str) -> Result<(), Error> {
+    let (builtin, edition, supersedes, family, key) = match s {
+        Scheme::Base(b) => (
+            b.builtin,
+            b.edition,
+            b.supersedes.is_some(),
+            &b.family,
+            &b.key,
+        ),
+        Scheme::Signal(g) => (
+            g.builtin,
+            g.edition,
+            g.supersedes.is_some(),
+            &g.family,
+            &g.key,
+        ),
+    };
+    if room == "colors" && (builtin || edition != 0 || supersedes || family != key) {
+        return Err(err(
+            "colors.builtin_readonly",
+            "built-in schemes cannot be changed; clone the scheme and change the copy",
+            None,
+        ));
+    }
+    Ok(())
+}
+
+/// Logo: only PNG up to 256 KiB.
+pub fn validate_logo(media_type: &str, size: usize) -> Result<(), Error> {
+    if media_type != "image/png" {
+        return Err(err("colors.logo_type", "upload the logo as PNG", None));
+    }
+    if size > MAX_LOGO {
+        return Err(err(
+            "colors.logo_size",
+            "the logo may have at most 256 KiB",
+            None,
+        ));
+    }
+    Ok(())
+}
+
+/// Input limits of `check` and `preview`.
+pub fn validate_size(definition_bytes: usize, modules: usize) -> Result<(), Error> {
+    if definition_bytes > MAX_DEFINITION {
+        return Err(err(
+            "colors.too_large",
+            "a definition may have at most 64 KiB",
+            Some("definition".into()),
+        ));
+    }
+    if modules > MAX_MODULES {
+        return Err(err(
+            "colors.too_large",
+            "pass at most 200 modules",
+            Some("modules".into()),
+        ));
+    }
+    Ok(())
+}
+
+/// The tenant's choice, as ids of schemes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TenantChoice {
+    pub color_scheme: Option<String>,
+    pub allowed: Vec<String>,
+    pub signal: Option<String>,
+    pub contrast_scheme: Option<String>,
+}
+
+/// A person's choice.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PersonChoice {
+    pub scheme: Option<String>,
+    pub high_contrast: bool,
+}
+
+/// Kind of a referenced object, as the hook reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Base,
+    Signal,
+    Other,
+}
+
+/// Deleting a scheme the tenant's configuration refers to.
+pub fn validate_delete(id: &str, tenant: Option<&TenantChoice>) -> Result<(), Error> {
+    if let Some(t) = tenant {
+        let used = t.color_scheme.as_deref() == Some(id)
+            || t.signal.as_deref() == Some(id)
+            || t.contrast_scheme.as_deref() == Some(id)
+            || t.allowed.iter().any(|a| a == id);
+        if used {
+            let mut e = err(
+                "colors.in_use",
+                "choose another scheme in the tenant's configuration first",
+                None,
+            );
+            e.target = Some(id.to_string());
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
+/// Hook `checkChoice` on the tenant's configuration.
+pub fn check_config(t: &TenantChoice, kind: impl Fn(&str) -> Kind) -> Result<(), Error> {
+    let base = |id: &Option<String>| id.as_deref().is_some_and(|i| kind(i) == Kind::Base);
+    if !base(&t.color_scheme) {
+        return Err(err(
+            "colors.config_scheme",
+            "choose a base scheme as the default",
+            Some("colorScheme".into()),
+        ));
+    }
+    if let Some(a) = t.allowed.iter().find(|a| kind(a) != Kind::Base) {
+        let mut e = err(
+            "colors.config_scheme",
+            "allow only base schemes",
+            Some("allowed".into()),
+        );
+        e.target = Some(a.clone());
+        return Err(e);
+    }
+    if t.contrast_scheme.is_some() && !base(&t.contrast_scheme) {
+        return Err(err(
+            "colors.config_scheme",
+            "choose a base scheme for high contrast",
+            Some("contrastScheme".into()),
+        ));
+    }
+    if !t.signal.as_deref().is_some_and(|i| kind(i) == Kind::Signal) {
+        return Err(err(
+            "colors.config_scheme",
+            "choose a signal scheme",
+            Some("signal".into()),
+        ));
+    }
+    Ok(())
+}
+
+/// Hook `checkChoice` on a person's settings.
+pub fn check_settings(p: &PersonChoice, t: &TenantChoice) -> Result<(), Error> {
+    if let Some(s) = &p.scheme {
+        if t.color_scheme.as_ref() != Some(s) && !t.allowed.contains(s) {
+            let mut e = err(
+                "colors.not_allowed",
+                "choose the default scheme or one of the allowed schemes",
+                Some("scheme".into()),
+            );
+            e.target = t.color_scheme.clone();
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
+/// The effective base scheme: 1. high contrast, 2. the person's allowed choice, 3. the tenant's
+/// default, 4. without configuration `newest_standard`.
+pub fn effective_base(
+    tenant: Option<&TenantChoice>,
+    person: Option<&PersonChoice>,
+    newest_standard: &str,
+) -> String {
+    let Some(t) = tenant else {
+        return newest_standard.to_string();
+    };
+    let Some(default) = t.color_scheme.clone() else {
+        return newest_standard.to_string();
+    };
+    if let Some(p) = person {
+        if p.high_contrast {
+            if let Some(c) = &t.contrast_scheme {
+                return c.clone();
+            }
+        }
+        if let Some(s) = &p.scheme {
+            if *s == default || t.allowed.contains(s) {
+                return s.clone();
+            }
+        }
+    }
+    default
+}
+
+/// The newest edition of a family among the given schemes.
+pub fn newest_edition<'a>(schemes: &'a [Scheme], family: &str) -> Option<&'a Scheme> {
+    let edition = |s: &Scheme| match s {
+        Scheme::Base(b) => b.edition,
+        Scheme::Signal(g) => g.edition,
+    };
+    schemes
+        .iter()
+        .filter(|s| s.family() == family)
+        .max_by_key(|s| edition(s))
+}
+
+/// A copy of a scheme: all notated values, not built in, `origin` on the source, `key` as given
+/// or `<family>-copy` (with a running number while taken), `family` equal to the new key.
+pub fn clone_scheme(
+    source: &Scheme,
+    source_id: &str,
+    title: &str,
+    key: Option<&str>,
+    taken: &[&str],
+) -> Scheme {
+    let key = match key {
+        Some(k) => k.to_string(),
+        None => {
+            let base = format!("{}-copy", source.family());
+            let mut k = base.clone();
+            let mut i = 2;
+            while taken.contains(&k.as_str()) {
+                k = format!("{base}-{i}");
+                i += 1;
+            }
+            k
+        }
+    };
+    let mut c = source.clone();
+    match &mut c {
+        Scheme::Base(b) => {
+            (b.key, b.family, b.title) = (key.clone(), key, title.to_string());
+            (b.builtin, b.edition, b.supersedes, b.origin) =
+                (false, 0, None, Some(source_id.to_string()));
+        }
+        Scheme::Signal(g) => {
+            (g.key, g.family, g.title) = (key.clone(), key, title.to_string());
+            (g.builtin, g.edition, g.supersedes, g.origin) =
+                (false, 0, None, Some(source_id.to_string()));
+        }
+    }
+    c
+}

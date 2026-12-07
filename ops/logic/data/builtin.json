@@ -1,0 +1,1661 @@
+{
+ "format": 1,
+ "schemes": [
+  {
+   "type": "colors:BaseScheme",
+   "key": "standard-1",
+   "family": "standard",
+   "title": "Standard",
+   "summary": "Strong, clear colors; lightness runs as a wave around the wheel. The default.",
+   "colorModel": "oklch",
+   "derivation": "srgb",
+   "format": 1,
+   "builtin": true,
+   "edition": 1,
+   "length": 24,
+   "colors": [
+    {
+     "l": "0.67176",
+     "c": "0.15000",
+     "h": "25.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.72000",
+     "c": "0.15000",
+     "h": "40.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.76142",
+     "c": "0.15000",
+     "h": "55.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.79321",
+     "c": "0.15000",
+     "h": "70.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.81319",
+     "c": "0.15000",
+     "h": "85.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.82000",
+     "c": "0.15000",
+     "h": "100.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.81319",
+     "c": "0.15000",
+     "h": "115.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.79321",
+     "c": "0.15000",
+     "h": "130.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.76142",
+     "c": "0.15000",
+     "h": "145.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.72000",
+     "c": "0.15000",
+     "h": "160.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.67176",
+     "c": "0.15000",
+     "h": "175.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.62000",
+     "c": "0.15000",
+     "h": "190.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.56824",
+     "c": "0.15000",
+     "h": "205.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.52000",
+     "c": "0.15000",
+     "h": "220.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.47858",
+     "c": "0.15000",
+     "h": "235.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.44679",
+     "c": "0.15000",
+     "h": "250.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.42681",
+     "c": "0.15000",
+     "h": "265.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.42000",
+     "c": "0.15000",
+     "h": "280.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.42681",
+     "c": "0.15000",
+     "h": "295.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.44679",
+     "c": "0.15000",
+     "h": "310.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.47858",
+     "c": "0.15000",
+     "h": "325.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.52000",
+     "c": "0.15000",
+     "h": "340.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.56824",
+     "c": "0.15000",
+     "h": "355.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.62000",
+     "c": "0.15000",
+     "h": "10.00",
+     "origin": "built",
+     "darkLock": false
+    }
+   ],
+   "shadeRules": [
+    {
+     "name": "muchLighter",
+     "kind": "lighter",
+     "amount": "0.88000",
+     "chroma": "0.22000"
+    },
+    {
+     "name": "lighter",
+     "kind": "lighter",
+     "amount": "0.62000",
+     "chroma": "0.50000"
+    },
+    {
+     "name": "slightlyLighter",
+     "kind": "lighter",
+     "amount": "0.18000",
+     "chroma": "0.95000"
+    },
+    {
+     "name": "slightlyDarker",
+     "kind": "darker",
+     "amount": "0.10000",
+     "chroma": "1.00000"
+    },
+    {
+     "name": "darker",
+     "kind": "darker",
+     "amount": "0.28000",
+     "chroma": "0.95000"
+    },
+    {
+     "name": "muchDarker",
+     "kind": "darker",
+     "amount": "0.52000",
+     "chroma": "0.80000"
+    }
+   ],
+   "darkRule": {
+    "l0": "0.30000",
+    "l1": "0.45000",
+    "cf": "0.85000"
+   },
+   "paperLight": {
+    "l": "1.00000",
+    "c": "0.00000",
+    "h": "0.00"
+   },
+   "paperDark": {
+    "l": "0.20000",
+    "c": "0.00600",
+    "h": "270.00"
+   },
+   "texts": [
+    {
+     "role": "text",
+     "mode": "light",
+     "by": "value",
+     "l": "0.22000",
+     "c": "0.01200",
+     "h": "265.00"
+    },
+    {
+     "role": "inverse",
+     "mode": "light",
+     "by": "value",
+     "l": "0.98500",
+     "c": "0.00300",
+     "h": "265.00"
+    },
+    {
+     "role": "muted",
+     "mode": "light",
+     "by": "rule",
+     "c": "0.01400",
+     "h": "265.00"
+    },
+    {
+     "role": "disabled",
+     "mode": "light",
+     "by": "rule",
+     "c": "0.00800",
+     "h": "265.00"
+    },
+    {
+     "role": "text",
+     "mode": "dark",
+     "by": "value",
+     "l": "0.95000",
+     "c": "0.00600",
+     "h": "265.00"
+    },
+    {
+     "role": "inverse",
+     "mode": "dark",
+     "by": "value",
+     "l": "0.20000",
+     "c": "0.01000",
+     "h": "265.00"
+    },
+    {
+     "role": "muted",
+     "mode": "dark",
+     "by": "rule",
+     "c": "0.01400",
+     "h": "265.00"
+    },
+    {
+     "role": "disabled",
+     "mode": "dark",
+     "by": "rule",
+     "c": "0.00800",
+     "h": "265.00"
+    }
+   ]
+  },
+  {
+   "type": "colors:BaseScheme",
+   "key": "office-1",
+   "family": "office",
+   "title": "Office",
+   "summary": "Muted colors with little chroma and calm surfaces.",
+   "colorModel": "oklch",
+   "derivation": "srgb",
+   "format": 1,
+   "builtin": true,
+   "edition": 1,
+   "length": 24,
+   "colors": [
+    {
+     "l": "0.67176",
+     "c": "0.07000",
+     "h": "25.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.72000",
+     "c": "0.07000",
+     "h": "40.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.76142",
+     "c": "0.07000",
+     "h": "55.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.79321",
+     "c": "0.07000",
+     "h": "70.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.81319",
+     "c": "0.07000",
+     "h": "85.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.82000",
+     "c": "0.07000",
+     "h": "100.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.81319",
+     "c": "0.07000",
+     "h": "115.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.79321",
+     "c": "0.07000",
+     "h": "130.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.76142",
+     "c": "0.07000",
+     "h": "145.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.72000",
+     "c": "0.07000",
+     "h": "160.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.67176",
+     "c": "0.07000",
+     "h": "175.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.62000",
+     "c": "0.07000",
+     "h": "190.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.56824",
+     "c": "0.07000",
+     "h": "205.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.52000",
+     "c": "0.07000",
+     "h": "220.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.47858",
+     "c": "0.07000",
+     "h": "235.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.44679",
+     "c": "0.07000",
+     "h": "250.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.42681",
+     "c": "0.07000",
+     "h": "265.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.42000",
+     "c": "0.07000",
+     "h": "280.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.42681",
+     "c": "0.07000",
+     "h": "295.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.44679",
+     "c": "0.07000",
+     "h": "310.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.47858",
+     "c": "0.07000",
+     "h": "325.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.52000",
+     "c": "0.07000",
+     "h": "340.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.56824",
+     "c": "0.07000",
+     "h": "355.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.62000",
+     "c": "0.07000",
+     "h": "10.00",
+     "origin": "built",
+     "darkLock": false
+    }
+   ],
+   "shadeRules": [
+    {
+     "name": "muchLighter",
+     "kind": "lighter",
+     "amount": "0.90000",
+     "chroma": "0.18000"
+    },
+    {
+     "name": "lighter",
+     "kind": "lighter",
+     "amount": "0.58000",
+     "chroma": "0.45000"
+    },
+    {
+     "name": "slightlyLighter",
+     "kind": "lighter",
+     "amount": "0.15000",
+     "chroma": "0.90000"
+    },
+    {
+     "name": "slightlyDarker",
+     "kind": "darker",
+     "amount": "0.08000",
+     "chroma": "1.00000"
+    },
+    {
+     "name": "darker",
+     "kind": "darker",
+     "amount": "0.25000",
+     "chroma": "0.90000"
+    },
+    {
+     "name": "muchDarker",
+     "kind": "darker",
+     "amount": "0.50000",
+     "chroma": "0.70000"
+    }
+   ],
+   "darkRule": {
+    "l0": "0.30000",
+    "l1": "0.45000",
+    "cf": "0.85000"
+   },
+   "paperLight": {
+    "l": "1.00000",
+    "c": "0.00000",
+    "h": "0.00"
+   },
+   "paperDark": {
+    "l": "0.20000",
+    "c": "0.00600",
+    "h": "270.00"
+   },
+   "texts": [
+    {
+     "role": "text",
+     "mode": "light",
+     "by": "value",
+     "l": "0.22000",
+     "c": "0.01200",
+     "h": "265.00"
+    },
+    {
+     "role": "inverse",
+     "mode": "light",
+     "by": "value",
+     "l": "0.98500",
+     "c": "0.00300",
+     "h": "265.00"
+    },
+    {
+     "role": "muted",
+     "mode": "light",
+     "by": "rule",
+     "c": "0.01400",
+     "h": "265.00"
+    },
+    {
+     "role": "disabled",
+     "mode": "light",
+     "by": "rule",
+     "c": "0.00800",
+     "h": "265.00"
+    },
+    {
+     "role": "text",
+     "mode": "dark",
+     "by": "value",
+     "l": "0.95000",
+     "c": "0.00600",
+     "h": "265.00"
+    },
+    {
+     "role": "inverse",
+     "mode": "dark",
+     "by": "value",
+     "l": "0.20000",
+     "c": "0.01000",
+     "h": "265.00"
+    },
+    {
+     "role": "muted",
+     "mode": "dark",
+     "by": "rule",
+     "c": "0.01400",
+     "h": "265.00"
+    },
+    {
+     "role": "disabled",
+     "mode": "dark",
+     "by": "rule",
+     "c": "0.00800",
+     "h": "265.00"
+    }
+   ]
+  },
+  {
+   "type": "colors:BaseScheme",
+   "key": "contrast-1",
+   "family": "contrast",
+   "title": "Contrast",
+   "summary": "Largest lightness differences around the wheel, for low vision and bright surroundings.",
+   "colorModel": "oklch",
+   "derivation": "srgb",
+   "format": 1,
+   "builtin": true,
+   "edition": 1,
+   "length": 24,
+   "colors": [
+    {
+     "l": "0.63988",
+     "c": "0.15000",
+     "h": "25.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.70500",
+     "c": "0.15000",
+     "h": "40.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.76092",
+     "c": "0.15000",
+     "h": "55.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.80383",
+     "c": "0.15000",
+     "h": "70.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.83080",
+     "c": "0.15000",
+     "h": "85.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.84000",
+     "c": "0.15000",
+     "h": "100.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.83080",
+     "c": "0.15000",
+     "h": "115.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.80383",
+     "c": "0.15000",
+     "h": "130.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.76092",
+     "c": "0.15000",
+     "h": "145.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.70500",
+     "c": "0.15000",
+     "h": "160.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.63988",
+     "c": "0.15000",
+     "h": "175.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.57000",
+     "c": "0.15000",
+     "h": "190.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.50012",
+     "c": "0.15000",
+     "h": "205.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.43500",
+     "c": "0.15000",
+     "h": "220.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.37908",
+     "c": "0.15000",
+     "h": "235.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.33617",
+     "c": "0.15000",
+     "h": "250.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.30920",
+     "c": "0.15000",
+     "h": "265.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.30000",
+     "c": "0.15000",
+     "h": "280.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.30920",
+     "c": "0.15000",
+     "h": "295.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.33617",
+     "c": "0.15000",
+     "h": "310.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.37908",
+     "c": "0.15000",
+     "h": "325.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.43500",
+     "c": "0.15000",
+     "h": "340.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.50012",
+     "c": "0.15000",
+     "h": "355.00",
+     "origin": "built",
+     "darkLock": false
+    },
+    {
+     "l": "0.57000",
+     "c": "0.15000",
+     "h": "10.00",
+     "origin": "built",
+     "darkLock": false
+    }
+   ],
+   "shadeRules": [
+    {
+     "name": "muchLighter",
+     "kind": "lighter",
+     "amount": "0.86000",
+     "chroma": "0.25000"
+    },
+    {
+     "name": "lighter",
+     "kind": "lighter",
+     "amount": "0.55000",
+     "chroma": "0.60000"
+    },
+    {
+     "name": "slightlyLighter",
+     "kind": "lighter",
+     "amount": "0.25000",
+     "chroma": "0.95000"
+    },
+    {
+     "name": "slightlyDarker",
+     "kind": "darker",
+     "amount": "0.14000",
+     "chroma": "1.00000"
+    },
+    {
+     "name": "darker",
+     "kind": "darker",
+     "amount": "0.35000",
+     "chroma": "0.95000"
+    },
+    {
+     "name": "muchDarker",
+     "kind": "darker",
+     "amount": "0.60000",
+     "chroma": "0.85000"
+    }
+   ],
+   "darkRule": {
+    "l0": "0.28000",
+    "l1": "0.40000",
+    "cf": "0.90000"
+   },
+   "paperLight": {
+    "l": "1.00000",
+    "c": "0.00000",
+    "h": "0.00"
+   },
+   "paperDark": {
+    "l": "0.20000",
+    "c": "0.00600",
+    "h": "270.00"
+   },
+   "texts": [
+    {
+     "role": "text",
+     "mode": "light",
+     "by": "value",
+     "l": "0.22000",
+     "c": "0.01200",
+     "h": "265.00"
+    },
+    {
+     "role": "inverse",
+     "mode": "light",
+     "by": "value",
+     "l": "0.98500",
+     "c": "0.00300",
+     "h": "265.00"
+    },
+    {
+     "role": "muted",
+     "mode": "light",
+     "by": "rule",
+     "c": "0.01400",
+     "h": "265.00"
+    },
+    {
+     "role": "disabled",
+     "mode": "light",
+     "by": "rule",
+     "c": "0.00800",
+     "h": "265.00"
+    },
+    {
+     "role": "text",
+     "mode": "dark",
+     "by": "value",
+     "l": "0.95000",
+     "c": "0.00600",
+     "h": "265.00"
+    },
+    {
+     "role": "inverse",
+     "mode": "dark",
+     "by": "value",
+     "l": "0.20000",
+     "c": "0.01000",
+     "h": "265.00"
+    },
+    {
+     "role": "muted",
+     "mode": "dark",
+     "by": "rule",
+     "c": "0.01400",
+     "h": "265.00"
+    },
+    {
+     "role": "disabled",
+     "mode": "dark",
+     "by": "rule",
+     "c": "0.00800",
+     "h": "265.00"
+    }
+   ]
+  },
+  {
+   "type": "colors:BaseScheme",
+   "key": "duet-1",
+   "family": "duet",
+   "title": "Duet",
+   "summary": "Warm hues on one side of the wheel, cool hues on the other, closed as a wheel.",
+   "colorModel": "oklch",
+   "derivation": "srgb",
+   "format": 1,
+   "builtin": true,
+   "edition": 1,
+   "length": 24,
+   "colors": [
+    {
+     "l": "0.47464",
+     "c": "0.18730",
+     "h": "27.06",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.54274",
+     "c": "0.20307",
+     "h": "26.76",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.58583",
+     "c": "0.20959",
+     "h": "28.39",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.63173",
+     "c": "0.20009",
+     "h": "34.84",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.66775",
+     "c": "0.18355",
+     "h": "44.47",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.70217",
+     "c": "0.17481",
+     "h": "54.55",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.74505",
+     "c": "0.16744",
+     "h": "64.79",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.79353",
+     "c": "0.16680",
+     "h": "75.83",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.80938",
+     "c": "0.16598",
+     "h": "84.55",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.75047",
+     "c": "0.16407",
+     "h": "100.47",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.69157",
+     "c": "0.16215",
+     "h": "116.38",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.63266",
+     "c": "0.16023",
+     "h": "132.30",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.60289",
+     "c": "0.15885",
+     "h": "146.21",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.61325",
+     "c": "0.11428",
+     "h": "176.39",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.62631",
+     "c": "0.10702",
+     "h": "205.36",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.61488",
+     "c": "0.13256",
+     "h": "236.14",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.53325",
+     "c": "0.13949",
+     "h": "246.77",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.47983",
+     "c": "0.13143",
+     "h": "248.79",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.42641",
+     "c": "0.12337",
+     "h": "250.81",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.38115",
+     "c": "0.11252",
+     "h": "251.60",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.33588",
+     "c": "0.10167",
+     "h": "252.39",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.37057",
+     "c": "0.12307",
+     "h": "286.06",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.40526",
+     "c": "0.14448",
+     "h": "319.72",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.43995",
+     "c": "0.16589",
+     "h": "353.39",
+     "origin": "added",
+     "darkLock": false
+    }
+   ],
+   "shadeRules": [
+    {
+     "name": "muchLighter",
+     "kind": "lighter",
+     "amount": "0.88000",
+     "chroma": "0.22000"
+    },
+    {
+     "name": "lighter",
+     "kind": "lighter",
+     "amount": "0.62000",
+     "chroma": "0.50000"
+    },
+    {
+     "name": "slightlyLighter",
+     "kind": "lighter",
+     "amount": "0.18000",
+     "chroma": "0.95000"
+    },
+    {
+     "name": "slightlyDarker",
+     "kind": "darker",
+     "amount": "0.10000",
+     "chroma": "1.00000"
+    },
+    {
+     "name": "darker",
+     "kind": "darker",
+     "amount": "0.28000",
+     "chroma": "0.95000"
+    },
+    {
+     "name": "muchDarker",
+     "kind": "darker",
+     "amount": "0.52000",
+     "chroma": "0.80000"
+    }
+   ],
+   "darkRule": {
+    "l0": "0.30000",
+    "l1": "0.45000",
+    "cf": "0.85000"
+   },
+   "paperLight": {
+    "l": "1.00000",
+    "c": "0.00000",
+    "h": "0.00"
+   },
+   "paperDark": {
+    "l": "0.20000",
+    "c": "0.00600",
+    "h": "270.00"
+   },
+   "texts": [
+    {
+     "role": "text",
+     "mode": "light",
+     "by": "value",
+     "l": "0.22000",
+     "c": "0.01200",
+     "h": "265.00"
+    },
+    {
+     "role": "inverse",
+     "mode": "light",
+     "by": "value",
+     "l": "0.98500",
+     "c": "0.00300",
+     "h": "265.00"
+    },
+    {
+     "role": "muted",
+     "mode": "light",
+     "by": "rule",
+     "c": "0.01400",
+     "h": "265.00"
+    },
+    {
+     "role": "disabled",
+     "mode": "light",
+     "by": "rule",
+     "c": "0.00800",
+     "h": "265.00"
+    },
+    {
+     "role": "text",
+     "mode": "dark",
+     "by": "value",
+     "l": "0.95000",
+     "c": "0.00600",
+     "h": "265.00"
+    },
+    {
+     "role": "inverse",
+     "mode": "dark",
+     "by": "value",
+     "l": "0.20000",
+     "c": "0.01000",
+     "h": "265.00"
+    },
+    {
+     "role": "muted",
+     "mode": "dark",
+     "by": "rule",
+     "c": "0.01400",
+     "h": "265.00"
+    },
+    {
+     "role": "disabled",
+     "mode": "dark",
+     "by": "rule",
+     "c": "0.00800",
+     "h": "265.00"
+    }
+   ]
+  },
+  {
+   "type": "colors:BaseScheme",
+   "key": "vivid-1",
+   "family": "vivid",
+   "title": "Vivid",
+   "summary": "Strong working colors whose full tones carry light text at 4.5:1.",
+   "colorModel": "oklch",
+   "derivation": "srgb",
+   "format": 1,
+   "builtin": true,
+   "edition": 1,
+   "length": 24,
+   "colors": [
+    {
+     "l": "0.57478",
+     "c": "0.15416",
+     "h": "48.85",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.56997",
+     "c": "0.14844",
+     "h": "68.13",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.56515",
+     "c": "0.14272",
+     "h": "87.42",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.56034",
+     "c": "0.13700",
+     "h": "106.70",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.55553",
+     "c": "0.13128",
+     "h": "125.98",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.55195",
+     "c": "0.12148",
+     "h": "143.91",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.54837",
+     "c": "0.11168",
+     "h": "161.84",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.54480",
+     "c": "0.10187",
+     "h": "179.77",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.54122",
+     "c": "0.09207",
+     "h": "197.69",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.52508",
+     "c": "0.10338",
+     "h": "218.37",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.50893",
+     "c": "0.11468",
+     "h": "239.04",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.49279",
+     "c": "0.12599",
+     "h": "259.71",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.47665",
+     "c": "0.13730",
+     "h": "280.38",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.46051",
+     "c": "0.14860",
+     "h": "301.05",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.44436",
+     "c": "0.15991",
+     "h": "321.72",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.47449",
+     "c": "0.17639",
+     "h": "328.98",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.50463",
+     "c": "0.19287",
+     "h": "336.25",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.53476",
+     "c": "0.20935",
+     "h": "343.51",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.56489",
+     "c": "0.22584",
+     "h": "350.77",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.59502",
+     "c": "0.24232",
+     "h": "358.03",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.59097",
+     "c": "0.22469",
+     "h": "8.20",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.58692",
+     "c": "0.20706",
+     "h": "18.36",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.58288",
+     "c": "0.18942",
+     "h": "28.52",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.57883",
+     "c": "0.17179",
+     "h": "38.69",
+     "origin": "added",
+     "darkLock": false
+    }
+   ],
+   "shadeRules": [
+    {
+     "name": "muchLighter",
+     "kind": "lighter",
+     "amount": "0.88000",
+     "chroma": "0.22000"
+    },
+    {
+     "name": "lighter",
+     "kind": "lighter",
+     "amount": "0.62000",
+     "chroma": "0.50000"
+    },
+    {
+     "name": "slightlyLighter",
+     "kind": "lighter",
+     "amount": "0.18000",
+     "chroma": "0.95000"
+    },
+    {
+     "name": "slightlyDarker",
+     "kind": "darker",
+     "amount": "0.10000",
+     "chroma": "1.00000"
+    },
+    {
+     "name": "darker",
+     "kind": "darker",
+     "amount": "0.28000",
+     "chroma": "0.95000"
+    },
+    {
+     "name": "muchDarker",
+     "kind": "darker",
+     "amount": "0.52000",
+     "chroma": "0.80000"
+    }
+   ],
+   "darkRule": {
+    "l0": "0.30000",
+    "l1": "0.45000",
+    "cf": "0.85000"
+   },
+   "paperLight": {
+    "l": "1.00000",
+    "c": "0.00000",
+    "h": "0.00"
+   },
+   "paperDark": {
+    "l": "0.20000",
+    "c": "0.00600",
+    "h": "270.00"
+   },
+   "texts": [
+    {
+     "role": "text",
+     "mode": "light",
+     "by": "value",
+     "l": "0.22000",
+     "c": "0.01200",
+     "h": "265.00"
+    },
+    {
+     "role": "inverse",
+     "mode": "light",
+     "by": "value",
+     "l": "0.98500",
+     "c": "0.00300",
+     "h": "265.00"
+    },
+    {
+     "role": "muted",
+     "mode": "light",
+     "by": "rule",
+     "c": "0.01400",
+     "h": "265.00"
+    },
+    {
+     "role": "disabled",
+     "mode": "light",
+     "by": "rule",
+     "c": "0.00800",
+     "h": "265.00"
+    },
+    {
+     "role": "text",
+     "mode": "dark",
+     "by": "value",
+     "l": "0.95000",
+     "c": "0.00600",
+     "h": "265.00"
+    },
+    {
+     "role": "inverse",
+     "mode": "dark",
+     "by": "value",
+     "l": "0.20000",
+     "c": "0.01000",
+     "h": "265.00"
+    },
+    {
+     "role": "muted",
+     "mode": "dark",
+     "by": "rule",
+     "c": "0.01400",
+     "h": "265.00"
+    },
+    {
+     "role": "disabled",
+     "mode": "dark",
+     "by": "rule",
+     "c": "0.00800",
+     "h": "265.00"
+    }
+   ]
+  },
+  {
+   "type": "colors:SignalScheme",
+   "key": "signal-standard-1",
+   "family": "signal-standard",
+   "title": "Signal Standard",
+   "summary": "The 16 signal classes, each with its own icon.",
+   "colorModel": "oklch",
+   "derivation": "srgb",
+   "format": 1,
+   "builtin": true,
+   "edition": 1,
+   "classes": [
+    {
+     "key": "ok",
+     "group": "green",
+     "icon": "checkmark",
+     "l": "0.51891",
+     "c": "0.12350",
+     "h": "134.51",
+     "darkLock": false
+    },
+    {
+     "key": "done",
+     "group": "green",
+     "icon": "checkmark-circle",
+     "l": "0.56954",
+     "c": "0.14647",
+     "h": "173.71",
+     "darkLock": false
+    },
+    {
+     "key": "approved",
+     "group": "green",
+     "icon": "shield-checkmark",
+     "l": "0.65209",
+     "c": "0.11053",
+     "h": "140.56",
+     "darkLock": false
+    },
+    {
+     "key": "info",
+     "group": "blue",
+     "icon": "info",
+     "l": "0.65637",
+     "c": "0.14991",
+     "h": "237.41",
+     "darkLock": false
+    },
+    {
+     "key": "new",
+     "group": "blue",
+     "icon": "circle",
+     "l": "0.67319",
+     "c": "0.18968",
+     "h": "276.36",
+     "darkLock": false
+    },
+    {
+     "key": "progress",
+     "group": "blue",
+     "icon": "arrow-sync",
+     "l": "0.55240",
+     "c": "0.16372",
+     "h": "228.09",
+     "darkLock": false
+    },
+    {
+     "key": "warning",
+     "group": "yellow",
+     "icon": "warning",
+     "l": "0.63523",
+     "c": "0.19699",
+     "h": "67.29",
+     "darkLock": false
+    },
+    {
+     "key": "hint",
+     "group": "yellow",
+     "icon": "lightbulb",
+     "l": "0.66318",
+     "c": "0.17851",
+     "h": "100.42",
+     "darkLock": false
+    },
+    {
+     "key": "overdue",
+     "group": "yellow",
+     "icon": "calendar-error",
+     "l": "0.67843",
+     "c": "0.13551",
+     "h": "38.38",
+     "darkLock": false
+    },
+    {
+     "key": "error",
+     "group": "red",
+     "icon": "error-circle",
+     "l": "0.60279",
+     "c": "0.18340",
+     "h": "27.05",
+     "darkLock": false
+    },
+    {
+     "key": "critical",
+     "group": "red",
+     "icon": "shield-error",
+     "l": "0.51522",
+     "c": "0.20383",
+     "h": "3.39",
+     "darkLock": false
+    },
+    {
+     "key": "rejected",
+     "group": "red",
+     "icon": "dismiss-circle",
+     "l": "0.68415",
+     "c": "0.15694",
+     "h": "359.10",
+     "darkLock": false
+    },
+    {
+     "key": "draft",
+     "group": "violet",
+     "icon": "edit",
+     "l": "0.61865",
+     "c": "0.14421",
+     "h": "316.31",
+     "darkLock": false
+    },
+    {
+     "key": "waiting",
+     "group": "violet",
+     "icon": "clock",
+     "l": "0.59454",
+     "c": "0.17266",
+     "h": "284.59",
+     "darkLock": false
+    },
+    {
+     "key": "locked",
+     "group": "teal",
+     "icon": "lock-closed",
+     "l": "0.64868",
+     "c": "0.14000",
+     "h": "199.41",
+     "darkLock": false
+    },
+    {
+     "key": "neutral",
+     "group": "grey",
+     "icon": "archive",
+     "l": "0.64982",
+     "c": "0.00000",
+     "h": "0.00",
+     "darkLock": false
+    }
+   ],
+   "darkRule": {
+    "add": "0.12000",
+    "min": "0.68000",
+    "max": "0.84000",
+    "cf": "0.90000"
+   },
+   "surfaceLight": "0.10",
+   "surfaceDark": "0.06"
+  }
+ ]
+}
