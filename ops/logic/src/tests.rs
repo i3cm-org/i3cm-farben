@@ -292,6 +292,23 @@ fn t13_start_numbers() {
     );
     assert!(res.findings.iter().all(|f| !f.place.contains("e(")));
     assert_eq!(res.modules_without_start, Some(1));
+    // the same start number gives start.same only, nothing else for that pair
+    let ab: Vec<_> = res
+        .findings
+        .iter()
+        .filter(|f| f.place == "a(0)/b(0)")
+        .map(|f| f.check)
+        .collect();
+    assert_eq!(ab, vec!["start.same"]);
+    // distance checks are per mode
+    assert!(res.summary.contains_key("cvd.start"));
+    let modes: Vec<_> = res
+        .findings
+        .iter()
+        .filter(|f| f.check == "start.distance" || f.check == "cvd.start")
+        .filter_map(|f| f.mode)
+        .collect();
+    assert!(modes.iter().all(|m| *m == "light" || *m == "dark"));
     assert_eq!(res.remark, None);
     let seven: Vec<_> = (0..7).map(|i| m(&format!("m{i}"), Some(i * 3))).collect();
     let res = check_base(&s, Some(&seven)).unwrap();

@@ -517,68 +517,53 @@ fn start_checks(r: &mut CheckResult, res: &BaseResult, mods: &[Module], len: usi
                 );
                 r.add(f);
             }
-            // smallest ΔE with the mode (and view) where it occurs
-            let (mut best, mut bm) = (f64::INFINITY, Mode::Light);
-            for (m, w) in &normal {
-                let v = delta_e(w[a], w[b]);
-                if v < best {
-                    (best, bm) = (v, *m);
+            // per mode: smallest ΔE in the normal view (start.distance) and in the deficiency
+            // views with the view where it occurs (cvd.start)
+            for mode in Mode::BOTH {
+                let d = normal
+                    .iter()
+                    .filter(|(m, _)| *m == mode)
+                    .map(|(_, w)| delta_e(w[a], w[b]))
+                    .fold(f64::INFINITY, f64::min);
+                distance_finding(r, "start.distance", mode, "normal", &place, d);
+                let (mut best, mut bv) = (f64::INFINITY, 1);
+                for (m, v, w) in &cvd {
+                    let x = delta_e(w[a], w[b]);
+                    if *m == mode && x < best {
+                        (best, bv) = (x, *v);
+                    }
                 }
-            }
-            r.observe("start.distance", best, Worse::Lower);
-            if best < START_NOTE {
-                let level = if best < START_WARNING {
-                    Level::Warning
-                } else {
-                    Level::Note
-                };
-                let limit = if best < START_WARNING {
-                    START_WARNING
-                } else {
-                    START_NOTE
-                };
-                r.add(finding(
-                    "start.distance",
-                    level,
-                    Some(bm),
-                    "normal",
-                    place.clone(),
-                    best,
-                    Some(limit),
-                    None,
-                ));
-            }
-            let (mut best, mut bm, mut bv) = (f64::INFINITY, Mode::Light, 1);
-            for (m, v, w) in &cvd {
-                let x = delta_e(w[a], w[b]);
-                if x < best {
-                    (best, bm, bv) = (x, *m, *v);
-                }
-            }
-            r.observe("cvd.start", best, Worse::Lower);
-            if best < START_NOTE {
-                let level = if best < START_WARNING {
-                    Level::Warning
-                } else {
-                    Level::Note
-                };
-                let limit = if best < START_WARNING {
-                    START_WARNING
-                } else {
-                    START_NOTE
-                };
-                r.add(finding(
-                    "cvd.start",
-                    level,
-                    Some(bm),
-                    VIEWS[bv],
-                    place,
-                    best,
-                    Some(limit),
-                    None,
-                ));
+                distance_finding(r, "cvd.start", mode, VIEWS[bv], &place, best);
             }
         }
+    }
+}
+
+fn distance_finding(
+    r: &mut CheckResult,
+    check: &'static str,
+    mode: Mode,
+    view: &'static str,
+    place: &str,
+    d: f64,
+) {
+    r.observe(check, d, Worse::Lower);
+    if d < START_NOTE {
+        let (level, limit) = if d < START_WARNING {
+            (Level::Warning, START_WARNING)
+        } else {
+            (Level::Note, START_NOTE)
+        };
+        r.add(finding(
+            check,
+            level,
+            Some(mode),
+            view,
+            place.to_string(),
+            d,
+            Some(limit),
+            None,
+        ));
     }
 }
 

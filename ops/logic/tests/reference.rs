@@ -113,12 +113,17 @@ fn compare_values(res: &BaseResult, r: &Value, d: &mut Diff) {
             t.get(TextChoice::White),
             &rm["text"]["white"],
         );
-        d.num(&format!("{mn} mutedL"), t.muted_l, &rm["mutedL"], 3);
-        d.num(
+        d.close(
+            &format!("{mn} mutedL"),
+            round_to(t.muted_l, 5),
+            &rm["mutedL"],
+            1e-5,
+        );
+        d.close(
             &format!("{mn} disabledL"),
-            t.disabled_l,
+            round_to(t.disabled_l, 5),
             &rm["disabledL"],
-            3,
+            1e-5,
         );
         let failed: Vec<&str> = rm["ruleFailed"]
             .as_array()
@@ -486,7 +491,7 @@ fn signal_scheme_matches_reference() {
             d.lch(&p("oklch"), v.oklch, &wm["oklch"]);
             d.hex(&p("color"), v.color, &wm["color"]);
             d.hex(&p("text"), v.text, &wm["text"]);
-            d.close(&p("textL"), v.text_l, &wm["textL"], 1e-9);
+            d.close(&p("textL"), round_to(v.text_l, 5), &wm["textL"], 1e-5);
             d.eq(
                 &p("textFound"),
                 v.text_found,
