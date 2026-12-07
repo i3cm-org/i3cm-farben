@@ -21,6 +21,9 @@ jobs:
       public: false
       tag-runner: github
       rust-toolchain: stable
+      # the logic library must also build for the component target
+      rust-targets: wasm32-wasip2
+      build-command: "cargo build --locked --workspace && cargo build --locked -p colors-logic --target wasm32-wasip2 --release"
       # no internal register numbers anywhere in code, data, reference values and documentation
       # (add i3cm/ once the declarative part exists)
       lint-command: "! grep -rnIE --exclude-dir=target '\\b(DEC|SPEC|EA|KW|A|T|F|O|D)-[0-9]+' ops docs README.md"

@@ -1,7 +1,9 @@
 //! Checks as live views: findings with level, computed from the resolved values and, for start
 //! numbers, from the modules passed in. Nothing is stored and nothing blocks a save.
 //!
-//! Thresholds live in one place, [`classify`]. Checks per number or class report one finding per
+//! Thresholds live in one place, [`classify`]. The level of a finding follows the value as
+//! reported, rounded to the output decimals of the check ([`level`]): a contrast of 4.497 is
+//! reported as 4.5 and is no finding. Checks per number or class report one finding per
 //! number or class, role, ground and mode. Checks per pair (`start.distance`, `cvd.start`,
 //! `signal.distance`, `signal.cvd`) report at most one finding per pair and check: the smallest
 //! value over the modes and views of the check, with the mode and view where it occurs.
@@ -10,9 +12,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
-use crate::base::{
-    BaseResult, CLIP_REPORT, DISABLED_MIN, FILLED, Mode, ModeResult, TEXT_MIN, TextChoice,
-};
+use crate::base::{BaseResult, CLIP_REPORT, DISABLED_MIN, FILLED, Mode, ModeResult, TEXT_MIN};
 use crate::color::{Rgb, contrast, delta_e};
 use crate::num::{round_to, sum};
 use crate::signal::{SIGNAL_COLOR_MIN, SIGNAL_DISTANCE_MIN, SIGNAL_TEXT_SEARCH, SignalResult};
@@ -64,6 +64,12 @@ pub fn classify(check: &str, view: &str, value: f64) -> Option<(Level, f64)> {
         "signal.cvd" => below(SIGNAL_DISTANCE_MIN, Level::Note),
         _ => None,
     }
+}
+
+/// Level and limit of a finding for an unrounded value: the value is first rounded to the output
+/// decimals of the check, as it appears in the finding, then classified.
+pub fn level(check: &str, view: &str, value: f64) -> Option<(Level, f64)> {
+    classify(check, view, round_to(value, digits(check)))
 }
 
 /// Whether a higher value is worse (steps, clipping); for all other checks a lower one is.
@@ -215,7 +221,7 @@ impl CheckResult {
         text: Option<&'static str>,
     ) {
         self.observe(check, mode, view, value);
-        if let Some((level, limit)) = classify(check, view, value) {
+        if let Some((level, limit)) = level(check, view, value) {
             self.add(finding(
                 check,
                 level,
@@ -293,7 +299,7 @@ fn finding(
 }
 
 /// The base colors of a mode in a view (0 normal, 1 deut, 2 prot, 3 trit).
-pub fn wheel(m: &ModeResult, view: usize) -> Vec<Rgb> {
+pub(crate) fn wheel(m: &ModeResult, view: usize) -> Vec<Rgb> {
     m.colors
         .iter()
         .map(|c| {
@@ -306,8 +312,8 @@ pub fn wheel(m: &ModeResult, view: usize) -> Vec<Rgb> {
         .collect()
 }
 
-/// Mean and largest ΔE between neighbors, including last to 0.
-pub fn steps(colors: &[Rgb]) -> Steps {
+/// Mean and largest ΔE between neighbors, including last to 0 (at least one color).
+pub(crate) fn steps(colors: &[Rgb]) -> Steps {
     let n = colors.len();
     let d: Vec<f64> = (0..n)
         .map(|i| delta_e(colors[i], colors[(i + 1) % n]))
@@ -323,14 +329,6 @@ pub fn steps(colors: &[Rgb]) -> Steps {
         max: d[at],
         at: [at, (at + 1) % n],
     }
-}
-
-/// Smallest ΔE between two numbers over the given wheels.
-pub fn pair_distance(wheels: &[Vec<Rgb>], a: usize, b: usize) -> f64 {
-    wheels
-        .iter()
-        .map(|w| delta_e(w[a], w[b]))
-        .fold(f64::INFINITY, f64::min)
 }
 
 fn circular(a: usize, b: usize, len: usize) -> usize {
@@ -354,7 +352,7 @@ fn pair_finding(
         }
     }
     if let Some((mode, view, v)) = best
-        && let Some((level, limit)) = classify(check, view, v)
+        && let Some((level, limit)) = level(check, view, v)
     {
         r.add(finding(
             check,
@@ -417,10 +415,14 @@ pub fn check_base(res: &BaseResult, modules: Option<&[Module]>) -> CheckResult {
                 None,
             ));
         } else {
+            // paper, and each filled role on which muted applies as resolved (mutedOn)
             let mut grounds = vec![("paper".to_string(), paper)];
             for (n, c) in m.colors.iter().enumerate() {
-                if c.on[0].choice == TextChoice::Text {
-                    grounds.push((format!("{n} surface"), c.roles.surface));
+                let roles = c.roles.filled();
+                for i in [0, 1, 2, 5] {
+                    if c.on[i].muted_on {
+                        grounds.push((format!("{n} {}", FILLED[i]), roles[i]));
+                    }
                 }
             }
             for (place, g) in grounds {
@@ -611,26 +613,6 @@ fn start_checks(r: &mut CheckResult, res: &BaseResult, mods: &[Module], len: usi
     }
 }
 
-/// All pairs of signal classes in a mode and view (0 normal, 1 deut, 2 prot, 3 trit), sorted by
-/// ΔE, then by class index.
-pub fn signal_pairs(classes: &[SignalResult], mode: Mode, view: usize) -> Vec<(f64, usize, usize)> {
-    let mut out = Vec::new();
-    for i in 0..classes.len() {
-        for j in i + 1..classes.len() {
-            out.push((
-                delta_e(
-                    signal_view(&classes[i], mode, view),
-                    signal_view(&classes[j], mode, view),
-                ),
-                i,
-                j,
-            ));
-        }
-    }
-    out.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-    out
-}
-
 fn signal_view(k: &SignalResult, mode: Mode, view: usize) -> Rgb {
     let v = k.mode(mode);
     if view == 0 { v.color } else { v.sim[view - 1] }
@@ -678,7 +660,7 @@ pub fn check_signal(classes: &[SignalResult]) -> CheckResult {
                     r.observe("signal.text", mode_s, "normal", x);
                 }
                 let x = v.text_on_paper.min(v.text_on_surface);
-                let (level, limit) = match classify("signal.text", "normal", x) {
+                let (level, limit) = match level("signal.text", "normal", x) {
                     Some(found) => found,
                     None => (Level::Warning, SIGNAL_TEXT_SEARCH),
                 };

@@ -90,7 +90,7 @@ fn module(name: &str, start: Option<i64>) -> Module {
 #[test]
 fn builtin_data_is_valid() {
     let all = builtin();
-    for s in &all {
+    for s in all {
         validate(s).unwrap_or_else(|e| panic!("{}: {e:?}", s.key()));
         assert!(s.key().ends_with("-1"));
     }
@@ -110,7 +110,7 @@ fn builtin_data_is_valid() {
 }
 
 #[test]
-fn t05_clipping_is_reported() {
+fn clipping_is_reported() {
     let mut s = own(standard());
     s.colors[0] = color(0.9, 0.3, 30.0);
     let res = check_base(&s, None).unwrap();
@@ -137,7 +137,7 @@ fn t05_clipping_is_reported() {
 }
 
 #[test]
-fn t05_clipping_of_the_dark_base_color() {
+fn clipping_of_the_dark_base_color() {
     // a locked dark color outside sRGB is clipped like any notated base color
     let mut s = own(standard());
     s.colors[2].dark_lock = true;
@@ -153,7 +153,7 @@ fn t05_clipping_of_the_dark_base_color() {
 }
 
 #[test]
-fn t06_lock_replaces_the_dark_rule() {
+fn lock_replaces_the_dark_rule() {
     let mut s = own(standard());
     s.colors[3].dark_lock = true;
     (s.colors[3].dark_l, s.colors[3].dark_c, s.colors[3].dark_h) =
@@ -167,6 +167,24 @@ fn t06_lock_replaces_the_dark_rule() {
     );
     let other = res.dark.colors[4].base.oklch[0];
     assert_eq!(other, num::round_to(0.3 + 0.45 * s.colors[4].l, 5));
+    // the six dark shades start from the locked values, not from the dark rule
+    for (i, r) in s.shade_rules.iter().enumerate() {
+        let k = model::SHADE_NAMES
+            .iter()
+            .position(|n| *n == r.name)
+            .unwrap();
+        let (l2, c2) = base::apply_rule(r.kind == "lighter", r.amount, r.chroma, 0.5, 0.05);
+        let shade = res.dark.colors[3].shades[k];
+        assert_eq!(shade.oklch[0], num::round_to(l2, 5), "rule {i}");
+        assert_eq!(shade.target[1], num::round_to(c2, 5));
+        assert_eq!(shade.oklch[2], 200.0);
+        assert_eq!(shade.rgb, color::oklch_to_rgb(l2, c2, 200.0).rgb);
+    }
+    // the light shades of that number are untouched by the lock
+    assert_eq!(
+        res.light.colors[3],
+        resolve_base(&own(standard())).unwrap().light.colors[3]
+    );
 
     let mut g = signal();
     g.classes[0].dark_lock = true;
@@ -197,7 +215,7 @@ fn l_is_limited_to_one_and_hue_stays_below_360() {
 }
 
 #[test]
-fn t07_lengths_and_start_modulo() {
+fn lengths_and_start_modulo() {
     for n in [6, 48] {
         let s = with_length(n);
         let r = resolve(&s, None).unwrap();
@@ -247,7 +265,7 @@ fn start_near_wraps_around_the_wheel() {
 }
 
 #[test]
-fn t08_deterministic() {
+fn deterministic() {
     let (a, b) = (
         resolve_json(&standard(), Some(&signal())).unwrap(),
         resolve_json(&standard(), Some(&signal())).unwrap(),
@@ -259,7 +277,7 @@ fn t08_deterministic() {
 }
 
 #[test]
-fn t09_module_text_below_text_contrast() {
+fn module_text_below_text_contrast() {
     // a base color of medium lightness and a rule muchDarker that hardly darkens: the text in
     // module color fails on surface and paper; the filled roles never do
     let mut s = own(standard());
@@ -296,7 +314,7 @@ fn t09_module_text_below_text_contrast() {
 }
 
 #[test]
-fn t10_rule_fails_on_mid_paper() {
+fn rule_fails_on_mid_paper() {
     let mut s = own(standard());
     s.paper_light = model::Lch {
         l: 0.45,
@@ -325,7 +343,7 @@ fn t10_rule_fails_on_mid_paper() {
 }
 
 #[test]
-fn t11_signal_text_not_found() {
+fn signal_text_not_found() {
     let mut g = own_signal();
     // a dark grey paper on which no darker text reaches 4.55:1 on paper and surface
     let mut b = own(standard());
@@ -345,13 +363,11 @@ fn t11_signal_text_not_found() {
         .collect();
     assert_eq!(ok.len(), 1, "one finding for the class, not one per ground");
     assert_eq!(ok[0].place, "ok rule");
-    let measured = r[0].light.text_on_paper.min(r[0].light.text_on_surface);
-    let want = if measured < 4.5 {
-        Level::Violation
-    } else {
-        Level::Warning
-    };
-    assert_eq!(ok[0].level, want);
+    // the last candidate is near black on a dark grey paper: far below 4.5:1, a violation
+    assert_eq!(ok[0].level, Level::Violation);
+    assert!(ok[0].value < 2.0, "{}", ok[0].value);
+    assert_eq!(ok[0].limit, Some(4.5));
+    assert_eq!(r[0].light.text_l, 0.0, "L limited to 0 after 400 steps");
 
     // the level from the measured contrast of the last candidate: 4.49 misses the norm, 4.52 only
     // the margin of the search
@@ -375,7 +391,7 @@ fn t11_signal_text_not_found() {
 }
 
 #[test]
-fn t12_neighbor_step() {
+fn neighbor_step() {
     // one jump in the normal view: warning
     let mut s = with_length(12);
     s.colors[5] = color(0.95, 0.02, 150.0);
@@ -405,8 +421,79 @@ fn t12_neighbor_step() {
     assert!(res.neighbor["light"]["normal"].max <= 12.0);
 }
 
+/// A wheel of six colors whose dark values are all locked.
+fn locked_wheel(light: [(f64, f64, f64); 6], dark: [(f64, f64, f64); 6]) -> BaseScheme {
+    let mut s = with_length(6);
+    for (c, (l, d)) in s.colors.iter_mut().zip(light.iter().zip(dark)) {
+        *c = color(l.0, l.1, l.2);
+        c.dark_lock = true;
+        (c.dark_l, c.dark_c, c.dark_h) = (Some(d.0), Some(d.1), Some(d.2));
+    }
+    s
+}
+
 #[test]
-fn t13_start_numbers() {
+fn neighbor_step_only_in_dark() {
+    // light: one color all around; dark: one number jumps to near white
+    let a = (0.75, 0.1, 240.0);
+    let g = (0.5, 0.0, 0.0);
+    let s = locked_wheel([a; 6], [g, g, g, (0.95, 0.0, 0.0), g, g]);
+    let res = check_base(&s, None).unwrap();
+    let f = findings(&res, "neighbor.step");
+    let normal: Vec<_> = f.iter().filter(|f| f.view == "normal").collect();
+    assert_eq!(normal.len(), 1);
+    assert_eq!(
+        (normal[0].level, normal[0].mode, normal[0].place.as_str()),
+        (Level::Warning, Some("dark"), "2-3")
+    );
+    assert!(f.iter().all(|f| f.mode == Some("dark")), "{f:?}");
+    assert_eq!(res.neighbor["light"]["normal"].max, 0.0);
+}
+
+#[test]
+fn neighbor_step_only_in_tritanopia_light() {
+    // two colors 10.4 apart in the normal view and 14.5 apart for tritanopia; dark all grey
+    let (a, b) = ((0.75, 0.1, 240.0), (0.75, 0.05, 320.0));
+    let g = (0.5, 0.0, 0.0);
+    let s = locked_wheel([a, a, a, b, b, b], [g; 6]);
+    let res = check_base(&s, None).unwrap();
+    let f = findings(&res, "neighbor.step");
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert_eq!(
+        (f[0].level, f[0].mode, f[0].view),
+        (Level::Note, Some("light"), "trit")
+    );
+    assert!(f[0].value > 12.0);
+    let n = &res.neighbor["light"];
+    assert!(n["normal"].max < 12.0 && n["deut"].max < 12.0 && n["prot"].max < 12.0);
+    // summary names all eight values
+    assert_eq!(res.summary["neighbor.step"].worst.len(), 8);
+}
+
+#[test]
+fn text_contrast_on_hover() {
+    // header with white text; hover is slightlyDarker, here a grey of the same lightness, on which
+    // white keeps its side and misses 4.5:1
+    let mut s = own(standard());
+    s.colors[0] = color(0.6, 0.3, 315.0);
+    let i = s
+        .shade_rules
+        .iter()
+        .position(|r| r.name == "slightlyDarker")
+        .unwrap();
+    (s.shade_rules[i].amount, s.shade_rules[i].chroma) = (0.0, 0.0);
+    let res = check_base(&s, None).unwrap();
+    let f: Vec<_> = findings(&res, "text.contrast")
+        .into_iter()
+        .filter(|f| f.place == "0 hover" && f.mode == Some("light"))
+        .collect();
+    assert_eq!(f.len(), 1, "{:?}", res.findings);
+    assert_eq!((f[0].level, f[0].text), (Level::Violation, Some("white")));
+    assert!(f[0].value < 4.5);
+}
+
+#[test]
+fn start_numbers() {
     let s = standard();
     let mods = [
         module("a", Some(0)),
@@ -481,7 +568,7 @@ fn t13_start_numbers() {
 }
 
 #[test]
-fn t13_start_distance_finding_is_the_smallest_value() {
+fn start_distance_finding_is_the_smallest_value() {
     // two modules whose base colors meet in one mode: the finding carries that mode
     let mut s = own(standard());
     s.colors[5] = s.colors[0].clone();
@@ -505,7 +592,7 @@ fn t13_start_distance_finding_is_the_smallest_value() {
 }
 
 #[test]
-fn t14_without_modules() {
+fn without_modules() {
     let res = check_base(&standard(), None).unwrap();
     assert_eq!(res.skipped, vec!["modules"]);
     assert!(!res.summary.contains_key("start.same"));
@@ -513,7 +600,7 @@ fn t14_without_modules() {
 }
 
 #[test]
-fn t15_row_hover_and_focus() {
+fn row_hover_and_focus() {
     let r = resolve(&standard(), None).unwrap();
     let c = &r.light.colors[0];
     assert_eq!(c.roles.row_hover.hex(), "#ffdad6");
@@ -525,7 +612,7 @@ fn t15_row_hover_and_focus() {
 }
 
 #[test]
-fn t16_effective_choice() {
+fn effective_choice() {
     let t = TenantChoice {
         color_scheme: Some("std".into()),
         allowed: vec!["office".into()],
@@ -555,13 +642,23 @@ fn t16_effective_choice() {
     );
     let all = builtin();
     assert_eq!(
-        rules::newest_edition(&all, "standard").unwrap().key(),
+        rules::newest_edition(all, "standard").unwrap().key(),
         "standard-1"
     );
 }
 
+fn lock_at(s: &mut BaseScheme, n: usize, (l, c, h): (f64, f64, f64)) {
+    let k = &mut s.colors[n];
+    (k.dark_lock, k.dark_l, k.dark_c, k.dark_h) = (true, Some(l), Some(c), Some(h));
+}
+
+fn lock_signal(s: &mut SignalScheme, (l, c, h): (f64, f64, f64)) {
+    let k = &mut s.classes[0];
+    (k.dark_lock, k.dark_l, k.dark_c, k.dark_h) = (true, Some(l), Some(c), Some(h));
+}
+
 #[test]
-fn t17_validation_errors() {
+fn validation_errors() {
     let b = || own(standard());
     let g = own_signal;
     let vb = |s: BaseScheme| errors(rules::validate_base(&s));
@@ -611,7 +708,7 @@ fn t17_validation_errors() {
     let mut s = signal();
     s.edition = 2;
     assert_eq!(fg(s), ("colors.key", "key".into()));
-    // length: see t07; value ranges just outside each range, NaN and infinity
+    // length: see lengths_and_start_modulo; value ranges just outside each range, NaN and infinity
     for (l, c, h) in [
         (1.00001, 0.1, 10.0),
         (-0.00001, 0.1, 10.0),
@@ -652,6 +749,121 @@ fn t17_validation_errors() {
     let mut s = g();
     s.surface_light = 1.01;
     assert_eq!(vg(s), "colors.value_range");
+    // each remaining range, just outside its bounds, with the field named
+    type Bset = fn(&mut BaseScheme, f64);
+    let text = |s: &mut BaseScheme, mode: &str, role: &str| {
+        s.texts
+            .iter()
+            .position(|r| r.mode == mode && r.role == role)
+            .unwrap()
+    };
+    let base_cases: [(&str, Bset, f64); 22] = [
+        ("darkRule.l0", |s, v| s.dark_rule.l0 = v, -0.00001),
+        ("darkRule.l1", |s, v| s.dark_rule.l1 = v, -0.00001),
+        ("darkRule.l1", |s, v| s.dark_rule.l1 = v, 1.00001),
+        ("darkRule.cf", |s, v| s.dark_rule.cf = v, 2.00001),
+        (
+            "shadeRules.muchLighter.amount",
+            |s, v| s.shade_rules[0].amount = v,
+            -0.00001,
+        ),
+        (
+            "shadeRules.muchLighter.chroma",
+            |s, v| s.shade_rules[0].chroma = v,
+            -0.00001,
+        ),
+        ("colors[0].l", |s, v| s.colors[0].l = v, -0.00001),
+        ("colors[0].c", |s, v| s.colors[0].c = v, -0.00001),
+        ("colors[0].h", |s, v| s.colors[0].h = v, -0.01),
+        ("paperLight.l", |s, v| s.paper_light.l = v, 1.00001),
+        ("paperLight.c", |s, v| s.paper_light.c = v, 0.50001),
+        ("paperLight.c", |s, v| s.paper_light.c = v, -0.00001),
+        ("paperLight.h", |s, v| s.paper_light.h = v, 360.0),
+        ("paperDark.c", |s, v| s.paper_dark.c = v, 0.50001),
+        ("paperDark.h", |s, v| s.paper_dark.h = v, -0.01),
+        ("texts.light.text.l", |s, v| s.texts[0].l = Some(v), 1.00001),
+        ("texts.light.text.c", |s, v| s.texts[0].c = v, 0.50001),
+        ("texts.light.text.h", |s, v| s.texts[0].h = v, 360.0),
+        ("texts.light.text.c", |s, v| s.texts[0].c = v, -0.00001),
+        (
+            "colors[0].dark.l",
+            |s, v| lock_at(s, 0, (v, 0.1, 10.0)),
+            1.00001,
+        ),
+        (
+            "colors[0].dark.c",
+            |s, v| lock_at(s, 0, (0.5, v, 10.0)),
+            0.50001,
+        ),
+        (
+            "colors[0].dark.h",
+            |s, v| lock_at(s, 0, (0.5, 0.1, v)),
+            360.0,
+        ),
+    ];
+    for (want, set, v) in base_cases {
+        let mut s = b();
+        // the text row of light text first, so that index 0 is meant
+        let i = text(&mut s, "light", "text");
+        s.texts.swap(0, i);
+        set(&mut s, v);
+        assert_eq!(fb(s), ("colors.value_range", want.into()), "{want} {v}");
+    }
+    type Gset = fn(&mut SignalScheme, f64);
+    let signal_cases: [(&str, Gset, f64); 16] = [
+        ("darkRule.add", |s, v| s.dark_rule.add = v, 1.00001),
+        ("darkRule.min", |s, v| s.dark_rule.min = v, -0.00001),
+        ("darkRule.max", |s, v| s.dark_rule.max = v, 1.00001),
+        ("darkRule.max", |s, v| s.dark_rule.max = v, -0.00001),
+        ("darkRule.cf", |s, v| s.dark_rule.cf = v, -0.00001),
+        ("darkRule.cf", |s, v| s.dark_rule.cf = v, 2.00001),
+        ("surfaceLight", |s, v| s.surface_light = v, -0.00001),
+        ("surfaceDark", |s, v| s.surface_dark = v, -0.00001),
+        ("surfaceDark", |s, v| s.surface_dark = v, 1.00001),
+        ("classes.ok.l", |s, v| s.classes[0].l = v, 1.00001),
+        ("classes.ok.c", |s, v| s.classes[0].c = v, 0.50001),
+        ("classes.ok.h", |s, v| s.classes[0].h = v, 360.0),
+        (
+            "classes.ok.dark.l",
+            |s, v| lock_signal(s, (v, 0.1, 10.0)),
+            -0.00001,
+        ),
+        (
+            "classes.ok.dark.c",
+            |s, v| lock_signal(s, (0.5, v, 10.0)),
+            -0.00001,
+        ),
+        (
+            "classes.ok.dark.h",
+            |s, v| lock_signal(s, (0.5, 0.1, v)),
+            f64::NAN,
+        ),
+        ("classes.ok.l", |s, v| s.classes[0].l = v, f64::INFINITY),
+    ];
+    for (want, set, v) in signal_cases {
+        let mut s = g();
+        assert_eq!(s.classes[0].key, "ok");
+        set(&mut s, v);
+        assert_eq!(fg(s), ("colors.value_range", want.into()), "{want} {v}");
+    }
+    // lower and upper bounds themselves are inside
+    let mut s = b();
+    (s.dark_rule.l0, s.dark_rule.l1, s.dark_rule.cf) = (0.0, 1.0, 2.0);
+    (s.paper_light.c, s.paper_light.h) = (0.5, 359.99);
+    assert_eq!(vb(s), "ok");
+    let mut s = g();
+    (
+        s.dark_rule.add,
+        s.dark_rule.min,
+        s.dark_rule.max,
+        s.dark_rule.cf,
+    ) = (-1.0, 0.0, 1.0, 0.0);
+    (s.surface_light, s.surface_dark) = (0.0, 1.0);
+    assert_eq!(vg(s), "ok");
+    // a built-in scheme has edition 1 or higher
+    let mut s = standard();
+    s.edition = 0;
+    assert_eq!(fb(s), ("colors.value_range", "edition".into()));
     let mut s = g();
     s.classes[0].icon = "Check".into();
     assert_eq!(fg(s), ("colors.value_range", "classes.ok.icon".into()));
@@ -753,14 +965,31 @@ fn t17_validation_errors() {
     assert_eq!(vg(s), "colors.signal_icon_duplicate");
     // logo
     assert_eq!(
-        errors(rules::validate_logo("image/svg+xml", 10)),
+        errors(rules::validate_logo("image/svg+xml", None, 10)),
         "colors.logo_type"
     );
     assert_eq!(
-        errors(rules::validate_logo("image/png", 256 * 1024 + 1)),
+        errors(rules::validate_logo("image/png", None, 256 * 1024 + 1)),
         "colors.logo_size"
     );
-    assert_eq!(errors(rules::validate_logo("image/png", 256 * 1024)), "ok");
+    assert_eq!(
+        errors(rules::validate_logo("image/png", None, 256 * 1024)),
+        "ok"
+    );
+    let png = rules::PNG_SIGNATURE;
+    assert_eq!(
+        errors(rules::validate_logo("image/png", Some(&png), 100)),
+        "ok"
+    );
+    // declared as PNG, but SVG inside
+    assert_eq!(
+        errors(rules::validate_logo("image/png", Some(b"<svg xmlns"), 100)),
+        "colors.logo_type"
+    );
+    assert_eq!(
+        errors(rules::validate_logo("image/png", Some(&png[..4]), 100)),
+        "colors.logo_type"
+    );
     // in use
     let t = TenantChoice {
         color_scheme: Some("std".into()),
@@ -864,7 +1093,7 @@ type Row = (
 
 /// Every row of the threshold table: just below and just above each limit, and the limit itself.
 #[test]
-fn t48_threshold_table() {
+fn threshold_table() {
     use Level::*;
     let e = 1e-9;
     // (check, view, limit, level below the limit, level above the limit)
@@ -1054,9 +1283,15 @@ fn text_like_falls_back_to_black_or_white() {
 /// applies always reaches 4.5:1 (pure black or white at least 4.58:1), for any base color and
 /// rule; and no role is moved: every role is the value of its rule.
 #[test]
-fn t49_filled_roles_always_carry_text() {
+fn filled_roles_always_carry_text() {
     let base = own(standard());
-    let ls = [0.0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1.0];
+    let ls = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0];
+    // L of text and inverse: light mode, dark mode
+    let texts = [
+        ((0.22, 0.985), (0.95, 0.2)),
+        ((0.5, 0.9), (0.6, 0.4)),
+        ((0.7, 0.3), (0.3, 0.8)),
+    ];
     let cs = [0.0, 0.12, 0.3, 0.5];
     let rules = [(0.0, 0.0), (0.3, 1.0), (0.7, 2.0), (1.0, 0.5)];
     let papers = [(1.0, 0.2), (0.93, 0.0)];
@@ -1064,8 +1299,19 @@ fn t49_filled_roles_always_carry_text() {
     for &l in &ls {
         for &c in &cs {
             for &(amount, chroma) in &rules {
-                for &(pl, pd) in &papers {
+                for (&(pl, pd), &(tl, td)) in papers
+                    .iter()
+                    .flat_map(|p| texts.iter().map(move |t| (p, t)))
+                {
                     let mut s = base.clone();
+                    for r in s.texts.iter_mut() {
+                        let (t, i) = if r.mode == "light" { tl } else { td };
+                        match r.role.as_str() {
+                            "text" => r.l = Some(t),
+                            "inverse" => r.l = Some(i),
+                            _ => {}
+                        }
+                    }
                     s.length = 6;
                     s.colors = (0..6).map(|i| color(l, c, 60.0 * i as f64)).collect();
                     for r in s.shade_rules.iter_mut() {
@@ -1095,7 +1341,7 @@ fn t49_filled_roles_always_carry_text() {
                                 let min = if pure { 4.58 } else { 4.5 };
                                 assert!(
                                     on.contrast >= min,
-                                    "L {l} C {c} rule {amount}/{chroma} paper {pl}/{pd} {} {n} role {i}: {:?}",
+                                    "L {l} C {c} rule {amount}/{chroma} paper {pl}/{pd} texts {tl:?}/{td:?} {} {n} role {i}: {:?}",
                                     m.mode.name(),
                                     on
                                 );
@@ -1107,7 +1353,7 @@ fn t49_filled_roles_always_carry_text() {
             }
         }
     }
-    assert_eq!(cases, 256);
+    assert_eq!(cases, 576);
 }
 
 #[test]
@@ -1148,7 +1394,7 @@ fn decimals_as_strings_and_numbers() {
 #[test]
 fn clone_base_and_signal() {
     let src = Scheme::Base(standard());
-    let c = rules::clone_scheme(&src, "id-1", "Our colors", None, &["standard-copy"]);
+    let c = rules::clone_scheme(&src, "id-1", "Our colors", None, &["standard-copy"]).unwrap();
     let Scheme::Base(b) = &c else { panic!() };
     assert_eq!(
         (b.key.as_str(), b.family.as_str(), b.title.as_str()),
@@ -1166,7 +1412,8 @@ fn clone_base_and_signal() {
         "Signals",
         Some("ours"),
         &[],
-    );
+    )
+    .unwrap();
     let Scheme::Signal(s) = &g else { panic!() };
     assert_eq!(
         (s.key.as_str(), s.family.as_str(), s.builtin),
@@ -1174,4 +1421,85 @@ fn clone_base_and_signal() {
     );
     assert_eq!(s.classes, signal().classes);
     validate(&g).unwrap();
+    // a given key is checked; so is the copy as a whole
+    let e = rules::clone_scheme(&src, "id-1", "Ours", Some("Ours!"), &[]).unwrap_err();
+    assert_eq!((e.error, e.field.as_deref()), ("colors.key", Some("key")));
+    let e = rules::clone_scheme(&src, "id-1", "", None, &[]).unwrap_err();
+    assert_eq!(e.error, "colors.text_length");
+}
+
+#[test]
+fn muted_is_checked_where_it_applies() {
+    // muted by value at L 0.56: on surfaces it falls back to text (mutedOn false) and is not
+    // checked there; on paper it is
+    let mut s = own(standard());
+    for r in s.texts.iter_mut() {
+        if r.role == "muted" && r.mode == "light" {
+            (r.by, r.l, r.c, r.h) = ("value".into(), Some(0.56), 0.0, 0.0);
+        }
+    }
+    let r = resolve_base(&s).unwrap();
+    let chk = check_base(&s, None).unwrap();
+    let f: Vec<_> = findings(&chk, "text.muted")
+        .into_iter()
+        .filter(|f| f.mode == Some("light"))
+        .collect();
+    for (n, c) in r.light.colors.iter().enumerate() {
+        for (i, name) in base::FILLED.iter().enumerate() {
+            let place = format!("{n} {name}");
+            let found = f.iter().any(|f| f.place == place);
+            if !c.on[i].muted_on || ![0, 1, 2, 5].contains(&i) {
+                assert!(!found, "{place} is not checked: {f:?}");
+            }
+        }
+    }
+    let paper = contrast_of(r.light.texts.muted, r.light.paper);
+    assert_eq!(
+        f.iter().any(|f| f.place == "paper"),
+        checks::level("text.muted", "normal", paper).is_some()
+    );
+    // the summary counts the grounds checked, and its worst value is one of them
+    let w = &chk.summary["text.muted"].worst;
+    assert_eq!(w[0].mode, Some("light"));
+    assert!(w[0].value <= num::round_to(paper, 2));
+}
+
+fn contrast_of(a: color::Rgb, b: color::Rgb) -> f64 {
+    color::contrast(a, b)
+}
+
+#[test]
+fn level_from_the_rounded_value() {
+    // 4.4951 is shown as 4.50 and passes; 4.4949 is shown as 4.49 and misses the norm
+    assert_eq!(checks::level("text.contrast", "normal", 4.4951), None);
+    assert_eq!(
+        checks::level("text.contrast", "normal", 4.4949),
+        Some((Level::Violation, 4.5)),
+        "level and limit"
+    );
+    assert_eq!(checks::level("neighbor.step", "normal", 12.04), None);
+    assert_eq!(
+        checks::level("neighbor.step", "normal", 12.05).map(|l| l.0),
+        Some(Level::Warning)
+    );
+}
+
+#[test]
+fn builtin_family_takes_the_newest_edition() {
+    let all = builtin();
+    for s in all {
+        let family = match s {
+            Scheme::Base(b) => &b.family,
+            Scheme::Signal(g) => &g.family,
+        };
+        let newest = builtin_family(family).unwrap();
+        let ed = |s: &Scheme| match s {
+            Scheme::Base(b) => b.edition,
+            Scheme::Signal(g) => g.edition,
+        };
+        assert!(ed(&newest) >= ed(s));
+        assert_eq!(Some(&newest), rules::newest_edition(all, family));
+    }
+    // parsed once
+    assert!(std::ptr::eq(builtin(), builtin()));
 }

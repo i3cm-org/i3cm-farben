@@ -1,5 +1,7 @@
 //! The data model of color schemes (attributes as stored), and the built-in schemes.
 
+use std::sync::OnceLock;
+
 use serde::{Deserialize, Serialize};
 
 /// Version of the data format this crate reads.
@@ -242,20 +244,23 @@ struct Builtin {
     schemes: Vec<Scheme>,
 }
 
-/// The built-in schemes shipped with the module.
+/// The built-in schemes shipped with the module, parsed once per process (or component instance).
 ///
 /// The data is compiled in; the test `builtin_data_is_valid` guards that it parses and validates,
 /// so the `expect` below cannot fire in a tested build.
-pub fn builtin() -> Vec<Scheme> {
-    let b: Builtin =
-        serde_json::from_str(include_str!("../data/builtin.json")).expect("data/builtin.json");
-    assert_eq!(b.format, FORMAT);
-    b.schemes
+pub fn builtin() -> &'static [Scheme] {
+    static BUILTIN: OnceLock<Vec<Scheme>> = OnceLock::new();
+    BUILTIN.get_or_init(|| {
+        let b: Builtin =
+            serde_json::from_str(include_str!("../data/builtin.json")).expect("data/builtin.json");
+        assert_eq!(b.format, FORMAT);
+        b.schemes
+    })
 }
 
-/// The built-in scheme of a family.
+/// The newest built-in edition of a family.
 pub fn builtin_family(family: &str) -> Option<Scheme> {
-    builtin().into_iter().find(|s| s.family() == family)
+    crate::rules::newest_edition(builtin(), family).cloned()
 }
 
 /// `Decimal` values: a string in the object API (`"0.67176"`); a JSON number is accepted too.

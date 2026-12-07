@@ -9,11 +9,11 @@
 use std::fs;
 use std::path::PathBuf;
 
-use colors_logic::base::{BaseResult, Mode, TextChoice};
-use colors_logic::checks::{self, Module, signal_pairs, steps, wheel};
+use colors_logic::base::{BaseResult, Mode, ModeResult, TextChoice};
+use colors_logic::checks::{self, Module};
 use colors_logic::color::{Rgb, contrast, delta_e};
 use colors_logic::model::{Scheme, builtin_family};
-use colors_logic::num::round_to;
+use colors_logic::num::{round_to, sum};
 use colors_logic::{Level, resolve_base, resolve_signal};
 use serde_json::Value;
 
@@ -387,6 +387,43 @@ fn compare_values(res: &BaseResult, r: &Value, d: &mut Diff) {
     }
 }
 
+/// The base colors of one mode in one view (0 normal, then the deficiency views).
+fn wheel(m: &ModeResult, view: usize) -> Vec<Rgb> {
+    m.colors
+        .iter()
+        .map(|c| {
+            if view == 0 {
+                c.base.rgb
+            } else {
+                c.sim[view - 1]
+            }
+        })
+        .collect()
+}
+
+/// Mean and largest ΔE between neighbors, last to 0 included; the first largest step wins.
+fn steps(colors: &[Rgb]) -> (f64, f64, [usize; 2]) {
+    let n = colors.len();
+    let d: Vec<f64> = (0..n)
+        .map(|i| delta_e(colors[i], colors[(i + 1) % n]))
+        .collect();
+    let mut at = 0;
+    for i in 1..n {
+        if d[i] > d[at] {
+            at = i;
+        }
+    }
+    (sum(d.iter().copied()) / n as f64, d[at], [at, (at + 1) % n])
+}
+
+/// Smallest ΔE between two numbers over the given wheels.
+fn pair_distance(wheels: &[Vec<Rgb>], a: usize, b: usize) -> f64 {
+    wheels
+        .iter()
+        .map(|w| delta_e(w[a], w[b]))
+        .fold(f64::INFINITY, f64::min)
+}
+
 /// The wheels of the views used by the reference: light, dark, the deficiency views of both modes
 /// and the surfaces in light mode.
 fn view_wheel(res: &BaseResult, view: &str) -> Vec<Rgb> {
@@ -517,6 +554,7 @@ fn compare_checks(res: &BaseResult, r: &Value, d: &mut Diff) {
         &[
             "textMin",
             "textViolations",
+            "mutedCheck",
             "surfaces",
             "surfaceFindings",
             "pureText",
@@ -570,6 +608,37 @@ fn compare_checks(res: &BaseResult, r: &Value, d: &mut Diff) {
             &s["borderSurface"],
             2,
         );
+        // text.muted: smallest contrast and violations on paper and the roles with mutedOn
+        let w = &c["mutedCheck"][mn];
+        d.keys(
+            &format!("mutedCheck {mn}"),
+            w,
+            &["min", "violations", "ruleFailed"],
+        );
+        let muted: Vec<_> = result
+            .findings
+            .iter()
+            .filter(|f| f.check == "text.muted" && f.mode == Some(mn))
+            .collect();
+        let failed = muted.iter().any(|f| f.place == "rule");
+        d.eq(
+            &format!("mutedCheck {mn} ruleFailed"),
+            Some(failed),
+            w["ruleFailed"].as_bool(),
+        );
+        d.eq(
+            &format!("mutedCheck {mn} violations"),
+            muted.iter().filter(|f| f.level == Level::Violation).count() as u64,
+            w["violations"].as_u64().unwrap_or(u64::MAX),
+        );
+        if !failed {
+            let worst = result.summary["text.muted"]
+                .worst
+                .iter()
+                .find(|x| x.mode == Some(mn) && x.view == "normal")
+                .map_or(f64::NAN, |x| x.value);
+            d.num(&format!("mutedCheck {mn} min"), worst, &w["min"], 2);
+        }
         // the views of the check result are the deficiency views of the reference
         for (i, v) in VIEWS.iter().enumerate() {
             let want: Vec<Rgb> = m.colors.iter().map(|c| c.sim[i]).collect();
@@ -598,21 +667,21 @@ fn compare_checks(res: &BaseResult, r: &Value, d: &mut Diff) {
     d.keys("neighborMean", &c["neighborMean"], &PAIR_VIEWS);
     d.keys("neighborMax", &c["neighborMax"], &PAIR_VIEWS);
     for view in PAIR_VIEWS {
-        let s = steps(&view_wheel(res, view));
+        let (mean, max, at) = steps(&view_wheel(res, view));
         d.num(
             &format!("neighborMean {view}"),
-            s.mean,
+            mean,
             &c["neighborMean"][view],
             1,
         );
         d.num(
             &format!("neighborMax {view}"),
-            s.max,
+            max,
             &c["neighborMax"][view],
             1,
         );
         if view == "light" {
-            d.eq("neighborMaxAt", s.at.to_vec(), numbers(&c["neighborMaxAt"]));
+            d.eq("neighborMaxAt", at.to_vec(), numbers(&c["neighborMaxAt"]));
         }
     }
     // the grid 0, 4, … 20: all pairs in every view
@@ -654,7 +723,7 @@ fn compare_checks(res: &BaseResult, r: &Value, d: &mut Diff) {
         let mut min = f64::INFINITY;
         for (i, &a) in starts.iter().enumerate() {
             for &b in &starts[i + 1..] {
-                min = min.min(checks::pair_distance(&wheels, a, b));
+                min = min.min(pair_distance(&wheels, a, b));
             }
         }
         d.num(&format!("startSets {k}"), min, &set["min"], 1);
@@ -841,15 +910,22 @@ fn signal_scheme_matches_reference() {
                 1 + VIEWS.iter().position(|x| *x == cvd).unwrap(),
             ),
         };
-        let pairs = signal_pairs(&res, mode, vi);
+        let col = |i: usize| {
+            let v = res[i].mode(mode);
+            if vi == 0 { v.color } else { v.sim[vi - 1] }
+        };
+        // all pairs, sorted by distance, then by index
+        let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
+        for i in 0..res.len() {
+            for j in i + 1..res.len() {
+                pairs.push((delta_e(col(i), col(j)), i, j));
+            }
+        }
+        pairs.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
         for (k, p) in want.as_array().into_iter().flatten().enumerate() {
             // the k-th smallest distance is the same, and the named pair has that distance
             d.num(&format!("nearest {view} {k}"), pairs[k].0, &p[0], 1);
             let (a, b) = (index(p[1].as_str().unwrap()), index(p[2].as_str().unwrap()));
-            let col = |i: usize| {
-                let v = res[i].mode(mode);
-                if vi == 0 { v.color } else { v.sim[vi - 1] }
-            };
             d.num(
                 &format!("nearest {view} {k} pair"),
                 delta_e(col(a), col(b)),

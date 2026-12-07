@@ -103,6 +103,13 @@ fn common(
             ));
         }
     }
+    if builtin && edition < 1 {
+        return Err(err(
+            "colors.value_range",
+            "a built-in scheme has edition 1 or higher",
+            Some("edition".into()),
+        ));
+    }
     if builtin && key != format!("{family}-{edition}") {
         return Err(err(
             "colors.key",
@@ -432,9 +439,13 @@ pub fn validate_room(s: &Scheme, room: &str) -> Result<(), Error> {
     Ok(())
 }
 
-/// Logo: only PNG up to 256 KiB.
-pub fn validate_logo(media_type: &str, size: usize) -> Result<(), Error> {
-    if media_type != "image/png" {
+/// The eight bytes every PNG file starts with.
+pub const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+
+/// Logo: only PNG up to 256 KiB. `head` are the first bytes of the content where the caller can
+/// read them; then they must be the PNG signature, whatever the declared media type says.
+pub fn validate_logo(media_type: &str, head: Option<&[u8]>, size: usize) -> Result<(), Error> {
+    if media_type != "image/png" || head.is_some_and(|h| !h.starts_with(&PNG_SIGNATURE)) {
         return Err(err("colors.logo_type", "upload the logo as PNG", None));
     }
     if size > MAX_LOGO {
@@ -605,14 +616,22 @@ pub fn newest_edition<'a>(schemes: &'a [Scheme], family: &str) -> Option<&'a Sch
 
 /// A copy of a scheme: all notated values, not built in, `origin` on the source, `key` as given
 /// or `<family>-copy` (with a running number while taken), `family` equal to the new key.
+/// A given key must match the key pattern (`colors.key`); the copy is validated as a whole.
 pub fn clone_scheme(
     source: &Scheme,
     source_id: &str,
     title: &str,
     key: Option<&str>,
     taken: &[&str],
-) -> Scheme {
+) -> Result<Scheme, Error> {
     let key = match key {
+        Some(k) if !key_ok(k) => {
+            return Err(err(
+                "colors.key",
+                "key must match [a-z][a-z0-9-]* with at most 64 characters",
+                Some("key".into()),
+            ));
+        }
         Some(k) => k.to_string(),
         None => {
             let base = format!("{}-copy", source.family());
@@ -638,5 +657,6 @@ pub fn clone_scheme(
                 (false, 0, None, Some(source_id.to_string()));
         }
     }
-    c
+    validate(&c)?;
+    Ok(c)
 }

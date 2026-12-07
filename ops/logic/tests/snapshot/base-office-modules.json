@@ -1,0 +1,528 @@
+{
+  "calc": 1,
+  "findings": [
+    {
+      "check": "start.near",
+      "level": "warning",
+      "view": "normal",
+      "where": "files(22)/mail(23)",
+      "value": 1.0,
+      "limit": 3.0
+    },
+    {
+      "check": "start.distance",
+      "level": "warning",
+      "mode": "dark",
+      "view": "normal",
+      "where": "files(22)/mail(23)",
+      "value": 2.9,
+      "limit": 3.0
+    },
+    {
+      "check": "cvd.start",
+      "level": "warning",
+      "mode": "dark",
+      "view": "prot",
+      "where": "files(22)/mail(23)",
+      "value": 2.6,
+      "limit": 3.0
+    },
+    {
+      "check": "start.same",
+      "level": "warning",
+      "view": "normal",
+      "where": "files(22)/tasks(22)",
+      "value": 22.0
+    },
+    {
+      "check": "start.near",
+      "level": "warning",
+      "view": "normal",
+      "where": "mail(23)/tasks(22)",
+      "value": 1.0,
+      "limit": 3.0
+    },
+    {
+      "check": "start.distance",
+      "level": "warning",
+      "mode": "dark",
+      "view": "normal",
+      "where": "mail(23)/tasks(22)",
+      "value": 2.9,
+      "limit": 3.0
+    },
+    {
+      "check": "cvd.start",
+      "level": "warning",
+      "mode": "dark",
+      "view": "prot",
+      "where": "mail(23)/tasks(22)",
+      "value": 2.6,
+      "limit": 3.0
+    }
+  ],
+  "summary": {
+    "border.contrast": {
+      "violation": 0,
+      "warning": 0,
+      "note": 0,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "normal",
+          "value": 3.5
+        },
+        {
+          "mode": "dark",
+          "view": "normal",
+          "value": 7.83
+        }
+      ]
+    },
+    "clip.base": {
+      "violation": 0,
+      "warning": 0,
+      "note": 0
+    },
+    "clip.shade": {
+      "violation": 0,
+      "warning": 0,
+      "note": 0
+    },
+    "cvd.start": {
+      "violation": 0,
+      "warning": 2,
+      "note": 0,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "deut",
+          "value": 5.7
+        },
+        {
+          "mode": "light",
+          "view": "prot",
+          "value": 5.4
+        },
+        {
+          "mode": "light",
+          "view": "trit",
+          "value": 5.3
+        },
+        {
+          "mode": "dark",
+          "view": "deut",
+          "value": 2.8
+        },
+        {
+          "mode": "dark",
+          "view": "prot",
+          "value": 2.6
+        },
+        {
+          "mode": "dark",
+          "view": "trit",
+          "value": 2.6
+        }
+      ]
+    },
+    "neighbor.step": {
+      "violation": 0,
+      "warning": 0,
+      "note": 0,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "normal",
+          "value": 5.5
+        },
+        {
+          "mode": "light",
+          "view": "deut",
+          "value": 5.7
+        },
+        {
+          "mode": "light",
+          "view": "prot",
+          "value": 5.5
+        },
+        {
+          "mode": "light",
+          "view": "trit",
+          "value": 5.6
+        },
+        {
+          "mode": "dark",
+          "view": "normal",
+          "value": 2.9
+        },
+        {
+          "mode": "dark",
+          "view": "deut",
+          "value": 3.2
+        },
+        {
+          "mode": "dark",
+          "view": "prot",
+          "value": 3.1
+        },
+        {
+          "mode": "dark",
+          "view": "trit",
+          "value": 2.9
+        }
+      ]
+    },
+    "start.distance": {
+      "violation": 0,
+      "warning": 2,
+      "note": 0,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "normal",
+          "value": 5.5
+        },
+        {
+          "mode": "dark",
+          "view": "normal",
+          "value": 2.9
+        }
+      ]
+    },
+    "start.near": {
+      "violation": 0,
+      "warning": 2,
+      "note": 0,
+      "worst": [
+        {
+          "view": "normal",
+          "value": 1.0
+        }
+      ]
+    },
+    "start.same": {
+      "violation": 0,
+      "warning": 1,
+      "note": 0
+    },
+    "surface.paper": {
+      "violation": 0,
+      "warning": 0,
+      "note": 0,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "normal",
+          "value": 2.2
+        },
+        {
+          "mode": "dark",
+          "view": "normal",
+          "value": 5.7
+        }
+      ]
+    },
+    "surface.selected": {
+      "violation": 0,
+      "warning": 0,
+      "note": 0,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "normal",
+          "value": 6.0
+        },
+        {
+          "mode": "dark",
+          "view": "normal",
+          "value": 12.4
+        }
+      ]
+    },
+    "text.contrast": {
+      "violation": 0,
+      "warning": 0,
+      "note": 0,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "normal",
+          "value": 4.6
+        },
+        {
+          "mode": "dark",
+          "view": "normal",
+          "value": 4.59
+        }
+      ]
+    },
+    "text.disabled": {
+      "violation": 0,
+      "warning": 0,
+      "note": 0,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "normal",
+          "value": 3.01
+        },
+        {
+          "mode": "dark",
+          "view": "normal",
+          "value": 3.01
+        }
+      ]
+    },
+    "text.muted": {
+      "violation": 0,
+      "warning": 0,
+      "note": 0,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "normal",
+          "value": 4.56
+        },
+        {
+          "mode": "dark",
+          "view": "normal",
+          "value": 4.52
+        }
+      ]
+    }
+  },
+  "views": {
+    "dark": {
+      "deut": [
+        "#87826e",
+        "#91896c",
+        "#988f6a",
+        "#9d936a",
+        "#a0966b",
+        "#a0966d",
+        "#9e9571",
+        "#9a9275",
+        "#938e79",
+        "#8b887c",
+        "#808080",
+        "#767983",
+        "#6c7284",
+        "#616b85",
+        "#596585",
+        "#526184",
+        "#505f82",
+        "#505e81",
+        "#525f7f",
+        "#58627c",
+        "#60677a",
+        "#696d77",
+        "#747474",
+        "#7e7b71"
+      ],
+      "prot": [
+        "#7c796f",
+        "#86806b",
+        "#8f8768",
+        "#968c67",
+        "#9c9167",
+        "#9e9369",
+        "#9f956c",
+        "#9d9471",
+        "#989175",
+        "#928d7a",
+        "#89877e",
+        "#808182",
+        "#767a84",
+        "#6b7286",
+        "#626c86",
+        "#5a6786",
+        "#556385",
+        "#526184",
+        "#516082",
+        "#54617e",
+        "#5a637c",
+        "#606779",
+        "#6a6d76",
+        "#737372"
+      ],
+      "trit": [
+        "#ac6e72",
+        "#b27578",
+        "#b57d7d",
+        "#b38482",
+        "#ae8b88",
+        "#a4908b",
+        "#97948e",
+        "#86968f",
+        "#74958e",
+        "#60938c",
+        "#498e89",
+        "#368985",
+        "#268280",
+        "#217a7a",
+        "#257375",
+        "#326d70",
+        "#40686d",
+        "#4e646a",
+        "#5d6067",
+        "#6c5f66",
+        "#7b5f67",
+        "#896068",
+        "#97636a",
+        "#a3686e"
+      ]
+    },
+    "light": {
+      "deut": [
+        "#9e977f",
+        "#b0a784",
+        "#beb487",
+        "#cabe8c",
+        "#d1c48f",
+        "#d3c693",
+        "#cfc496",
+        "#c6bd98",
+        "#b9b298",
+        "#a9a598",
+        "#959594",
+        "#818590",
+        "#6e758a",
+        "#5b6685",
+        "#4b5a7f",
+        "#405179",
+        "#394c75",
+        "#384a72",
+        "#3e4d70",
+        "#475270",
+        "#545c72",
+        "#656975",
+        "#777878",
+        "#8b887b"
+      ],
+      "prot": [
+        "#908c7f",
+        "#a39c83",
+        "#b3aa85",
+        "#c1b588",
+        "#cbbe8b",
+        "#d0c38d",
+        "#d0c391",
+        "#cabe93",
+        "#c0b694",
+        "#b2ab95",
+        "#a09d92",
+        "#8d8e8f",
+        "#7a7e8b",
+        "#676f86",
+        "#566280",
+        "#49587c",
+        "#3f5178",
+        "#3a4d75",
+        "#3c4e73",
+        "#425173",
+        "#4c5874",
+        "#5a6277",
+        "#6c6f7a",
+        "#7e7e7c"
+      ],
+      "trit": [
+        "#c97e84",
+        "#d98e91",
+        "#e29d9e",
+        "#e6aba9",
+        "#e3b7b2",
+        "#d7bfb8",
+        "#c6c2ba",
+        "#afc1b8",
+        "#92bcb3",
+        "#73b3ab",
+        "#51a59f",
+        "#2d9792",
+        "#008885",
+        "#007878",
+        "#006a6c",
+        "#095f63",
+        "#25565c",
+        "#395058",
+        "#4c4e56",
+        "#5e4f58",
+        "#73525c",
+        "#895a63",
+        "#a0646d",
+        "#b67078"
+      ]
+    }
+  },
+  "neighbor": {
+    "dark": {
+      "deut": {
+        "mean": 1.9,
+        "max": 3.2,
+        "at": [
+          9,
+          10
+        ]
+      },
+      "normal": {
+        "mean": 2.2,
+        "max": 2.9,
+        "at": [
+          12,
+          13
+        ]
+      },
+      "prot": {
+        "mean": 1.8,
+        "max": 3.1,
+        "at": [
+          12,
+          13
+        ]
+      },
+      "trit": {
+        "mean": 2.3,
+        "max": 2.9,
+        "at": [
+          9,
+          10
+        ]
+      }
+    },
+    "light": {
+      "deut": {
+        "mean": 3.7,
+        "max": 5.7,
+        "at": [
+          22,
+          23
+        ]
+      },
+      "normal": {
+        "mean": 3.9,
+        "max": 5.5,
+        "at": [
+          22,
+          23
+        ]
+      },
+      "prot": {
+        "mean": 3.5,
+        "max": 5.5,
+        "at": [
+          11,
+          12
+        ]
+      },
+      "trit": {
+        "mean": 4.0,
+        "max": 5.6,
+        "at": [
+          9,
+          10
+        ]
+      }
+    }
+  },
+  "modulesWithoutStart": 1
+}
