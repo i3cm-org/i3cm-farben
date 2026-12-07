@@ -3,8 +3,10 @@
 //! Oliveira and Fernandes (2009, severity 1.0) and mixing in linear light.
 //!
 //! Every operation on a finished color works on its 8-bit sRGB value. The mathematical functions
-//! come from the pure Rust crate `libm`, never from the host, so that every host computes the same
-//! bits. The cube root is taken as a power (|x|^(1/3) with the sign of x), as the reference does.
+//! come from the pure Rust crate `libm`, never from the host, so that every build of this crate
+//! computes the same bits. The reference values come from another math library; they agree after
+//! rounding to 8 bits and to the output decimals. The cube root is taken as a power (|x|^(1/3)
+//! with the sign of x), as the reference does.
 
 use crate::num::{modulo, round_int, sum};
 use libm::{atan2, cos, hypot, pow, sin, sqrt};

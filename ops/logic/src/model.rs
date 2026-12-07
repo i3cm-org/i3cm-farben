@@ -243,6 +243,9 @@ struct Builtin {
 }
 
 /// The built-in schemes shipped with the module.
+///
+/// The data is compiled in; the test `builtin_data_is_valid` guards that it parses and validates,
+/// so the `expect` below cannot fire in a tested build.
 pub fn builtin() -> Vec<Scheme> {
     let b: Builtin =
         serde_json::from_str(include_str!("../data/builtin.json")).expect("data/builtin.json");
@@ -256,7 +259,8 @@ pub fn builtin_family(family: &str) -> Option<Scheme> {
 }
 
 /// `Decimal` values: a string in the object API (`"0.67176"`); a JSON number is accepted too.
-/// Written back as the shortest string that reads back to the same double.
+/// Written back as the shortest string that reads back to the same double (`"25"`, `"0.15"`),
+/// not padded to the precision of the type.
 pub mod dec {
     use serde::{Deserialize, Deserializer, Serializer, de::Error};
 

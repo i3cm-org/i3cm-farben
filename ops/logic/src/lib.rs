@@ -5,8 +5,13 @@
 //! - [`check_base`] and [`check_signal`] give the findings of the operation `check`.
 //! - [`rules`] holds structural validation, cloning and the effective choice.
 //!
-//! Everything is deterministic: the same input gives the same JSON, byte for byte, on every host.
-//! No randomness, no clock, no hash-table order and no floating-point functions of the host.
+//! Everything is deterministic: the same input gives the same JSON, byte for byte, wherever this
+//! crate runs (native or WebAssembly). No randomness, no clock, no hash-table order and no
+//! floating-point functions of the host: the math comes from the pure Rust crate `libm`. Against
+//! the reference values the results agree after rounding (8-bit sRGB and the output decimals),
+//! not bit for bit, since the reference uses another math library.
+//!
+//! The entry points validate their input first and return [`Error`] instead of panicking.
 
 pub mod base;
 pub mod checks;
@@ -24,8 +29,9 @@ pub use model::{BaseScheme, CALC, FORMAT, Scheme, SignalScheme, builtin, builtin
 pub use rules::{Error, validate};
 pub use signal::{SignalResult, resolve_signal};
 
-use base::{FILLED, ModeResult, TextChoice};
+use base::{FILLED, ModeResult, TextChoice, resolve_base_unchecked};
 use color::Rgb;
+use signal::resolve_signal_unchecked;
 
 #[derive(Serialize)]
 pub struct Resolved {
@@ -231,8 +237,8 @@ pub fn resolve(base: &BaseScheme, signal: Option<&SignalScheme>) -> Result<Resol
     if let Some(s) = signal {
         rules::validate_signal(s)?;
     }
-    let b = resolve_base(base);
-    let sig = signal.map(|s| resolve_signal(s, b.light.paper, b.dark.paper));
+    let b = resolve_base_unchecked(base);
+    let sig = signal.map(|s| resolve_signal_unchecked(s, b.light.paper, b.dark.paper));
     Ok(Resolved {
         calc: CALC,
         base: SchemeInfo {
@@ -265,20 +271,23 @@ pub fn resolve_json(base: &BaseScheme, signal: Option<&SignalScheme>) -> Result<
 }
 
 /// Findings of a base scheme; `modules: None` skips the start-number checks.
+///
+/// Checks the number of modules. The size of a definition (`preview`) is checked by the caller,
+/// which has the bytes, with [`rules::validate_size`].
 pub fn check_base(base: &BaseScheme, modules: Option<&[Module]>) -> Result<CheckResult, Error> {
     rules::validate_base(base)?;
     if let Some(m) = modules {
         rules::validate_size(0, m.len())?;
     }
-    Ok(checks::check_base(&resolve_base(base), modules))
+    Ok(checks::check_base(&resolve_base_unchecked(base), modules))
 }
 
 /// Findings of a signal scheme on the paper of a base scheme.
 pub fn check_signal(signal: &SignalScheme, base: &BaseScheme) -> Result<CheckResult, Error> {
     rules::validate_base(base)?;
     rules::validate_signal(signal)?;
-    let b = resolve_base(base);
-    Ok(checks::check_signal(&resolve_signal(
+    let b = resolve_base_unchecked(base);
+    Ok(checks::check_signal(&resolve_signal_unchecked(
         signal,
         b.light.paper,
         b.dark.paper,
@@ -298,6 +307,7 @@ pub fn check(
             let base = match base {
                 Some(b) => b,
                 None => {
+                    // always present: the test builtin_data_is_valid guards the shipped data
                     fallback = match builtin_family("standard") {
                         Some(Scheme::Base(b)) => b,
                         _ => unreachable!("built-in standard scheme"),

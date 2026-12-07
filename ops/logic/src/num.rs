@@ -5,6 +5,10 @@
 /// Rounds `x` to `digits` decimal places (at most 15). The exact binary value of `x` is rounded;
 /// a value exactly halfway between two decimals goes to the even one. The result is the double
 /// nearest to that decimal.
+///
+/// # Panics
+///
+/// If `digits` is above 15. The crate calls it with fixed output precisions only (5, 2, 1).
 pub fn round_to(x: f64, digits: u32) -> f64 {
     assert!(digits <= 15, "round_to supports at most 15 digits");
     if !x.is_finite() || x == 0.0 {
@@ -46,6 +50,12 @@ pub fn round_to(x: f64, digits: u32) -> f64 {
         format!("{q}e-{digits}").parse::<f64>().expect("decimal")
     };
     if negative { -r } else { r }
+}
+
+/// A hue for output: two decimals, and 360.00 becomes 0 (the range is 0 to below 360).
+pub fn round_hue(h: f64) -> f64 {
+    let r = round_to(h, 2);
+    if r >= 360.0 { 0.0 } else { r }
 }
 
 /// Rounds to an integer, ties to even.
@@ -97,6 +107,24 @@ mod tests {
         assert_eq!(round_to(1e-30, 5), 0.0);
         assert_eq!(round_int(2.5), 2.0);
         assert_eq!(round_int(3.5), 4.0);
+        // halves of the fifth, second and first decimal (expectations from Python's round)
+        assert_eq!(round_to(0.000025, 5), 0.00003); // binary value above the tie
+        assert_eq!(round_to(0.5078125, 5), 0.50781); // exact tie 0.50781|25 -> even 1
+        assert_eq!(round_to(0.5078375, 5), 0.50784); // not exact, above the tie
+        assert_eq!(round_to(0.625, 2), 0.62);
+        assert_eq!(round_to(0.25, 1), 0.2);
+        assert_eq!(round_to(0.75, 1), 0.8);
+        assert_eq!(round_to(4.55, 1), 4.5); // 4.55 is below the tie in binary
+        assert_eq!(round_to(4.45, 1), 4.5); // 4.45 is above the tie in binary
+    }
+
+    #[test]
+    fn hue_output_stays_below_360() {
+        assert_eq!(round_hue(359.996), 0.0);
+        assert_eq!(round_hue(359.994), 359.99);
+        assert_eq!(round_hue(25.0), 25.0);
+        assert_eq!(modulo(-1e-17, 360.0), 360.0); // as Python's %; output goes through round_hue
+        assert_eq!(round_hue(modulo(-1e-17, 360.0)), 0.0);
     }
 
     #[test]

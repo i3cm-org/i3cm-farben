@@ -3,7 +3,8 @@
 
 use crate::color::{Cvd, Mapped, Rgb, contrast, oklch_to_rgb, simulate};
 use crate::model::{BaseScheme, SHADE_NAMES};
-use crate::num::round_to;
+use crate::num::{round_hue, round_to};
+use crate::rules::{Error, validate_base};
 
 /// Minimum contrast of text (WCAG 2, 1.4.3).
 pub const TEXT_MIN: f64 = 4.5;
@@ -27,12 +28,27 @@ impl Mode {
             Mode::Dark => "dark",
         }
     }
+
+    /// The text color that counts as dark in this mode: `text` in light mode, `inverse` in dark
+    /// mode. Hover, pressed and the text on them follow this side, never the measured lightness.
+    pub fn dark_text(self) -> TextChoice {
+        match self {
+            Mode::Light => TextChoice::Text,
+            Mode::Dark => TextChoice::Inverse,
+        }
+    }
+
+    /// Whether a text color applied on a header is on the dark side in this mode.
+    pub fn is_dark_side(self, t: TextChoice) -> bool {
+        t == self.dark_text() || t == TextChoice::Black
+    }
 }
 
 /// A computed color with its notated (target) and actual OKLCH.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Entry {
-    /// L, actual C and h, rounded for output (5, 5, 2 decimals)
+    /// L (limited to 0 … 1), actual C and h (0 to below 360), rounded for output (5, 5, 2
+    /// decimals)
     pub oklch: [f64; 3],
     /// L, target C and h, rounded for output
     pub target: [f64; 3],
@@ -198,6 +214,7 @@ fn r5(x: f64) -> f64 {
 }
 
 fn entry(l: f64, c: f64, h: f64, clips: &mut Vec<Clip>, place: impl FnOnce() -> String) -> Entry {
+    let l = l.clamp(0.0, 1.0);
     let Mapped { rgb, c: c_ok, cut } = oklch_to_rgb(l, c, h);
     let reported = cut > CLIP_REPORT;
     if reported {
@@ -209,8 +226,8 @@ fn entry(l: f64, c: f64, h: f64, clips: &mut Vec<Clip>, place: impl FnOnce() -> 
         });
     }
     Entry {
-        oklch: [r5(l), r5(c_ok), round_to(h, 2)],
-        target: [r5(l), r5(c), round_to(h, 2)],
+        oklch: [r5(l), r5(c_ok), round_hue(h)],
+        target: [r5(l), r5(c), round_hue(h)],
         rgb,
         clip: if reported { r5(cut) } else { 0.0 },
     }
@@ -253,14 +270,11 @@ pub fn text_on(bg: Rgb, t: &Texts) -> TextOn {
 }
 
 /// Text color on hover and pressed: the side (dark or light) of the header's text; first the tinted
-/// text color of that side, then the pure one.
-pub fn text_like(bg: Rgb, header: TextChoice, t: &Texts) -> TextOn {
-    let dark_is = if contrast(t.text, Rgb::BLACK) < contrast(t.text, Rgb::WHITE) {
-        TextChoice::Text
-    } else {
-        TextChoice::Inverse
-    };
-    let dark_side = header == dark_is || header == TextChoice::Black;
+/// text color of that side, then the pure one. The side is taken from the mode (see
+/// [`Mode::is_dark_side`]), the same criterion that picks the shade of hover and pressed.
+pub fn text_like(bg: Rgb, header: TextChoice, t: &Texts, mode: Mode) -> TextOn {
+    let dark_is = mode.dark_text();
+    let dark_side = mode.is_dark_side(header);
     let tinted = if dark_side {
         dark_is
     } else if dark_is == TextChoice::Text {
@@ -357,8 +371,14 @@ fn texts(s: &BaseScheme, mode: Mode, paper: Rgb, surfaces: &[Rgb]) -> Texts {
     }
 }
 
-/// Resolves a base scheme. The scheme must be structurally valid ([`crate::validate`]).
-pub fn resolve_base(s: &BaseScheme) -> BaseResult {
+/// Resolves a base scheme, after structural validation.
+pub fn resolve_base(s: &BaseScheme) -> Result<BaseResult, Error> {
+    validate_base(s)?;
+    Ok(resolve_base_unchecked(s))
+}
+
+/// [`resolve_base`] for a scheme that is known to be valid; panics on missing rules or texts.
+pub(crate) fn resolve_base_unchecked(s: &BaseScheme) -> BaseResult {
     let rule = |name: &str| {
         let r = s
             .shade_rules
@@ -386,7 +406,12 @@ pub fn resolve_base(s: &BaseScheme) -> BaseResult {
                 col.dark_h.unwrap_or(h),
             )
         } else {
-            (s.dark_rule.l0 + s.dark_rule.l1 * l, c * s.dark_rule.cf, h)
+            // L_d unrounded from the rounded notated values; limited to 0 … 1 like every L
+            (
+                (s.dark_rule.l0 + s.dark_rule.l1 * l).clamp(0.0, 1.0),
+                c * s.dark_rule.cf,
+                h,
+            )
         };
         let dark = entry(ld, cd, hd, &mut clips, || format!("{n} dark base"));
         for (mi, (mode, bl, bc, bh, base)) in [
@@ -437,18 +462,12 @@ pub fn resolve_base(s: &BaseScheme) -> BaseResult {
         };
         let surfaces: Vec<Rgb> = raw[mi].iter().map(|r| r.shades[i_surface].rgb).collect();
         let t = texts(s, mode, paper, &surfaces);
-        // the text color that is dark in this mode
-        let dark_text = if mode == Mode::Light {
-            TextChoice::Text
-        } else {
-            TextChoice::Inverse
-        };
         let colors = raw[mi]
             .iter()
             .map(|r| {
                 let header = r.base.rgb;
                 let ht = text_on(header, &t);
-                let header_text_dark = ht.choice == dark_text || ht.choice == TextChoice::Black;
+                let header_text_dark = mode.is_dark_side(ht.choice);
                 let (i_hover, i_pressed) = if header_text_dark {
                     (SLIGHTLY_LIGHTER, LIGHTER)
                 } else {
@@ -469,8 +488,8 @@ pub fn resolve_base(s: &BaseScheme) -> BaseResult {
                     text_on(roles.surface, &t),
                     text_on(roles.selected, &t),
                     ht,
-                    text_like(roles.hover, ht.choice, &t),
-                    text_like(roles.pressed, ht.choice, &t),
+                    text_like(roles.hover, ht.choice, &t, mode),
+                    text_like(roles.pressed, ht.choice, &t, mode),
                     text_on(roles.row_hover, &t),
                 ];
                 ModeColor {

@@ -1,14 +1,21 @@
 //! Checks as live views: findings with level, computed from the resolved values and, for start
 //! numbers, from the modules passed in. Nothing is stored and nothing blocks a save.
+//!
+//! Thresholds live in one place, [`classify`]. Checks per number or class report one finding per
+//! number or class, role, ground and mode. Checks per pair (`start.distance`, `cvd.start`,
+//! `signal.distance`, `signal.cvd`) report at most one finding per pair and check: the smallest
+//! value over the modes and views of the check, with the mode and view where it occurs.
 
 use std::collections::BTreeMap;
 
 use serde::Serialize;
 
-use crate::base::{BaseResult, DISABLED_MIN, FILLED, Mode, ModeResult, TEXT_MIN, TextChoice};
+use crate::base::{
+    BaseResult, CLIP_REPORT, DISABLED_MIN, FILLED, Mode, ModeResult, TEXT_MIN, TextChoice,
+};
 use crate::color::{Rgb, contrast, delta_e};
 use crate::num::{round_to, sum};
-use crate::signal::{SIGNAL_COLOR_MIN, SIGNAL_DISTANCE_MIN, SignalResult};
+use crate::signal::{SIGNAL_COLOR_MIN, SIGNAL_DISTANCE_MIN, SIGNAL_TEXT_SEARCH, SignalResult};
 
 pub const SURFACE_PAPER_MIN: f64 = 2.0;
 pub const SELECTED_SURFACE_MIN: f64 = 5.0;
@@ -31,10 +38,45 @@ pub enum Level {
 /// The views of a color: normal and the three color vision deficiencies.
 pub const VIEWS: [&str; 4] = ["normal", "deut", "prot", "trit"];
 
+/// Level and limit of a finding for the value of a check in a view; `None`: no finding.
+///
+/// This is the threshold table of the module, the same for every scheme. The cases without a
+/// value (a rule found nothing, two modules share a start number) are decided where they occur.
+pub fn classify(check: &str, view: &str, value: f64) -> Option<(Level, f64)> {
+    let below = |limit: f64, level: Level| (value < limit).then_some((level, limit));
+    let above = |limit: f64, level: Level| (value > limit).then_some((level, limit));
+    match check {
+        "text.contrast" | "text.muted" | "signal.text" => below(TEXT_MIN, Level::Violation),
+        "text.disabled" => below(DISABLED_MIN, Level::Note),
+        "surface.paper" => below(SURFACE_PAPER_MIN, Level::Warning),
+        "surface.selected" => below(SELECTED_SURFACE_MIN, Level::Warning),
+        "border.contrast" => below(BORDER_MIN, Level::Violation),
+        "neighbor.step" if view == "normal" => above(NEIGHBOR_MAX, Level::Warning),
+        "neighbor.step" => above(NEIGHBOR_MAX, Level::Note),
+        "start.near" => below(START_NEAR_MIN as f64, Level::Warning),
+        "start.distance" | "cvd.start" => {
+            below(START_WARNING, Level::Warning).or_else(|| below(START_NOTE, Level::Note))
+        }
+        "clip.base" => above(CLIP_REPORT, Level::Warning),
+        "clip.shade" => above(CLIP_REPORT, Level::Note),
+        "signal.color" => below(SIGNAL_COLOR_MIN, Level::Violation),
+        "signal.distance" => below(SIGNAL_DISTANCE_MIN, Level::Warning),
+        "signal.cvd" => below(SIGNAL_DISTANCE_MIN, Level::Note),
+        _ => None,
+    }
+}
+
+/// Whether a higher value is worse (steps, clipping); for all other checks a lower one is.
+fn higher_is_worse(check: &str) -> bool {
+    matches!(check, "neighbor.step" | "clip.base" | "clip.shade")
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Finding {
     pub check: &'static str,
     pub level: Level,
+    /// `light` or `dark`; absent for checks that do not depend on the mode (`start.same`,
+    /// `start.near`)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mode: Option<&'static str>,
     pub view: &'static str,
@@ -48,14 +90,23 @@ pub struct Finding {
     pub text: Option<&'static str>,
 }
 
-/// Per check: the worst value and the number of findings per level.
+/// The worst value of a check in one mode and view.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Worst {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mode: Option<&'static str>,
+    pub view: &'static str,
+    pub value: f64,
+}
+
+/// Per check: the worst value per mode and view, and the number of findings per level.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Summary {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub worst: Option<f64>,
     pub violation: usize,
     pub warning: usize,
     pub note: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub worst: Vec<Worst>,
 }
 
 /// Mean and largest step around the wheel in one mode and view.
@@ -74,11 +125,17 @@ pub struct Module {
     pub start: Option<i64>,
 }
 
+/// mode → view → colors in the order of the numbers (base scheme) or classes (signal scheme)
+pub type Views = BTreeMap<&'static str, BTreeMap<&'static str, Vec<Rgb>>>;
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct CheckResult {
     pub calc: u32,
     pub findings: Vec<Finding>,
     pub summary: BTreeMap<&'static str, Summary>,
+    /// the colors in the views `deut`, `prot` and `trit`, per mode; `normal` is in `resolve`
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub views: Views,
     /// mode → view → steps around the wheel (base schemes)
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub neighbor: BTreeMap<&'static str, BTreeMap<&'static str, Steps>>,
@@ -95,21 +152,42 @@ pub struct CheckResult {
     pub skipped: Vec<&'static str>,
 }
 
-/// Whether a lower value or a higher value is worse.
-#[derive(Clone, Copy)]
-enum Worse {
-    Lower,
-    Higher,
+fn mode_rank(m: Option<&str>) -> usize {
+    match m {
+        None => 0,
+        Some("light") => 1,
+        _ => 2,
+    }
+}
+
+fn view_rank(v: &str) -> usize {
+    VIEWS.iter().position(|x| *x == v).unwrap_or(VIEWS.len())
 }
 
 impl CheckResult {
-    fn observe(&mut self, check: &'static str, value: f64, worse: Worse) {
+    fn new() -> Self {
+        CheckResult {
+            calc: crate::model::CALC,
+            ..Default::default()
+        }
+    }
+
+    fn observe(&mut self, check: &'static str, mode: Option<Mode>, view: &'static str, value: f64) {
+        let mode = mode.map(Mode::name);
+        let higher = higher_is_worse(check);
         let s = self.summary.entry(check).or_default();
-        s.worst = Some(match (s.worst, worse) {
-            (None, _) => value,
-            (Some(w), Worse::Lower) => w.min(value),
-            (Some(w), Worse::Higher) => w.max(value),
-        });
+        match s
+            .worst
+            .iter_mut()
+            .find(|w| w.mode == mode && w.view == view)
+        {
+            Some(w) => {
+                if (higher && value > w.value) || (!higher && value < w.value) {
+                    w.value = value;
+                }
+            }
+            None => s.worst.push(Worst { mode, view, value }),
+        }
     }
 
     fn touch(&mut self, check: &'static str) {
@@ -126,12 +204,39 @@ impl CheckResult {
         self.findings.push(f);
     }
 
+    /// Observes a value and adds the finding the threshold table gives for it.
+    fn measure(
+        &mut self,
+        check: &'static str,
+        mode: Option<Mode>,
+        view: &'static str,
+        place: impl FnOnce() -> String,
+        value: f64,
+        text: Option<&'static str>,
+    ) {
+        self.observe(check, mode, view, value);
+        if let Some((level, limit)) = classify(check, view, value) {
+            self.add(finding(
+                check,
+                level,
+                mode,
+                view,
+                place(),
+                value,
+                Some(limit),
+                text,
+            ));
+        }
+    }
+
     fn finish(mut self) -> Self {
-        // rounded worst values, as given in findings
+        // rounded worst values, as given in findings, in the order light, dark and normal … trit
         for (check, s) in self.summary.iter_mut() {
-            if let Some(w) = s.worst {
-                s.worst = Some(round_to(w, digits(check)));
+            for w in s.worst.iter_mut() {
+                w.value = round_to(w.value, digits(check));
             }
+            s.worst
+                .sort_by_key(|w| (mode_rank(w.mode), view_rank(w.view)));
         }
         self
     }
@@ -139,6 +244,17 @@ impl CheckResult {
     /// Number of findings of a level.
     pub fn count(&self, level: Level) -> usize {
         self.findings.iter().filter(|f| f.level == level).count()
+    }
+
+    /// The worst value of a check over all modes and views (rounded as in findings).
+    pub fn worst(&self, check: &str) -> Option<f64> {
+        let higher = higher_is_worse(check);
+        self.summary
+            .get(check)?
+            .worst
+            .iter()
+            .map(|w| w.value)
+            .reduce(|a, b| if higher { a.max(b) } else { a.min(b) })
     }
 }
 
@@ -222,12 +338,40 @@ fn circular(a: usize, b: usize, len: usize) -> usize {
     d.min(len - d)
 }
 
+/// One finding per pair: observes every (mode, view, value) and reports the smallest value, the
+/// first in the given order on a tie.
+fn pair_finding(
+    r: &mut CheckResult,
+    check: &'static str,
+    place: impl FnOnce() -> String,
+    values: impl IntoIterator<Item = (Mode, &'static str, f64)>,
+) {
+    let mut best: Option<(Mode, &'static str, f64)> = None;
+    for (mode, view, v) in values {
+        r.observe(check, Some(mode), view, v);
+        if best.is_none_or(|b| v < b.2) {
+            best = Some((mode, view, v));
+        }
+    }
+    if let Some((mode, view, v)) = best
+        && let Some((level, limit)) = classify(check, view, v)
+    {
+        r.add(finding(
+            check,
+            level,
+            Some(mode),
+            view,
+            place(),
+            v,
+            Some(limit),
+            None,
+        ));
+    }
+}
+
 /// Checks a resolved base scheme. `modules: None` skips the start-number checks.
 pub fn check_base(res: &BaseResult, modules: Option<&[Module]>) -> CheckResult {
-    let mut r = CheckResult {
-        calc: crate::model::CALC,
-        ..Default::default()
-    };
+    let mut r = CheckResult::new();
     let len = res.light.colors.len();
     for m in [&res.light, &res.dark] {
         let mode = Some(m.mode);
@@ -236,37 +380,27 @@ pub fn check_base(res: &BaseResult, modules: Option<&[Module]>) -> CheckResult {
         r.touch("text.contrast");
         for (n, c) in m.colors.iter().enumerate() {
             for (i, on) in c.on.iter().enumerate() {
-                r.observe("text.contrast", on.contrast, Worse::Lower);
-                if on.contrast < TEXT_MIN {
-                    r.add(finding(
-                        "text.contrast",
-                        Level::Violation,
-                        mode,
-                        "normal",
-                        format!("{n} {}", FILLED[i]),
-                        on.contrast,
-                        Some(TEXT_MIN),
-                        Some(on.choice.name()),
-                    ));
-                }
+                r.measure(
+                    "text.contrast",
+                    mode,
+                    "normal",
+                    || format!("{n} {}", FILLED[i]),
+                    on.contrast,
+                    Some(on.choice.name()),
+                );
             }
             for (place, v) in [
                 ("text/surface", c.module_text_on_surface),
                 ("text/paper", c.module_text_on_paper),
             ] {
-                r.observe("text.contrast", v, Worse::Lower);
-                if v < TEXT_MIN {
-                    r.add(finding(
-                        "text.contrast",
-                        Level::Violation,
-                        mode,
-                        "normal",
-                        format!("{n} {place}"),
-                        v,
-                        Some(TEXT_MIN),
-                        None,
-                    ));
-                }
+                r.measure(
+                    "text.contrast",
+                    mode,
+                    "normal",
+                    || format!("{n} {place}"),
+                    v,
+                    None,
+                );
             }
         }
         // muted: rule failure, on paper, on each surface where `text` applies
@@ -278,7 +412,7 @@ pub fn check_base(res: &BaseResult, modules: Option<&[Module]>) -> CheckResult {
                 mode,
                 "normal",
                 "rule".into(),
-                0.0,
+                contrast(t.muted, paper),
                 None,
                 None,
             ));
@@ -290,26 +424,20 @@ pub fn check_base(res: &BaseResult, modules: Option<&[Module]>) -> CheckResult {
                 }
             }
             for (place, g) in grounds {
-                let v = contrast(t.muted, g);
-                r.observe("text.muted", v, Worse::Lower);
-                if v < TEXT_MIN {
-                    r.add(finding(
-                        "text.muted",
-                        Level::Violation,
-                        mode,
-                        "normal",
-                        place,
-                        v,
-                        Some(TEXT_MIN),
-                        None,
-                    ));
-                }
+                r.measure(
+                    "text.muted",
+                    mode,
+                    "normal",
+                    || place,
+                    contrast(t.muted, g),
+                    None,
+                );
             }
         }
         // disabled: the value is always shown
         let v = contrast(t.disabled, paper);
-        r.observe("text.disabled", v, Worse::Lower);
         if t.rule_failed.contains(&"disabled") {
+            r.observe("text.disabled", mode, "normal", v);
             r.add(finding(
                 "text.disabled",
                 Level::Note,
@@ -320,17 +448,8 @@ pub fn check_base(res: &BaseResult, modules: Option<&[Module]>) -> CheckResult {
                 None,
                 None,
             ));
-        } else if v < DISABLED_MIN {
-            r.add(finding(
-                "text.disabled",
-                Level::Note,
-                mode,
-                "normal",
-                "paper".into(),
-                v,
-                Some(DISABLED_MIN),
-                None,
-            ));
+        } else {
+            r.measure("text.disabled", mode, "normal", || "paper".into(), v, None);
         }
         // surfaces and borders
         for check in ["surface.paper", "surface.selected", "border.contrast"] {
@@ -338,78 +457,54 @@ pub fn check_base(res: &BaseResult, modules: Option<&[Module]>) -> CheckResult {
         }
         for (n, c) in m.colors.iter().enumerate() {
             let ro = &c.roles;
-            let v = delta_e(ro.surface, paper);
-            r.observe("surface.paper", v, Worse::Lower);
-            if v < SURFACE_PAPER_MIN {
-                let f = finding(
-                    "surface.paper",
-                    Level::Warning,
-                    mode,
-                    "normal",
-                    format!("{n} surface"),
-                    v,
-                    Some(2.0),
-                    None,
-                );
-                r.add(f);
-            }
-            let v = delta_e(ro.selected, ro.surface);
-            r.observe("surface.selected", v, Worse::Lower);
-            if v < SELECTED_SURFACE_MIN {
-                let f = finding(
-                    "surface.selected",
-                    Level::Warning,
-                    mode,
-                    "normal",
-                    format!("{n} selected"),
-                    v,
-                    Some(5.0),
-                    None,
-                );
-                r.add(f);
-            }
+            r.measure(
+                "surface.paper",
+                mode,
+                "normal",
+                || format!("{n} surface"),
+                delta_e(ro.surface, paper),
+                None,
+            );
+            r.measure(
+                "surface.selected",
+                mode,
+                "normal",
+                || format!("{n} selected"),
+                delta_e(ro.selected, ro.surface),
+                None,
+            );
             let mut lines = vec![("border", ro.border)];
             if ro.focus != ro.border {
                 lines.push(("focus", ro.focus));
             }
             for (role, col) in lines {
                 for (ground, g) in [("surface", ro.surface), ("paper", paper)] {
-                    let v = contrast(col, g);
-                    r.observe("border.contrast", v, Worse::Lower);
-                    if v < BORDER_MIN {
-                        r.add(finding(
-                            "border.contrast",
-                            Level::Violation,
-                            mode,
-                            "normal",
-                            format!("{n} {role}/{ground}"),
-                            v,
-                            Some(BORDER_MIN),
-                            None,
-                        ));
-                    }
+                    r.measure(
+                        "border.contrast",
+                        mode,
+                        "normal",
+                        || format!("{n} {role}/{ground}"),
+                        contrast(col, g),
+                        None,
+                    );
                 }
             }
         }
         // neighbor step: warning in the normal view, note in the deficiency views
         r.touch("neighbor.step");
         let mut per_view = BTreeMap::new();
+        let mut sims = BTreeMap::new();
         for (vi, view) in VIEWS.into_iter().enumerate() {
-            let s = steps(&wheel(m, vi));
-            r.observe("neighbor.step", s.max, Worse::Higher);
-            if s.max > NEIGHBOR_MAX {
-                let level = if vi == 0 { Level::Warning } else { Level::Note };
-                r.add(finding(
-                    "neighbor.step",
-                    level,
-                    mode,
-                    view,
-                    format!("{}-{}", s.at[0], s.at[1]),
-                    s.max,
-                    Some(NEIGHBOR_MAX),
-                    None,
-                ));
-            }
+            let w = wheel(m, vi);
+            let s = steps(&w);
+            r.measure(
+                "neighbor.step",
+                mode,
+                view,
+                || format!("{}-{}", s.at[0], s.at[1]),
+                s.max,
+                None,
+            );
             per_view.insert(
                 view,
                 Steps {
@@ -418,8 +513,12 @@ pub fn check_base(res: &BaseResult, modules: Option<&[Module]>) -> CheckResult {
                     at: s.at,
                 },
             );
+            if vi > 0 {
+                sims.insert(view, w);
+            }
         }
         r.neighbor.insert(m.mode.name(), per_view);
+        r.views.insert(m.mode.name(), sims);
     }
     // clipping
     r.touch("clip.base");
@@ -436,22 +535,12 @@ pub fn check_base(res: &BaseResult, modules: Option<&[Module]>) -> CheckResult {
         } else {
             Mode::Light
         };
-        let (check, level) = if what == "base" {
-            ("clip.base", Level::Warning)
+        let check = if what == "base" {
+            "clip.base"
         } else {
-            ("clip.shade", Level::Note)
+            "clip.shade"
         };
-        r.observe(check, c.cut, Worse::Higher);
-        r.add(finding(
-            check,
-            level,
-            Some(mode),
-            "normal",
-            c.place.clone(),
-            c.cut,
-            Some(crate::base::CLIP_REPORT),
-            None,
-        ));
+        r.measure(check, Some(mode), "normal", || c.place.clone(), c.cut, None);
     }
     // start numbers of the installed modules
     match modules {
@@ -478,18 +567,15 @@ fn start_checks(r: &mut CheckResult, res: &BaseResult, mods: &[Module], len: usi
             "more than six active modules: color alone may no longer tell them apart; icon and name do",
         );
     }
-    let normal: Vec<(Mode, Vec<Rgb>)> = Mode::BOTH
+    let wheels: Vec<Vec<Vec<Rgb>>> = Mode::BOTH
         .iter()
-        .map(|&m| (m, wheel(res.mode(m), 0)))
-        .collect();
-    let cvd: Vec<(Mode, usize, Vec<Rgb>)> = Mode::BOTH
-        .iter()
-        .flat_map(|&m| (1..4).map(move |v| (m, v, wheel(res.mode(m), v))))
+        .map(|&m| (0..4).map(|v| wheel(res.mode(m), v)).collect())
         .collect();
     for (i, &(na, a)) in with.iter().enumerate() {
         for &(nb, b) in &with[i + 1..] {
             let place = format!("{na}({a})/{nb}({b})");
             if a == b {
+                // the same number: start.same only, the other three checks drop out for the pair
                 r.add(finding(
                     "start.same",
                     Level::Warning,
@@ -503,93 +589,56 @@ fn start_checks(r: &mut CheckResult, res: &BaseResult, mods: &[Module], len: usi
                 continue;
             }
             let d = circular(a, b, len);
-            r.observe("start.near", d as f64, Worse::Lower);
-            if d < START_NEAR_MIN {
-                let f = finding(
-                    "start.near",
-                    Level::Warning,
-                    None,
-                    "normal",
-                    place.clone(),
-                    d as f64,
-                    Some(3.0),
-                    None,
-                );
-                r.add(f);
-            }
-            // per mode: smallest ΔE in the normal view (start.distance) and in the deficiency
-            // views with the view where it occurs (cvd.start)
-            for mode in Mode::BOTH {
-                let d = normal
-                    .iter()
-                    .filter(|(m, _)| *m == mode)
-                    .map(|(_, w)| delta_e(w[a], w[b]))
-                    .fold(f64::INFINITY, f64::min);
-                distance_finding(r, "start.distance", mode, "normal", &place, d);
-                let (mut best, mut bv) = (f64::INFINITY, 1);
-                for (m, v, w) in &cvd {
-                    let x = delta_e(w[a], w[b]);
-                    if *m == mode && x < best {
-                        (best, bv) = (x, *v);
-                    }
-                }
-                distance_finding(r, "cvd.start", mode, VIEWS[bv], &place, best);
-            }
+            r.measure(
+                "start.near",
+                None,
+                "normal",
+                || place.clone(),
+                d as f64,
+                None,
+            );
+            let normal = Mode::BOTH
+                .into_iter()
+                .zip(&wheels)
+                .map(|(m, w)| (m, VIEWS[0], delta_e(w[0][a], w[0][b])));
+            pair_finding(r, "start.distance", || place.clone(), normal);
+            let cvd = Mode::BOTH
+                .into_iter()
+                .zip(&wheels)
+                .flat_map(|(m, w)| (1..4).map(move |v| (m, VIEWS[v], delta_e(w[v][a], w[v][b]))));
+            pair_finding(r, "cvd.start", || place, cvd);
         }
     }
 }
 
-fn distance_finding(
-    r: &mut CheckResult,
-    check: &'static str,
-    mode: Mode,
-    view: &'static str,
-    place: &str,
-    d: f64,
-) {
-    r.observe(check, d, Worse::Lower);
-    if d < START_NOTE {
-        let (level, limit) = if d < START_WARNING {
-            (Level::Warning, START_WARNING)
-        } else {
-            (Level::Note, START_NOTE)
-        };
-        r.add(finding(
-            check,
-            level,
-            Some(mode),
-            view,
-            place.to_string(),
-            d,
-            Some(limit),
-            None,
-        ));
-    }
-}
-
 /// All pairs of signal classes in a mode and view (0 normal, 1 deut, 2 prot, 3 trit), sorted by
-/// ΔE, then by class keys.
+/// ΔE, then by class index.
 pub fn signal_pairs(classes: &[SignalResult], mode: Mode, view: usize) -> Vec<(f64, usize, usize)> {
-    let col = |k: &SignalResult| {
-        let v = k.mode(mode);
-        if view == 0 { v.color } else { v.sim[view - 1] }
-    };
     let mut out = Vec::new();
     for i in 0..classes.len() {
         for j in i + 1..classes.len() {
-            out.push((delta_e(col(&classes[i]), col(&classes[j])), i, j));
+            out.push((
+                delta_e(
+                    signal_view(&classes[i], mode, view),
+                    signal_view(&classes[j], mode, view),
+                ),
+                i,
+                j,
+            ));
         }
     }
     out.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
     out
 }
 
+fn signal_view(k: &SignalResult, mode: Mode, view: usize) -> Rgb {
+    let v = k.mode(mode);
+    if view == 0 { v.color } else { v.sim[view - 1] }
+}
+
 /// Checks a resolved signal scheme (on the paper of its base scheme).
 pub fn check_signal(classes: &[SignalResult]) -> CheckResult {
-    let mut r = CheckResult {
-        calc: crate::model::CALC,
-        ..Default::default()
-    };
+    let mut r = CheckResult::new();
     for check in [
         "signal.color",
         "signal.text",
@@ -599,72 +648,73 @@ pub fn check_signal(classes: &[SignalResult]) -> CheckResult {
         r.touch(check);
     }
     for mode in Mode::BOTH {
+        let mode_s = Some(mode);
         for k in classes {
             let v = k.mode(mode);
-            r.observe("signal.color", v.color_on_paper, Worse::Lower);
-            if v.color_on_paper < SIGNAL_COLOR_MIN {
-                r.add(finding(
-                    "signal.color",
-                    Level::Violation,
-                    Some(mode),
-                    "normal",
-                    format!("{} color/paper", k.key),
-                    v.color_on_paper,
-                    Some(SIGNAL_COLOR_MIN),
-                    None,
-                ));
-            }
-            for (ground, x) in [("paper", v.text_on_paper), ("surface", v.text_on_surface)] {
-                r.observe("signal.text", x, Worse::Lower);
-                if x < TEXT_MIN {
-                    r.add(finding(
+            r.measure(
+                "signal.color",
+                mode_s,
+                "normal",
+                || format!("{} color/paper", k.key),
+                v.color_on_paper,
+                None,
+            );
+            let grounds = [("paper", v.text_on_paper), ("surface", v.text_on_surface)];
+            if v.text_found {
+                for (ground, x) in grounds {
+                    r.measure(
                         "signal.text",
-                        Level::Violation,
-                        Some(mode),
+                        mode_s,
                         "normal",
-                        format!("{} text/{ground}", k.key),
+                        || format!("{} text/{ground}", k.key),
                         x,
-                        Some(TEXT_MIN),
                         None,
-                    ));
+                    );
                 }
-            }
-            if !v.text_found {
+            } else {
+                // no candidate in 400 steps: one finding for the class, a violation only where the
+                // last candidate misses 4.5:1 as measured, else a warning (only the margin is missed)
+                for (_, x) in grounds {
+                    r.observe("signal.text", mode_s, "normal", x);
+                }
                 let x = v.text_on_paper.min(v.text_on_surface);
+                let (level, limit) = match classify("signal.text", "normal", x) {
+                    Some(found) => found,
+                    None => (Level::Warning, SIGNAL_TEXT_SEARCH),
+                };
                 r.add(finding(
                     "signal.text",
-                    Level::Violation,
-                    Some(mode),
+                    level,
+                    mode_s,
                     "normal",
-                    format!("{} search", k.key),
+                    format!("{} rule", k.key),
                     x,
-                    None,
+                    Some(limit),
                     None,
                 ));
             }
         }
-        for (vi, view) in VIEWS.into_iter().enumerate() {
-            let (check, level) = if vi == 0 {
-                ("signal.distance", Level::Warning)
-            } else {
-                ("signal.cvd", Level::Note)
-            };
-            for (d, i, j) in signal_pairs(classes, mode, vi) {
-                r.observe(check, d, Worse::Lower);
-                if d < SIGNAL_DISTANCE_MIN {
-                    let place = format!("{}/{}", classes[i].key, classes[j].key);
-                    r.add(finding(
-                        check,
-                        level,
-                        Some(mode),
-                        view,
-                        place,
-                        d,
-                        Some(SIGNAL_DISTANCE_MIN),
-                        None,
-                    ));
-                }
-            }
+        let mut sims = BTreeMap::new();
+        for (vi, view) in VIEWS.into_iter().enumerate().skip(1) {
+            sims.insert(
+                view,
+                classes.iter().map(|k| signal_view(k, mode, vi)).collect(),
+            );
+        }
+        r.views.insert(mode.name(), sims);
+    }
+    for i in 0..classes.len() {
+        for j in i + 1..classes.len() {
+            let (a, b) = (&classes[i], &classes[j]);
+            let place = || format!("{}/{}", a.key, b.key);
+            let d = |m: Mode, v: usize| delta_e(signal_view(a, m, v), signal_view(b, m, v));
+            let normal = Mode::BOTH.into_iter().map(|m| (m, VIEWS[0], d(m, 0)));
+            pair_finding(&mut r, "signal.distance", place, normal);
+            let cvd = Mode::BOTH
+                .into_iter()
+                .flat_map(|m| (1..4).map(move |v| (m, v)))
+                .map(|(m, v)| (m, VIEWS[v], d(m, v)));
+            pair_finding(&mut r, "signal.cvd", place, cvd);
         }
     }
     r.finish()

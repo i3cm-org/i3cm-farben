@@ -1492,6 +1492,304 @@
    ]
   },
   {
+   "type": "colors:BaseScheme",
+   "key": "rubric-1",
+   "family": "rubric",
+   "title": "Rubric",
+   "summary": "Deep, muted print tones; calm and serious.",
+   "colorModel": "oklch",
+   "derivation": "srgb",
+   "format": 1,
+   "builtin": true,
+   "edition": 1,
+   "length": 24,
+   "colors": [
+    {
+     "l": "0.51268",
+     "c": "0.17029",
+     "h": "23.39",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.51098",
+     "c": "0.14848",
+     "h": "43.49",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.50927",
+     "c": "0.12666",
+     "h": "63.59",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.50757",
+     "c": "0.10485",
+     "h": "83.69",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.50586",
+     "c": "0.08304",
+     "h": "103.79",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.53575",
+     "c": "0.09796",
+     "h": "113.34",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.56565",
+     "c": "0.11289",
+     "h": "122.89",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.59554",
+     "c": "0.12781",
+     "h": "132.45",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.62544",
+     "c": "0.14273",
+     "h": "142.00",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.65533",
+     "c": "0.15765",
+     "h": "151.55",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.65944",
+     "c": "0.14756",
+     "h": "166.78",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.66355",
+     "c": "0.13747",
+     "h": "182.02",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.66766",
+     "c": "0.12738",
+     "h": "197.25",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.67176",
+     "c": "0.11728",
+     "h": "212.48",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.64416",
+     "c": "0.12220",
+     "h": "230.76",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.61656",
+     "c": "0.12711",
+     "h": "249.04",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.58895",
+     "c": "0.13202",
+     "h": "267.31",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.56135",
+     "c": "0.13693",
+     "h": "285.59",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.53374",
+     "c": "0.14185",
+     "h": "303.87",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.50614",
+     "c": "0.14676",
+     "h": "322.14",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.47854",
+     "c": "0.15167",
+     "h": "340.42",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.45093",
+     "c": "0.15658",
+     "h": "358.70",
+     "origin": "adopted",
+     "darkLock": false
+    },
+    {
+     "l": "0.47152",
+     "c": "0.16115",
+     "h": "6.93",
+     "origin": "added",
+     "darkLock": false
+    },
+    {
+     "l": "0.49210",
+     "c": "0.16572",
+     "h": "15.16",
+     "origin": "added",
+     "darkLock": false
+    }
+   ],
+   "shadeRules": [
+    {
+     "name": "muchLighter",
+     "kind": "lighter",
+     "amount": "0.88000",
+     "chroma": "0.22000"
+    },
+    {
+     "name": "lighter",
+     "kind": "lighter",
+     "amount": "0.62000",
+     "chroma": "0.50000"
+    },
+    {
+     "name": "slightlyLighter",
+     "kind": "lighter",
+     "amount": "0.18000",
+     "chroma": "0.95000"
+    },
+    {
+     "name": "slightlyDarker",
+     "kind": "darker",
+     "amount": "0.10000",
+     "chroma": "1.00000"
+    },
+    {
+     "name": "darker",
+     "kind": "darker",
+     "amount": "0.28000",
+     "chroma": "0.95000"
+    },
+    {
+     "name": "muchDarker",
+     "kind": "darker",
+     "amount": "0.52000",
+     "chroma": "0.80000"
+    }
+   ],
+   "darkRule": {
+    "l0": "0.30000",
+    "l1": "0.45000",
+    "cf": "0.85000"
+   },
+   "paperLight": {
+    "l": "1.00000",
+    "c": "0.00000",
+    "h": "0.00"
+   },
+   "paperDark": {
+    "l": "0.20000",
+    "c": "0.00600",
+    "h": "270.00"
+   },
+   "texts": [
+    {
+     "role": "text",
+     "mode": "light",
+     "by": "value",
+     "l": "0.22000",
+     "c": "0.01200",
+     "h": "265.00"
+    },
+    {
+     "role": "inverse",
+     "mode": "light",
+     "by": "value",
+     "l": "0.98500",
+     "c": "0.00300",
+     "h": "265.00"
+    },
+    {
+     "role": "muted",
+     "mode": "light",
+     "by": "rule",
+     "c": "0.01400",
+     "h": "265.00"
+    },
+    {
+     "role": "disabled",
+     "mode": "light",
+     "by": "rule",
+     "c": "0.00800",
+     "h": "265.00"
+    },
+    {
+     "role": "text",
+     "mode": "dark",
+     "by": "value",
+     "l": "0.95000",
+     "c": "0.00600",
+     "h": "265.00"
+    },
+    {
+     "role": "inverse",
+     "mode": "dark",
+     "by": "value",
+     "l": "0.20000",
+     "c": "0.01000",
+     "h": "265.00"
+    },
+    {
+     "role": "muted",
+     "mode": "dark",
+     "by": "rule",
+     "c": "0.01400",
+     "h": "265.00"
+    },
+    {
+     "role": "disabled",
+     "mode": "dark",
+     "by": "rule",
+     "c": "0.00800",
+     "h": "265.00"
+    }
+   ]
+  },
+  {
    "type": "colors:SignalScheme",
    "key": "signal-standard-1",
    "family": "signal-standard",

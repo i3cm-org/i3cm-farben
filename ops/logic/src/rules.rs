@@ -69,7 +69,31 @@ fn lch(field: &str, l: f64, c: f64, h: f64) -> Result<(), Error> {
     range(&format!("{field}.h"), h, 0.0, 360.0, true)
 }
 
-fn common(key: &str, family: &str, title: &str, summary: Option<&str>) -> Result<(), Error> {
+/// An enumeration field with a value outside its set (`colors.value_enum`).
+fn enumeration(field: impl Into<String>, value: &str, allowed: &[&str]) -> Result<(), Error> {
+    if allowed.contains(&value) {
+        Ok(())
+    } else {
+        Err(err(
+            "colors.value_enum",
+            format!("use one of: {}", allowed.join(", ")),
+            Some(field.into()),
+        ))
+    }
+}
+
+/// The fields every scheme has: key, family, title, summary, format, color model and derivation.
+#[allow(clippy::too_many_arguments)]
+fn common(
+    key: &str,
+    family: &str,
+    title: &str,
+    summary: Option<&str>,
+    builtin: bool,
+    edition: u32,
+    format: u32,
+    model: (&str, &str),
+) -> Result<(), Error> {
     for (f, v) in [("key", key), ("family", family)] {
         if !key_ok(v) {
             return Err(err(
@@ -78,6 +102,13 @@ fn common(key: &str, family: &str, title: &str, summary: Option<&str>) -> Result
                 Some(f.into()),
             ));
         }
+    }
+    if builtin && key != format!("{family}-{edition}") {
+        return Err(err(
+            "colors.key",
+            format!("a built-in scheme has the key {family}-{edition}"),
+            Some("key".into()),
+        ));
     }
     let n = title.chars().count();
     if n == 0 || n > MAX_TITLE {
@@ -94,7 +125,16 @@ fn common(key: &str, family: &str, title: &str, summary: Option<&str>) -> Result
             Some("summary".into()),
         ));
     }
-    Ok(())
+    // known are the formats from 1 up to the one of this module; older ones stay readable
+    if !(1..=FORMAT).contains(&format) {
+        return Err(err(
+            "colors.format",
+            format!("this module reads data formats 1 to {FORMAT}; update the module"),
+            Some("format".into()),
+        ));
+    }
+    enumeration("colorModel", model.0, &["oklch"])?;
+    enumeration("derivation", model.1, &["srgb"])
 }
 
 fn lock(
@@ -127,14 +167,16 @@ fn lock(
 
 /// Structural validation of a base scheme (hook `validate`).
 pub fn validate_base(s: &BaseScheme) -> Result<(), Error> {
-    common(&s.key, &s.family, &s.title, s.summary.as_deref())?;
-    if s.format != FORMAT {
-        return Err(err(
-            "colors.format",
-            format!("this module reads data format {FORMAT}"),
-            Some("format".into()),
-        ));
-    }
+    common(
+        &s.key,
+        &s.family,
+        &s.title,
+        s.summary.as_deref(),
+        s.builtin,
+        s.edition,
+        s.format,
+        (s.color_model.as_str(), s.derivation.as_str()),
+    )?;
     if !(MIN_LENGTH..=MAX_LENGTH).contains(&s.length) || s.length != s.colors.len() {
         return Err(err(
             "colors.length",
@@ -144,19 +186,25 @@ pub fn validate_base(s: &BaseScheme) -> Result<(), Error> {
     }
     for (n, c) in s.colors.iter().enumerate() {
         lch(&format!("colors[{n}]"), c.l, c.c, c.h)?;
-        if !["adopted", "added", "built", "manual"].contains(&c.origin.as_str()) {
-            return Err(err(
-                "colors.value_range",
-                "origin is adopted, added, built or manual",
-                Some(format!("colors[{n}].origin")),
-            ));
-        }
+        enumeration(
+            format!("colors[{n}].origin"),
+            &c.origin,
+            &["adopted", "added", "built", "manual"],
+        )?;
         lock(
             &format!("colors[{n}]"),
             c.dark_lock,
             c.dark_l,
             c.dark_c,
             c.dark_h,
+        )?;
+    }
+    for (i, r) in s.shade_rules.iter().enumerate() {
+        enumeration(format!("shadeRules[{i}].name"), &r.name, &SHADE_NAMES)?;
+        enumeration(
+            format!("shadeRules[{i}].kind"),
+            &r.kind,
+            &["lighter", "darker"],
         )?;
     }
     if s.shade_rules.len() != 6 {
@@ -213,6 +261,15 @@ pub fn validate_base(s: &BaseScheme) -> Result<(), Error> {
         s.paper_light.h,
     )?;
     lch("paperDark", s.paper_dark.l, s.paper_dark.c, s.paper_dark.h)?;
+    for (i, r) in s.texts.iter().enumerate() {
+        enumeration(
+            format!("texts[{i}].role"),
+            &r.role,
+            &["text", "inverse", "muted", "disabled"],
+        )?;
+        enumeration(format!("texts[{i}].mode"), &r.mode, &["light", "dark"])?;
+        enumeration(format!("texts[{i}].by"), &r.by, &["value", "rule"])?;
+    }
     if s.texts.len() != 8 {
         return Err(err(
             "colors.texts",
@@ -256,7 +313,13 @@ pub fn validate_base(s: &BaseScheme) -> Result<(), Error> {
                         Some(field),
                     ));
                 }
-                _ => return Err(err("colors.texts", "by is value or rule", Some(field))),
+                _ => {
+                    return Err(err(
+                        "colors.value_enum",
+                        "use one of: value, rule",
+                        Some(format!("{field}.by")),
+                    ));
+                }
             }
         }
     }
@@ -265,14 +328,16 @@ pub fn validate_base(s: &BaseScheme) -> Result<(), Error> {
 
 /// Structural validation of a signal scheme (hook `validate`).
 pub fn validate_signal(s: &SignalScheme) -> Result<(), Error> {
-    common(&s.key, &s.family, &s.title, s.summary.as_deref())?;
-    if s.format != FORMAT {
-        return Err(err(
-            "colors.format",
-            format!("this module reads data format {FORMAT}"),
-            Some("format".into()),
-        ));
-    }
+    common(
+        &s.key,
+        &s.family,
+        &s.title,
+        s.summary.as_deref(),
+        s.builtin,
+        s.edition,
+        s.format,
+        (s.color_model.as_str(), s.derivation.as_str()),
+    )?;
     let mut keys: Vec<&str> = s.classes.iter().map(|k| k.key.as_str()).collect();
     keys.sort_unstable();
     let mut want = SIGNAL_KEYS.to_vec();
@@ -286,17 +351,18 @@ pub fn validate_signal(s: &SignalScheme) -> Result<(), Error> {
     }
     for (i, k) in s.classes.iter().enumerate() {
         let field = format!("classes.{}", k.key);
-        if !SIGNAL_GROUPS.contains(&k.group.as_str()) {
+        enumeration(format!("{field}.group"), &k.group, &SIGNAL_GROUPS)?;
+        if k.icon.len() > MAX_KEY {
             return Err(err(
-                "colors.signal_classes",
-                "group is green, blue, yellow, red, violet, teal or grey",
-                Some(format!("{field}.group")),
+                "colors.text_length",
+                "shorten the icon name to at most 64 characters",
+                Some(format!("{field}.icon")),
             ));
         }
         if !key_ok(&k.icon) {
             return Err(err(
-                "colors.text_length",
-                "name an icon of the frame's icon set",
+                "colors.value_range",
+                "name an icon of the frame's icon set: [a-z][a-z0-9-]*",
                 Some(format!("{field}.icon")),
             ));
         }

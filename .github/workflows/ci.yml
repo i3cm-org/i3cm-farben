@@ -21,5 +21,6 @@ jobs:
       public: false
       tag-runner: github
       rust-toolchain: stable
-      # no internal register numbers in the code
-      lint-command: "! grep -rnE '(DEC|SPEC|EA|KW)-[0-9]+' ops/logic/src ops/logic/tests/*.rs ops/logic/data"
+      # no internal register numbers anywhere in code, data, reference values and documentation
+      # (add i3cm/ once the declarative part exists)
+      lint-command: "! grep -rnIE --exclude-dir=target '\\b(DEC|SPEC|EA|KW|A|T|F|O|D)-[0-9]+' ops docs README.md"
