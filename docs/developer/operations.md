@@ -133,7 +133,7 @@ error carries a `hint` with the next step.
 - **New edition of a built-in scheme:** creates it as a new object. Its `key` names the new edition, it shares the `family`, and `supersedes` points to the previous edition. The previous edition stays.
 - **Tenant configuration:** if none exists, it creates one with these defaults:
   - default scheme: family `standard`,
-  - allowed alternatives: families `office`, `contrast`, `duet` and `vivid` (proposed default),
+  - allowed alternatives: families `office` and `contrast`,
   - signal scheme: family `signal-standard`,
   - contrast scheme: family `contrast`.
 - **Existing configuration:** never changed.

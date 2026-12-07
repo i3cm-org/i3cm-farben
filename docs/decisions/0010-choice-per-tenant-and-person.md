@@ -9,7 +9,7 @@ People differ in what they can read and like, and tenants want a consistent look
 
 ## Decision
 
-1. The tenant's choice is one configuration object: a default base scheme, the allowed alternatives, the signal scheme and a contrast scheme.
+1. The tenant's choice is one configuration object: a default base scheme, the allowed alternatives, the signal scheme and a contrast scheme. New tenants start with standard as default and office and contrast as alternatives.
 2. Each person chooses a scheme among the default and the allowed alternatives, a mode (system, light, dark) and high contrast.
 3. The effective base scheme is, in this order: the contrast scheme if high contrast is on; the person's scheme if allowed; the tenant default; without configuration the newest edition of the standard family.
 4. The signal scheme is always the tenant's, so signals mean the same for everyone.
@@ -23,7 +23,3 @@ People differ in what they can read and like, and tenants want a consistent look
 ## Consequences
 
 High contrast overrides the allowed list. A reference to an older edition of a built-in scheme resolves to the newest edition of its family (proposed).
-
-## Open questions
-
-- Which schemes are the allowed alternatives by default (proposed: office, contrast, duet, vivid).

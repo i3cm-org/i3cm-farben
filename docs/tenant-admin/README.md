@@ -8,7 +8,7 @@ The tenant's choice is the object `colors:Config` in the room `colors`. Whoever 
 | Setting | Meaning | Default after activation |
 |---|---|---|
 | default scheme (`colorScheme`) | base scheme for everyone who has not chosen another | family `standard` |
-| allowed alternatives (`allowed`) | base schemes people may choose | `office`, `contrast`, `duet`, `vivid` (proposed default) |
+| allowed alternatives (`allowed`) | base schemes people may choose | `office`, `contrast` |
 | signal scheme (`signal`) | signal scheme of the tenant, for everyone | family `signal-standard` |
 | contrast scheme (`contrastScheme`) | base scheme used when a person asks for high contrast | family `contrast` |
 | logo | a PNG logo attached to an own base scheme | none |
