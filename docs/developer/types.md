@@ -176,7 +176,9 @@ still be adjusted before 1.0.
 
 Inputs of operations are limited as well (*module limits*): the `definition` of
 [`preview`](operations.md#preview) to 64 KiB, the list `modules` of `check` and `preview` to 200
-entries; beyond that the answer is `colors.too_large`.
+entries, each module name in it to 64 characters (counted as Unicode characters, not bytes);
+beyond that the answer is `colors.too_large`. The limits on `modules` hold for signal schemes
+too, although only a base scheme evaluates the list.
 
 ## `colors:Logo`
 

@@ -57,13 +57,52 @@ pub struct Entry {
     pub clip: f64,
 }
 
+/// What a clipped color is. The check and the level of a clipping follow from this field, never
+/// from the text of the place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClipKind {
+    /// a base color, light or dark (derived or locked)
+    Base,
+    /// a shade or the row hover
+    Shade,
+    /// the paper of a mode
+    Paper,
+    /// a text color; `by_rule`: the value was found by the rule (muted, disabled)
+    Text { by_rule: bool },
+    /// a signal color, light or dark (derived or locked)
+    Signal,
+}
+
 /// A reported clipping.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Clip {
+    /// where, for display: the mode is always the second word
     pub place: String,
+    pub kind: ClipKind,
+    pub mode: Mode,
     pub c_target: f64,
     pub c_actual: f64,
     pub cut: f64,
+}
+
+impl Clip {
+    /// The clipping of a color, if the reduction of chroma is above the reporting limit.
+    pub(crate) fn of(
+        kind: ClipKind,
+        mode: Mode,
+        c: f64,
+        m: &Mapped,
+        place: impl FnOnce() -> String,
+    ) -> Option<Clip> {
+        (m.cut > CLIP_REPORT).then(|| Clip {
+            place: place(),
+            kind,
+            mode,
+            c_target: r5(c),
+            c_actual: r5(m.c),
+            cut: r5(m.cut),
+        })
+    }
 }
 
 /// Index of the shades in [`SHADE_NAMES`] order.
@@ -213,18 +252,19 @@ fn r5(x: f64) -> f64 {
     round_to(x, 5)
 }
 
-fn entry(l: f64, c: f64, h: f64, clips: &mut Vec<Clip>, place: impl FnOnce() -> String) -> Entry {
+fn entry(
+    l: f64,
+    c: f64,
+    h: f64,
+    (kind, mode): (ClipKind, Mode),
+    clips: &mut Vec<Clip>,
+    place: impl FnOnce() -> String,
+) -> Entry {
     let l = l.clamp(0.0, 1.0);
-    let Mapped { rgb, c: c_ok, cut } = oklch_to_rgb(l, c, h);
+    let mapped = oklch_to_rgb(l, c, h);
+    let Mapped { rgb, c: c_ok, cut } = mapped;
     let reported = cut > CLIP_REPORT;
-    if reported {
-        clips.push(Clip {
-            place: place(),
-            c_target: r5(c),
-            c_actual: r5(c_ok),
-            cut: r5(cut),
-        });
-    }
+    clips.extend(Clip::of(kind, mode, c, &mapped, place));
     Entry {
         oklch: [r5(l), r5(c_ok), round_hue(h)],
         target: [r5(l), r5(c), round_hue(h)],
@@ -314,45 +354,57 @@ fn search(mode: Mode) -> Box<dyn Iterator<Item = f64>> {
     }
 }
 
-fn texts(s: &BaseScheme, mode: Mode, paper: Rgb, surfaces: &[Rgb]) -> Texts {
-    let fixed = |role: &str| {
+/// The text colors of a mode. Clippings are added to `clips` in the order text, inverse, muted,
+/// disabled; a value the rule did not find (it takes the color `text`) is not reported again.
+fn texts(s: &BaseScheme, mode: Mode, paper: Rgb, surfaces: &[Rgb], clips: &mut Vec<Clip>) -> Texts {
+    let clip = |role: &str, by_rule: bool, c: f64, m: &Mapped| {
+        Clip::of(ClipKind::Text { by_rule }, mode, c, m, || {
+            format!("text {} {role}", mode.name())
+        })
+    };
+    let mut fixed = |role: &str| {
         let r = text_row(s, role, mode).expect("validated texts");
-        oklch_to_rgb(r.l.unwrap_or(0.0), r.c, r.h).rgb
+        let m = oklch_to_rgb(r.l.unwrap_or(0.0), r.c, r.h);
+        clips.extend(clip(role, false, r.c, &m));
+        m.rgb
     };
     let text = fixed("text");
     let inverse = fixed("inverse");
     let text_l = text_row(s, "text", mode).and_then(|r| r.l).unwrap_or(0.0);
     // the last candidate before the first that does not hold; none holds: the color `text`
-    let by_rule = |role: &str, ok: &dyn Fn(Rgb) -> bool| -> (Rgb, f64, bool) {
+    let by_rule = |role: &str, ok: &dyn Fn(Rgb) -> bool| -> (Rgb, f64, bool, Option<Clip>) {
         let r = text_row(s, role, mode).expect("validated texts");
         if r.by == "value" {
             let l = r.l.unwrap_or(0.0);
-            return (oklch_to_rgb(l, r.c, r.h).rgb, l, true);
+            let m = oklch_to_rgb(l, r.c, r.h);
+            return (m.rgb, l, true, clip(role, false, r.c, &m));
         }
-        let mut found: Option<(Rgb, f64)> = None;
+        let mut found: Option<(Mapped, f64)> = None;
         for l in search(mode) {
-            let c = oklch_to_rgb(l, r.c, r.h).rgb;
-            if ok(c) {
-                found = Some((c, l));
+            let m = oklch_to_rgb(l, r.c, r.h);
+            if ok(m.rgb) {
+                found = Some((m, l));
             } else {
                 break;
             }
         }
         match found {
-            Some((c, l)) => (c, l, true),
-            None => (text, text_l, false),
+            Some((m, l)) => (m.rgb, l, true, clip(role, true, r.c, &m)),
+            None => (text, text_l, false, None),
         }
     };
     let muted_limit = TEXT_MIN + 0.02;
-    let (muted, muted_l, muted_found) = by_rule("muted", &|c| {
+    let (muted, muted_l, muted_found, muted_clip) = by_rule("muted", &|c| {
         std::iter::once(paper)
             .chain(surfaces.iter().copied())
             .map(|b| contrast(c, b))
             .fold(f64::INFINITY, f64::min)
             >= muted_limit
     });
-    let (disabled, disabled_l, disabled_found) =
+    let (disabled, disabled_l, disabled_found, disabled_clip) =
         by_rule("disabled", &|c| contrast(c, paper) >= DISABLED_MIN);
+    clips.extend(muted_clip);
+    clips.extend(disabled_clip);
     let mut rule_failed = Vec::new();
     if !muted_found {
         rule_failed.push("muted");
@@ -398,7 +450,9 @@ pub(crate) fn resolve_base_unchecked(s: &BaseScheme) -> BaseResult {
     let mut raw: [Vec<Raw>; 2] = [Vec::new(), Vec::new()];
     for (n, col) in s.colors.iter().enumerate() {
         let (l, c, h) = (col.l, col.c, col.h);
-        let light = entry(l, c, h, &mut clips, || format!("{n} light base"));
+        let light = entry(l, c, h, (ClipKind::Base, Mode::Light), &mut clips, || {
+            format!("{n} light base")
+        });
         let (ld, cd, hd) = if col.dark_lock {
             (
                 col.dark_l.unwrap_or(l),
@@ -413,7 +467,9 @@ pub(crate) fn resolve_base_unchecked(s: &BaseScheme) -> BaseResult {
                 h,
             )
         };
-        let dark = entry(ld, cd, hd, &mut clips, || format!("{n} dark base"));
+        let dark = entry(ld, cd, hd, (ClipKind::Base, Mode::Dark), &mut clips, || {
+            format!("{n} dark base")
+        });
         for (mi, (mode, bl, bc, bh, base)) in [
             (Mode::Light, l, light.oklch[1], h, light),
             (Mode::Dark, ld, dark.oklch[1], hd, dark),
@@ -424,7 +480,7 @@ pub(crate) fn resolve_base_unchecked(s: &BaseScheme) -> BaseResult {
             let shades: [Entry; 6] = std::array::from_fn(|i| {
                 let (lighter, a, f) = rules[i];
                 let (l2, c2) = apply_rule(lighter, a, f, bl, bc);
-                entry(l2, c2, bh, &mut clips, || {
+                entry(l2, c2, bh, (ClipKind::Shade, mode), &mut clips, || {
                     format!("{n} {} {}", mode.name(), SHADE_NAMES[i])
                 })
             });
@@ -437,6 +493,7 @@ pub(crate) fn resolve_base_unchecked(s: &BaseScheme) -> BaseResult {
                 (sf.oklch[0] + sel.oklch[0]) / 2.0,
                 (sf.oklch[1] + sel.oklch[1]) / 2.0,
                 bh,
+                (ClipKind::Shade, mode),
                 &mut clips,
                 || format!("{n} {} rowHover", mode.name()),
             );
@@ -448,20 +505,25 @@ pub(crate) fn resolve_base_unchecked(s: &BaseScheme) -> BaseResult {
         }
     }
 
-    let paper_of = |p: &crate::model::Lch| oklch_to_rgb(p.l, p.c, p.h).rgb;
     let mut out = Vec::new();
     for (mi, mode) in Mode::BOTH.into_iter().enumerate() {
-        let paper = paper_of(if mode == Mode::Light {
+        // the paper of the mode, then its text colors: notated values, reported like base colors
+        let p = if mode == Mode::Light {
             &s.paper_light
         } else {
             &s.paper_dark
-        });
+        };
+        let mapped = oklch_to_rgb(p.l, p.c, p.h);
+        clips.extend(Clip::of(ClipKind::Paper, mode, p.c, &mapped, || {
+            format!("paper {}", mode.name())
+        }));
+        let paper = mapped.rgb;
         let (i_surface, i_selected, i_border, i_text) = match mode {
             Mode::Light => (MUCH_LIGHTER, LIGHTER, DARKER, MUCH_DARKER),
             Mode::Dark => (MUCH_DARKER, DARKER, LIGHTER, MUCH_LIGHTER),
         };
         let surfaces: Vec<Rgb> = raw[mi].iter().map(|r| r.shades[i_surface].rgb).collect();
-        let t = texts(s, mode, paper, &surfaces);
+        let t = texts(s, mode, paper, &surfaces, &mut clips);
         let colors = raw[mi]
             .iter()
             .map(|r| {

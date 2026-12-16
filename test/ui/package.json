@@ -1,0 +1,13 @@
+{
+  "name": "colors-ui-types",
+  "private": true,
+  "type": "module",
+  "description": "Type check of the result types in i3cm/ui against the snapshots of the logic library",
+  "scripts": {
+    "generate": "node generate.mjs",
+    "check": "node generate.mjs && tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

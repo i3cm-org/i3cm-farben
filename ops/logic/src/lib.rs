@@ -23,7 +23,7 @@ pub mod signal;
 
 use serde::Serialize;
 
-pub use base::{BaseResult, Mode, resolve_base};
+pub use base::{BaseResult, Clip, ClipKind, Mode, resolve_base};
 pub use checks::{CheckResult, Finding, Level, Module};
 pub use model::{BaseScheme, CALC, FORMAT, Scheme, SignalScheme, builtin, builtin_family};
 pub use rules::{Error, validate};
@@ -31,7 +31,7 @@ pub use signal::{SignalResult, resolve_signal};
 
 use base::{FILLED, ModeResult, TextChoice, resolve_base_unchecked};
 use color::Rgb;
-use signal::resolve_signal_unchecked;
+use signal::{resolve_signal_unchecked, signal_clips};
 
 #[derive(Serialize)]
 pub struct Resolved {
@@ -239,6 +239,8 @@ pub fn resolve(base: &BaseScheme, signal: Option<&SignalScheme>) -> Result<Resol
     }
     let b = resolve_base_unchecked(base);
     let sig = signal.map(|s| resolve_signal_unchecked(s, b.light.paper, b.dark.paper));
+    // in the order of computation: the base scheme, then the signal colors per class
+    let sig_clips = sig.as_deref().map(signal_clips).unwrap_or_default();
     Ok(Resolved {
         calc: CALC,
         base: SchemeInfo {
@@ -256,6 +258,7 @@ pub fn resolve(base: &BaseScheme, signal: Option<&SignalScheme>) -> Result<Resol
         clipped: b
             .clipped
             .iter()
+            .chain(&sig_clips)
             .map(|c| ClipOut {
                 place: c.place.clone(),
                 c_target: c.c_target,
@@ -272,12 +275,12 @@ pub fn resolve_json(base: &BaseScheme, signal: Option<&SignalScheme>) -> Result<
 
 /// Findings of a base scheme; `modules: None` skips the start-number checks.
 ///
-/// Checks the number of modules. The size of a definition (`preview`) is checked by the caller,
-/// which has the bytes, with [`rules::validate_size`].
+/// Checks the number of modules and the length of their names. The size of a definition
+/// (`preview`) is checked by the caller, which has the bytes, with [`rules::validate_size`].
 pub fn check_base(base: &BaseScheme, modules: Option<&[Module]>) -> Result<CheckResult, Error> {
     rules::validate_base(base)?;
     if let Some(m) = modules {
-        rules::validate_size(0, m.len())?;
+        rules::validate_modules(m)?;
     }
     Ok(checks::check_base(&resolve_base_unchecked(base), modules))
 }
@@ -295,6 +298,11 @@ pub fn check_signal(signal: &SignalScheme, base: &BaseScheme) -> Result<CheckRes
 }
 
 /// Findings of either kind; a signal scheme needs a base scheme for its paper.
+///
+/// `modules` is checked against the input limits for both kinds, but only a base scheme
+/// evaluates it: a signal scheme has no start-number checks and reports nothing as skipped.
+/// Without `base`, a signal scheme is checked on the paper of the newest built-in `standard`;
+/// the operation passes the tenant's default base scheme instead.
 pub fn check(
     scheme: &Scheme,
     base: Option<&BaseScheme>,
@@ -303,6 +311,11 @@ pub fn check(
     match scheme {
         Scheme::Base(b) => check_base(b, modules),
         Scheme::Signal(s) => {
+            // the same order as for a base scheme: the scheme, then the modules
+            rules::validate_signal(s)?;
+            if let Some(m) = modules {
+                rules::validate_modules(m)?;
+            }
             let fallback;
             let base = match base {
                 Some(b) => b,

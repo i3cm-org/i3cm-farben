@@ -1,0 +1,1795 @@
+{
+  "calc": 1,
+  "findings": [
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "0 hover",
+      "value": 3.95,
+      "limit": 4.5,
+      "text": "white"
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "0 text/paper",
+      "value": 1.11,
+      "limit": 4.5
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "1 text/paper",
+      "value": 1.12,
+      "limit": 4.5
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "2 text/paper",
+      "value": 1.25,
+      "limit": 4.5
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "3 text/paper",
+      "value": 1.33,
+      "limit": 4.5
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "4 text/paper",
+      "value": 1.41,
+      "limit": 4.5
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "5 text/paper",
+      "value": 1.43,
+      "limit": 4.5
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "6 text/paper",
+      "value": 1.44,
+      "limit": 4.5
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "7 text/paper",
+      "value": 1.41,
+      "limit": 4.5
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "8 text/paper",
+      "value": 1.34,
+      "limit": 4.5
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "9 text/paper",
+      "value": 1.22,
+      "limit": 4.5
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "10 text/paper",
+      "value": 1.11,
+      "limit": 4.5
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "11 text/paper",
+      "value": 1.01,
+      "limit": 4.5
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "12 text/paper",
+      "value": 1.09,
+      "limit": 4.5
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "13 text/paper",
+      "value": 1.17,
+      "limit": 4.5
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "14 text/paper",
+      "value": 1.24,
+      "limit": 4.5
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "15 text/paper",
+      "value": 1.29,
+      "limit": 4.5
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "16 text/paper",
+      "value": 1.35,
+      "limit": 4.5
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "17 text/paper",
+      "value": 1.37,
+      "limit": 4.5
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "18 text/paper",
+      "value": 1.36,
+      "limit": 4.5
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "19 text/paper",
+      "value": 1.34,
+      "limit": 4.5
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "20 text/paper",
+      "value": 1.29,
+      "limit": 4.5
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "21 text/paper",
+      "value": 1.23,
+      "limit": 4.5
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "22 hover",
+      "value": 4.48,
+      "limit": 4.5,
+      "text": "white"
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "22 text/paper",
+      "value": 1.15,
+      "limit": 4.5
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "23 text/paper",
+      "value": 1.07,
+      "limit": 4.5
+    },
+    {
+      "check": "text.muted",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "rule",
+      "value": 1.27
+    },
+    {
+      "check": "text.disabled",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "rule",
+      "value": 1.27
+    },
+    {
+      "check": "border.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "0 border/paper",
+      "value": 1.49,
+      "limit": 3.0
+    },
+    {
+      "check": "border.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "1 border/paper",
+      "value": 2.28,
+      "limit": 3.0
+    },
+    {
+      "check": "border.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "2 border/paper",
+      "value": 2.65,
+      "limit": 3.0
+    },
+    {
+      "check": "border.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "3 border/paper",
+      "value": 2.96,
+      "limit": 3.0
+    },
+    {
+      "check": "border.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "8 border/paper",
+      "value": 2.96,
+      "limit": 3.0
+    },
+    {
+      "check": "border.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "9 border/paper",
+      "value": 2.59,
+      "limit": 3.0
+    },
+    {
+      "check": "border.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "10 border/paper",
+      "value": 2.22,
+      "limit": 3.0
+    },
+    {
+      "check": "border.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "11 border/paper",
+      "value": 1.88,
+      "limit": 3.0
+    },
+    {
+      "check": "border.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "12 border/paper",
+      "value": 1.59,
+      "limit": 3.0
+    },
+    {
+      "check": "border.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "13 border/paper",
+      "value": 1.36,
+      "limit": 3.0
+    },
+    {
+      "check": "border.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "14 border/paper",
+      "value": 1.19,
+      "limit": 3.0
+    },
+    {
+      "check": "border.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "15 border/paper",
+      "value": 1.07,
+      "limit": 3.0
+    },
+    {
+      "check": "border.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "16 border/paper",
+      "value": 1.01,
+      "limit": 3.0
+    },
+    {
+      "check": "border.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "17 border/paper",
+      "value": 1.05,
+      "limit": 3.0
+    },
+    {
+      "check": "border.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "18 border/paper",
+      "value": 1.04,
+      "limit": 3.0
+    },
+    {
+      "check": "border.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "19 border/paper",
+      "value": 1.01,
+      "limit": 3.0
+    },
+    {
+      "check": "border.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "20 border/paper",
+      "value": 1.09,
+      "limit": 3.0
+    },
+    {
+      "check": "border.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "21 border/paper",
+      "value": 1.23,
+      "limit": 3.0
+    },
+    {
+      "check": "border.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "22 border/paper",
+      "value": 1.41,
+      "limit": 3.0
+    },
+    {
+      "check": "border.contrast",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "23 border/paper",
+      "value": 1.66,
+      "limit": 3.0
+    },
+    {
+      "check": "neighbor.step",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "0-1",
+      "value": 34.1,
+      "limit": 12.0
+    },
+    {
+      "check": "neighbor.step",
+      "level": "note",
+      "mode": "light",
+      "view": "deut",
+      "where": "0-1",
+      "value": 33.5,
+      "limit": 12.0
+    },
+    {
+      "check": "neighbor.step",
+      "level": "note",
+      "mode": "light",
+      "view": "prot",
+      "where": "0-1",
+      "value": 31.8,
+      "limit": 12.0
+    },
+    {
+      "check": "neighbor.step",
+      "level": "note",
+      "mode": "light",
+      "view": "trit",
+      "where": "0-1",
+      "value": 15.4,
+      "limit": 12.0
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "dark",
+      "view": "normal",
+      "where": "0 hover",
+      "value": 4.48,
+      "limit": 4.5,
+      "text": "white"
+    },
+    {
+      "check": "text.contrast",
+      "level": "violation",
+      "mode": "dark",
+      "view": "normal",
+      "where": "23 hover",
+      "value": 4.29,
+      "limit": 4.5,
+      "text": "white"
+    },
+    {
+      "check": "neighbor.step",
+      "level": "warning",
+      "mode": "dark",
+      "view": "normal",
+      "where": "0-1",
+      "value": 28.1,
+      "limit": 12.0
+    },
+    {
+      "check": "neighbor.step",
+      "level": "note",
+      "mode": "dark",
+      "view": "deut",
+      "where": "0-1",
+      "value": 27.2,
+      "limit": 12.0
+    },
+    {
+      "check": "neighbor.step",
+      "level": "note",
+      "mode": "dark",
+      "view": "prot",
+      "where": "0-1",
+      "value": 27.1,
+      "limit": 12.0
+    },
+    {
+      "check": "clip.base",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "0 light base",
+      "value": 0.00444,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "0 light muchLighter",
+      "value": 0.03172,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "0 light lighter",
+      "value": 0.03736,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "0 light slightlyLighter",
+      "value": 0.02315,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "0 light darker",
+      "value": 0.06798,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "0 light muchDarker",
+      "value": 0.09458,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "0 dark muchLighter",
+      "value": 0.02024,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "0 dark lighter",
+      "value": 0.00819,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "0 dark darker",
+      "value": 0.04009,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "0 dark muchDarker",
+      "value": 0.06923,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "1 light muchLighter",
+      "value": 0.01574,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "1 light lighter",
+      "value": 0.01695,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "1 light slightlyLighter",
+      "value": 0.00212,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "1 light muchDarker",
+      "value": 0.01153,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "1 dark muchLighter",
+      "value": 0.00466,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "1 dark muchDarker",
+      "value": 0.008,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "2 light muchLighter",
+      "value": 0.01644,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "2 light lighter",
+      "value": 0.02004,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "2 light slightlyLighter",
+      "value": 0.01315,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "2 light darker",
+      "value": 0.00676,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "2 light muchDarker",
+      "value": 0.02951,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "2 dark muchLighter",
+      "value": 0.00298,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "2 dark darker",
+      "value": 0.00656,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "2 dark muchDarker",
+      "value": 0.02562,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "3 light muchLighter",
+      "value": 0.01513,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "3 light lighter",
+      "value": 0.01645,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "3 light slightlyLighter",
+      "value": 0.00802,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "3 light darker",
+      "value": 0.01878,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "3 light muchDarker",
+      "value": 0.03752,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "3 dark darker",
+      "value": 0.01866,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "3 dark muchDarker",
+      "value": 0.03369,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "4 light muchLighter",
+      "value": 0.00945,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "4 light darker",
+      "value": 0.0225,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "4 light muchDarker",
+      "value": 0.04,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "4 dark darker",
+      "value": 0.02286,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "4 dark muchDarker",
+      "value": 0.03649,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "5 light darker",
+      "value": 0.01976,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "5 light muchDarker",
+      "value": 0.03817,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "5 dark darker",
+      "value": 0.02098,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "5 dark muchDarker",
+      "value": 0.03524,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "6 light darker",
+      "value": 0.00983,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "6 light muchDarker",
+      "value": 0.03155,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "6 dark darker",
+      "value": 0.01248,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "6 dark muchDarker",
+      "value": 0.02957,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "7 light muchDarker",
+      "value": 0.01753,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "7 dark muchDarker",
+      "value": 0.01713,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "8 light muchDarker",
+      "value": 0.00505,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "8 dark muchDarker",
+      "value": 0.00498,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "9 light darker",
+      "value": 0.02523,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "9 light muchDarker",
+      "value": 0.04182,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "9 dark darker",
+      "value": 0.01949,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "9 dark muchDarker",
+      "value": 0.03424,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.base",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "10 light base",
+      "value": 0.02334,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.base",
+      "level": "warning",
+      "mode": "dark",
+      "view": "normal",
+      "where": "10 dark base",
+      "value": 0.01394,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "10 light darker",
+      "value": 0.02913,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "10 light muchDarker",
+      "value": 0.04053,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "10 dark darker",
+      "value": 0.02612,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "10 dark muchDarker",
+      "value": 0.03634,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.base",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "11 light base",
+      "value": 0.04294,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.base",
+      "level": "warning",
+      "mode": "dark",
+      "view": "normal",
+      "where": "11 dark base",
+      "value": 0.02752,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "11 light darker",
+      "value": 0.02462,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "11 light muchDarker",
+      "value": 0.03426,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "11 dark darker",
+      "value": 0.02299,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "11 dark muchDarker",
+      "value": 0.03199,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.base",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "12 light base",
+      "value": 0.05296,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.base",
+      "level": "warning",
+      "mode": "dark",
+      "view": "normal",
+      "where": "12 dark base",
+      "value": 0.0326,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "12 light darker",
+      "value": 0.02232,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "12 light muchDarker",
+      "value": 0.03105,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "12 dark darker",
+      "value": 0.02183,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "12 dark muchDarker",
+      "value": 0.03037,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.base",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "13 light base",
+      "value": 0.05532,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.base",
+      "level": "warning",
+      "mode": "dark",
+      "view": "normal",
+      "where": "13 dark base",
+      "value": 0.03027,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "13 light darker",
+      "value": 0.02178,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "13 light muchDarker",
+      "value": 0.0303,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "13 dark darker",
+      "value": 0.02237,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "13 dark muchDarker",
+      "value": 0.03112,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.base",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "14 light base",
+      "value": 0.04848,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.base",
+      "level": "warning",
+      "mode": "dark",
+      "view": "normal",
+      "where": "14 dark base",
+      "value": 0.01817,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "14 light darker",
+      "value": 0.02335,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "14 light muchDarker",
+      "value": 0.03248,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "14 dark darker",
+      "value": 0.02515,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "14 dark muchDarker",
+      "value": 0.03499,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.base",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "15 light base",
+      "value": 0.02353,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "15 light darker",
+      "value": 0.02909,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "15 light muchDarker",
+      "value": 0.04047,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "15 dark darker",
+      "value": 0.01901,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "15 dark muchDarker",
+      "value": 0.03392,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "18 light muchDarker",
+      "value": 0.00749,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "19 light muchDarker",
+      "value": 0.01154,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "20 light muchDarker",
+      "value": 0.01259,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "21 light muchDarker",
+      "value": 0.01156,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "22 light muchLighter",
+      "value": 0.00398,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "22 light muchDarker",
+      "value": 0.00802,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "23 light muchLighter",
+      "value": 0.0099,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "23 dark muchLighter",
+      "value": 0.00235,
+      "limit": 0.002
+    }
+  ],
+  "summary": {
+    "border.contrast": {
+      "violation": 20,
+      "warning": 0,
+      "note": 0,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "normal",
+          "value": 1.01
+        },
+        {
+          "mode": "dark",
+          "view": "normal",
+          "value": 8.58
+        }
+      ]
+    },
+    "clip.base": {
+      "violation": 0,
+      "warning": 12,
+      "note": 0,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "normal",
+          "value": 0.05532
+        },
+        {
+          "mode": "dark",
+          "view": "normal",
+          "value": 0.0326
+        }
+      ]
+    },
+    "clip.shade": {
+      "violation": 0,
+      "warning": 0,
+      "note": 83,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "normal",
+          "value": 0.09458
+        },
+        {
+          "mode": "dark",
+          "view": "normal",
+          "value": 0.06923
+        }
+      ]
+    },
+    "clip.text": {
+      "violation": 0,
+      "warning": 0,
+      "note": 0
+    },
+    "neighbor.step": {
+      "violation": 0,
+      "warning": 2,
+      "note": 5,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "normal",
+          "value": 34.1
+        },
+        {
+          "mode": "light",
+          "view": "deut",
+          "value": 33.5
+        },
+        {
+          "mode": "light",
+          "view": "prot",
+          "value": 31.8
+        },
+        {
+          "mode": "light",
+          "view": "trit",
+          "value": 15.4
+        },
+        {
+          "mode": "dark",
+          "view": "normal",
+          "value": 28.1
+        },
+        {
+          "mode": "dark",
+          "view": "deut",
+          "value": 27.2
+        },
+        {
+          "mode": "dark",
+          "view": "prot",
+          "value": 27.1
+        },
+        {
+          "mode": "dark",
+          "view": "trit",
+          "value": 10.7
+        }
+      ]
+    },
+    "surface.paper": {
+      "violation": 0,
+      "warning": 0,
+      "note": 0,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "normal",
+          "value": 63.0
+        },
+        {
+          "mode": "dark",
+          "view": "normal",
+          "value": 6.6
+        }
+      ]
+    },
+    "surface.selected": {
+      "violation": 0,
+      "warning": 0,
+      "note": 0,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "normal",
+          "value": 6.4
+        },
+        {
+          "mode": "dark",
+          "view": "normal",
+          "value": 11.9
+        }
+      ]
+    },
+    "text.contrast": {
+      "violation": 28,
+      "warning": 0,
+      "note": 0,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "normal",
+          "value": 1.01
+        },
+        {
+          "mode": "dark",
+          "view": "normal",
+          "value": 4.29
+        }
+      ]
+    },
+    "text.disabled": {
+      "violation": 0,
+      "warning": 0,
+      "note": 1,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "normal",
+          "value": 1.27
+        },
+        {
+          "mode": "dark",
+          "view": "normal",
+          "value": 3.01
+        }
+      ]
+    },
+    "text.muted": {
+      "violation": 0,
+      "warning": 1,
+      "note": 0,
+      "worst": [
+        {
+          "mode": "dark",
+          "view": "normal",
+          "value": 4.53
+        }
+      ]
+    }
+  },
+  "views": {
+    "dark": {
+      "deut": [
+        "#1971d7",
+        "#998b48",
+        "#a19138",
+        "#a7952b",
+        "#aa9826",
+        "#aa982d",
+        "#a7973b",
+        "#a1934d",
+        "#998e5f",
+        "#8d876f",
+        "#80807f",
+        "#737888",
+        "#66718e",
+        "#586994",
+        "#47639c",
+        "#2e5ea8",
+        "#285ba7",
+        "#2b5ba4",
+        "#355c9f",
+        "#466097",
+        "#56668d",
+        "#666d82",
+        "#757575",
+        "#827d67"
+      ],
+      "prot": [
+        "#0066e0",
+        "#827746",
+        "#8e7f31",
+        "#988619",
+        "#a08d00",
+        "#a5920b",
+        "#a89525",
+        "#a7963e",
+        "#a39555",
+        "#9c9269",
+        "#908b7c",
+        "#838487",
+        "#777d8f",
+        "#697695",
+        "#5a709f",
+        "#456aac",
+        "#3965ac",
+        "#3161a9",
+        "#305ea4",
+        "#395e9c",
+        "#445e91",
+        "#506086",
+        "#5d6478",
+        "#696969"
+      ],
+      "trit": [
+        "#a95584",
+        "#d95962",
+        "#d96569",
+        "#d47270",
+        "#c87f79",
+        "#b48b81",
+        "#9b9488",
+        "#7a9a8c",
+        "#4b9e90",
+        "#009d91",
+        "#00988f",
+        "#00908a",
+        "#008986",
+        "#008282",
+        "#007c80",
+        "#00767f",
+        "#006e7b",
+        "#356675",
+        "#595f70",
+        "#76596b",
+        "#8e5366",
+        "#a44e62",
+        "#b74b5f",
+        "#c74b5d"
+      ]
+    },
+    "light": {
+      "deut": [
+        "#0078f0",
+        "#baa956",
+        "#cab649",
+        "#d6c040",
+        "#ddc63f",
+        "#dfc848",
+        "#dac556",
+        "#cfbe68",
+        "#c0b379",
+        "#ada587",
+        "#969593",
+        "#7f8495",
+        "#6a7592",
+        "#55668e",
+        "#3f598d",
+        "#194f96",
+        "#00489e",
+        "#004699",
+        "#004994",
+        "#2a508f",
+        "#465b89",
+        "#606982",
+        "#797978",
+        "#90896e"
+      ],
+      "prot": [
+        "#006cf9",
+        "#9e9154",
+        "#b2a040",
+        "#c3ad2d",
+        "#d0b921",
+        "#d9c029",
+        "#dbc33e",
+        "#d6c157",
+        "#cdbb6c",
+        "#bfb27f",
+        "#a8a390",
+        "#909194",
+        "#7a8193",
+        "#66728f",
+        "#516590",
+        "#345b9a",
+        "#0053a3",
+        "#004d9e",
+        "#004b99",
+        "#0b4d94",
+        "#2b528e",
+        "#445a86",
+        "#5b647c",
+        "#717171"
+      ],
+      "trit": [
+        "#b95690",
+        "#ff6b77",
+        "#ff8084",
+        "#ff9492",
+        "#ffa8a0",
+        "#ecb8ab",
+        "#cac2b2",
+        "#9ec6b5",
+        "#63c6b5",
+        "#00c0b1",
+        "#00b1a6",
+        "#009f98",
+        "#008d8a",
+        "#007d7d",
+        "#007073",
+        "#00666f",
+        "#005d6c",
+        "#0e5365",
+        "#474c61",
+        "#69475e",
+        "#88435c",
+        "#a7415c",
+        "#c5435d",
+        "#e04a62"
+      ]
+    }
+  },
+  "neighbor": {
+    "dark": {
+      "deut": {
+        "mean": 4.5,
+        "max": 27.2,
+        "at": [
+          0,
+          1
+        ]
+      },
+      "normal": {
+        "mean": 5.4,
+        "max": 28.1,
+        "at": [
+          0,
+          1
+        ]
+      },
+      "prot": {
+        "mean": 4.4,
+        "max": 27.1,
+        "at": [
+          0,
+          1
+        ]
+      },
+      "trit": {
+        "mean": 3.7,
+        "max": 10.7,
+        "at": [
+          0,
+          1
+        ]
+      }
+    },
+    "light": {
+      "deut": {
+        "mean": 6.3,
+        "max": 33.5,
+        "at": [
+          0,
+          1
+        ]
+      },
+      "normal": {
+        "mean": 7.1,
+        "max": 34.1,
+        "at": [
+          0,
+          1
+        ]
+      },
+      "prot": {
+        "mean": 6.0,
+        "max": 31.8,
+        "at": [
+          0,
+          1
+        ]
+      },
+      "trit": {
+        "mean": 5.5,
+        "max": 15.4,
+        "at": [
+          0,
+          1
+        ]
+      }
+    }
+  },
+  "skipped": [
+    "modules"
+  ]
+}

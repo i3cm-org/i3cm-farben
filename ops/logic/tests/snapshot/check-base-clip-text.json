@@ -7,7 +7,7 @@
       "mode": "light",
       "view": "normal",
       "where": "0 light muchLighter",
-      "value": 0.01243,
+      "value": 0.0136,
       "limit": 0.002
     },
     {
@@ -15,8 +15,8 @@
       "level": "note",
       "mode": "light",
       "view": "normal",
-      "where": "0 light muchDarker",
-      "value": 0.02374,
+      "where": "0 light lighter",
+      "value": 0.00874,
       "limit": 0.002
     },
     {
@@ -24,8 +24,8 @@
       "level": "note",
       "mode": "dark",
       "view": "normal",
-      "where": "0 dark muchDarker",
-      "value": 0.02784,
+      "where": "0 dark muchLighter",
+      "value": 0.00438,
       "limit": 0.002
     },
     {
@@ -34,7 +34,7 @@
       "mode": "light",
       "view": "normal",
       "where": "1 light muchLighter",
-      "value": 0.01616,
+      "value": 0.01574,
       "limit": 0.002
     },
     {
@@ -43,7 +43,7 @@
       "mode": "light",
       "view": "normal",
       "where": "1 light lighter",
-      "value": 0.01589,
+      "value": 0.01695,
       "limit": 0.002
     },
     {
@@ -52,7 +52,7 @@
       "mode": "light",
       "view": "normal",
       "where": "1 light slightlyLighter",
-      "value": 0.00833,
+      "value": 0.00212,
       "limit": 0.002
     },
     {
@@ -61,7 +61,7 @@
       "mode": "light",
       "view": "normal",
       "where": "1 light muchDarker",
-      "value": 0.03899,
+      "value": 0.01153,
       "limit": 0.002
     },
     {
@@ -69,8 +69,8 @@
       "level": "note",
       "mode": "dark",
       "view": "normal",
-      "where": "1 dark darker",
-      "value": 0.0136,
+      "where": "1 dark muchLighter",
+      "value": 0.00466,
       "limit": 0.002
     },
     {
@@ -79,7 +79,7 @@
       "mode": "dark",
       "view": "normal",
       "where": "1 dark muchDarker",
-      "value": 0.0442,
+      "value": 0.008,
       "limit": 0.002
     },
     {
@@ -88,7 +88,7 @@
       "mode": "light",
       "view": "normal",
       "where": "2 light muchLighter",
-      "value": 0.01807,
+      "value": 0.01644,
       "limit": 0.002
     },
     {
@@ -97,24 +97,6 @@
       "mode": "light",
       "view": "normal",
       "where": "2 light lighter",
-      "value": 0.0239,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "2 light slightlyLighter",
-      "value": 0.02561,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "2 light darker",
       "value": 0.02004,
       "limit": 0.002
     },
@@ -123,8 +105,26 @@
       "level": "note",
       "mode": "light",
       "view": "normal",
+      "where": "2 light slightlyLighter",
+      "value": 0.01315,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "2 light darker",
+      "value": 0.00676,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
       "where": "2 light muchDarker",
-      "value": 0.05214,
+      "value": 0.02951,
       "limit": 0.002
     },
     {
@@ -132,8 +132,8 @@
       "level": "note",
       "mode": "dark",
       "view": "normal",
-      "where": "2 dark slightlyDarker",
-      "value": 0.01057,
+      "where": "2 dark muchLighter",
+      "value": 0.00298,
       "limit": 0.002
     },
     {
@@ -142,7 +142,7 @@
       "mode": "dark",
       "view": "normal",
       "where": "2 dark darker",
-      "value": 0.0342,
+      "value": 0.00656,
       "limit": 0.002
     },
     {
@@ -151,573 +151,6 @@
       "mode": "dark",
       "view": "normal",
       "where": "2 dark muchDarker",
-      "value": 0.05687,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.base",
-      "level": "warning",
-      "mode": "dark",
-      "view": "normal",
-      "where": "3 dark base",
-      "value": 0.00469,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "3 light muchLighter",
-      "value": 0.01769,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "3 light lighter",
-      "value": 0.02381,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "3 light slightlyLighter",
-      "value": 0.02767,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "3 light darker",
-      "value": 0.02931,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "3 light muchDarker",
-      "value": 0.05785,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "3 dark slightlyDarker",
-      "value": 0.01825,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "3 dark darker",
-      "value": 0.03909,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "3 dark muchDarker",
-      "value": 0.05864,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.base",
-      "level": "warning",
-      "mode": "dark",
-      "view": "normal",
-      "where": "4 dark base",
-      "value": 0.00951,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "4 light muchLighter",
-      "value": 0.01261,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "4 light lighter",
-      "value": 0.00847,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "4 light slightlyLighter",
-      "value": 0.00382,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "4 light slightlyDarker",
-      "value": 0.00357,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "4 light darker",
-      "value": 0.03182,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "4 light muchDarker",
-      "value": 0.05939,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "4 dark slightlyDarker",
-      "value": 0.01757,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "4 dark darker",
-      "value": 0.03764,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "4 dark muchDarker",
-      "value": 0.05647,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.base",
-      "level": "warning",
-      "mode": "dark",
-      "view": "normal",
-      "where": "5 dark base",
-      "value": 0.00693,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "5 light darker",
-      "value": 0.02899,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "5 light muchDarker",
-      "value": 0.05765,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "5 dark slightlyDarker",
-      "value": 0.01793,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "5 dark darker",
-      "value": 0.03842,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "5 dark muchDarker",
-      "value": 0.05763,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "6 light darker",
-      "value": 0.02013,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "6 light muchDarker",
-      "value": 0.0522,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "6 dark slightlyDarker",
-      "value": 0.01567,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "6 dark darker",
-      "value": 0.03806,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "6 dark muchDarker",
-      "value": 0.05925,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "7 light muchDarker",
-      "value": 0.04096,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "7 dark darker",
-      "value": 0.02302,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "7 dark muchDarker",
-      "value": 0.04999,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "8 light muchDarker",
-      "value": 0.03177,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "8 dark darker",
-      "value": 0.00878,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "8 dark muchDarker",
-      "value": 0.04123,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.base",
-      "level": "warning",
-      "mode": "dark",
-      "view": "normal",
-      "where": "9 dark base",
-      "value": 0.00787,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "9 light slightlyDarker",
-      "value": 0.01284,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "9 light darker",
-      "value": 0.03884,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "9 light muchDarker",
-      "value": 0.06371,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "9 dark slightlyDarker",
-      "value": 0.01779,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "9 dark darker",
-      "value": 0.03814,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "9 dark muchDarker",
-      "value": 0.05721,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.base",
-      "level": "warning",
-      "mode": "light",
-      "view": "normal",
-      "where": "10 light base",
-      "value": 0.02935,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.base",
-      "level": "warning",
-      "mode": "dark",
-      "view": "normal",
-      "where": "10 dark base",
-      "value": 0.03395,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "10 light slightlyDarker",
-      "value": 0.01689,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "10 light darker",
-      "value": 0.03619,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "10 light muchDarker",
-      "value": 0.05429,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "10 dark slightlyDarker",
-      "value": 0.01414,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "10 dark darker",
-      "value": 0.03031,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "10 dark muchDarker",
-      "value": 0.04547,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.base",
-      "level": "warning",
-      "mode": "light",
-      "view": "normal",
-      "where": "11 light base",
-      "value": 0.05157,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.base",
-      "level": "warning",
-      "mode": "dark",
-      "view": "normal",
-      "where": "11 dark base",
-      "value": 0.04728,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "11 light slightlyDarker",
-      "value": 0.01378,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "11 light darker",
-      "value": 0.02953,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "11 light muchDarker",
-      "value": 0.04429,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "11 dark slightlyDarker",
-      "value": 0.01228,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "11 dark darker",
-      "value": 0.02632,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "11 dark muchDarker",
-      "value": 0.03947,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.base",
-      "level": "warning",
-      "mode": "light",
-      "view": "normal",
-      "where": "12 light base",
-      "value": 0.0646,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.base",
-      "level": "warning",
-      "mode": "dark",
-      "view": "normal",
-      "where": "12 dark base",
-      "value": 0.05302,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "12 light slightlyDarker",
-      "value": 0.01195,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "12 light darker",
       "value": 0.02562,
       "limit": 0.002
     },
@@ -726,8 +159,467 @@
       "level": "note",
       "mode": "light",
       "view": "normal",
+      "where": "3 light muchLighter",
+      "value": 0.01513,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "3 light lighter",
+      "value": 0.01645,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "3 light slightlyLighter",
+      "value": 0.00802,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "3 light darker",
+      "value": 0.01878,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "3 light muchDarker",
+      "value": 0.03752,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "3 dark darker",
+      "value": 0.01866,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "3 dark muchDarker",
+      "value": 0.03369,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "4 light muchLighter",
+      "value": 0.00945,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "4 light darker",
+      "value": 0.0225,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "4 light muchDarker",
+      "value": 0.04,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "4 dark slightlyDarker",
+      "value": 0.00467,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "4 dark darker",
+      "value": 0.02286,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "4 dark muchDarker",
+      "value": 0.03649,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "5 light darker",
+      "value": 0.01976,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "5 light muchDarker",
+      "value": 0.03817,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "5 dark slightlyDarker",
+      "value": 0.00232,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "5 dark darker",
+      "value": 0.02098,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "5 dark muchDarker",
+      "value": 0.03524,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "6 light darker",
+      "value": 0.00983,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "6 light muchDarker",
+      "value": 0.03155,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "6 dark darker",
+      "value": 0.01248,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "6 dark muchDarker",
+      "value": 0.02957,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "7 light muchDarker",
+      "value": 0.01753,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "7 dark muchDarker",
+      "value": 0.01713,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "8 light muchDarker",
+      "value": 0.00505,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "8 dark muchDarker",
+      "value": 0.00498,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "9 light slightlyDarker",
+      "value": 0.00341,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "9 light darker",
+      "value": 0.02523,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "9 light muchDarker",
+      "value": 0.04182,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "9 dark darker",
+      "value": 0.01949,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "9 dark muchDarker",
+      "value": 0.03424,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.base",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "10 light base",
+      "value": 0.02334,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.base",
+      "level": "warning",
+      "mode": "dark",
+      "view": "normal",
+      "where": "10 dark base",
+      "value": 0.01394,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "10 light slightlyDarker",
+      "value": 0.01266,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "10 light darker",
+      "value": 0.02913,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "10 light muchDarker",
+      "value": 0.04053,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "10 dark slightlyDarker",
+      "value": 0.01135,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "10 dark darker",
+      "value": 0.02612,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "10 dark muchDarker",
+      "value": 0.03634,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.base",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "11 light base",
+      "value": 0.04294,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.base",
+      "level": "warning",
+      "mode": "dark",
+      "view": "normal",
+      "where": "11 dark base",
+      "value": 0.02752,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "11 light slightlyDarker",
+      "value": 0.01071,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "11 light darker",
+      "value": 0.02462,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "11 light muchDarker",
+      "value": 0.03426,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "11 dark slightlyDarker",
+      "value": 0.01,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "11 dark darker",
+      "value": 0.02299,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "11 dark muchDarker",
+      "value": 0.03199,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.base",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "12 light base",
+      "value": 0.05296,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.base",
+      "level": "warning",
+      "mode": "dark",
+      "view": "normal",
+      "where": "12 dark base",
+      "value": 0.0326,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "12 light slightlyDarker",
+      "value": 0.00971,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "12 light darker",
+      "value": 0.02232,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.shade",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
       "where": "12 light muchDarker",
-      "value": 0.03843,
+      "value": 0.03105,
       "limit": 0.002
     },
     {
@@ -736,7 +628,7 @@
       "mode": "dark",
       "view": "normal",
       "where": "12 dark slightlyDarker",
-      "value": 0.01148,
+      "value": 0.00949,
       "limit": 0.002
     },
     {
@@ -745,7 +637,7 @@
       "mode": "dark",
       "view": "normal",
       "where": "12 dark darker",
-      "value": 0.0246,
+      "value": 0.02183,
       "limit": 0.002
     },
     {
@@ -754,7 +646,7 @@
       "mode": "dark",
       "view": "normal",
       "where": "12 dark muchDarker",
-      "value": 0.03689,
+      "value": 0.03037,
       "limit": 0.002
     },
     {
@@ -763,7 +655,7 @@
       "mode": "light",
       "view": "normal",
       "where": "13 light base",
-      "value": 0.0708,
+      "value": 0.05532,
       "limit": 0.002
     },
     {
@@ -772,7 +664,7 @@
       "mode": "dark",
       "view": "normal",
       "where": "13 dark base",
-      "value": 0.05234,
+      "value": 0.03027,
       "limit": 0.002
     },
     {
@@ -781,7 +673,7 @@
       "mode": "light",
       "view": "normal",
       "where": "13 light slightlyDarker",
-      "value": 0.01109,
+      "value": 0.00947,
       "limit": 0.002
     },
     {
@@ -790,7 +682,7 @@
       "mode": "light",
       "view": "normal",
       "where": "13 light darker",
-      "value": 0.02376,
+      "value": 0.02178,
       "limit": 0.002
     },
     {
@@ -799,7 +691,7 @@
       "mode": "light",
       "view": "normal",
       "where": "13 light muchDarker",
-      "value": 0.03564,
+      "value": 0.0303,
       "limit": 0.002
     },
     {
@@ -808,7 +700,7 @@
       "mode": "dark",
       "view": "normal",
       "where": "13 dark slightlyDarker",
-      "value": 0.01157,
+      "value": 0.00973,
       "limit": 0.002
     },
     {
@@ -817,7 +709,7 @@
       "mode": "dark",
       "view": "normal",
       "where": "13 dark darker",
-      "value": 0.0248,
+      "value": 0.02237,
       "limit": 0.002
     },
     {
@@ -826,7 +718,7 @@
       "mode": "dark",
       "view": "normal",
       "where": "13 dark muchDarker",
-      "value": 0.0372,
+      "value": 0.03112,
       "limit": 0.002
     },
     {
@@ -835,7 +727,7 @@
       "mode": "light",
       "view": "normal",
       "where": "14 light base",
-      "value": 0.06958,
+      "value": 0.04848,
       "limit": 0.002
     },
     {
@@ -844,7 +736,7 @@
       "mode": "dark",
       "view": "normal",
       "where": "14 dark base",
-      "value": 0.04344,
+      "value": 0.01817,
       "limit": 0.002
     },
     {
@@ -853,7 +745,7 @@
       "mode": "light",
       "view": "normal",
       "where": "14 light slightlyDarker",
-      "value": 0.01126,
+      "value": 0.01015,
       "limit": 0.002
     },
     {
@@ -862,7 +754,7 @@
       "mode": "light",
       "view": "normal",
       "where": "14 light darker",
-      "value": 0.02413,
+      "value": 0.02335,
       "limit": 0.002
     },
     {
@@ -871,7 +763,7 @@
       "mode": "light",
       "view": "normal",
       "where": "14 light muchDarker",
-      "value": 0.03619,
+      "value": 0.03248,
       "limit": 0.002
     },
     {
@@ -880,7 +772,7 @@
       "mode": "dark",
       "view": "normal",
       "where": "14 dark slightlyDarker",
-      "value": 0.01281,
+      "value": 0.01094,
       "limit": 0.002
     },
     {
@@ -889,7 +781,7 @@
       "mode": "dark",
       "view": "normal",
       "where": "14 dark darker",
-      "value": 0.02746,
+      "value": 0.02515,
       "limit": 0.002
     },
     {
@@ -898,7 +790,7 @@
       "mode": "dark",
       "view": "normal",
       "where": "14 dark muchDarker",
-      "value": 0.0412,
+      "value": 0.03499,
       "limit": 0.002
     },
     {
@@ -907,16 +799,7 @@
       "mode": "light",
       "view": "normal",
       "where": "15 light base",
-      "value": 0.05484,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.base",
-      "level": "warning",
-      "mode": "dark",
-      "view": "normal",
-      "where": "15 dark base",
-      "value": 0.01768,
+      "value": 0.02353,
       "limit": 0.002
     },
     {
@@ -925,7 +808,7 @@
       "mode": "light",
       "view": "normal",
       "where": "15 light slightlyDarker",
-      "value": 0.01333,
+      "value": 0.01265,
       "limit": 0.002
     },
     {
@@ -934,7 +817,7 @@
       "mode": "light",
       "view": "normal",
       "where": "15 light darker",
-      "value": 0.02855,
+      "value": 0.02909,
       "limit": 0.002
     },
     {
@@ -943,16 +826,7 @@
       "mode": "light",
       "view": "normal",
       "where": "15 light muchDarker",
-      "value": 0.04282,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "15 dark slightlyDarker",
-      "value": 0.01643,
+      "value": 0.04047,
       "limit": 0.002
     },
     {
@@ -961,7 +835,7 @@
       "mode": "dark",
       "view": "normal",
       "where": "15 dark darker",
-      "value": 0.0352,
+      "value": 0.01901,
       "limit": 0.002
     },
     {
@@ -970,79 +844,7 @@
       "mode": "dark",
       "view": "normal",
       "where": "15 dark muchDarker",
-      "value": 0.05279,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "16 light darker",
-      "value": 0.00453,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "16 light muchDarker",
-      "value": 0.04259,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "16 dark muchDarker",
-      "value": 0.0039,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "17 light darker",
-      "value": 0.02453,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "17 light muchDarker",
-      "value": 0.0549,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "17 dark muchDarker",
-      "value": 0.01795,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "18 light slightlyDarker",
-      "value": 0.00397,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "18 light darker",
-      "value": 0.03213,
+      "value": 0.03392,
       "limit": 0.002
     },
     {
@@ -1051,34 +853,7 @@
       "mode": "light",
       "view": "normal",
       "where": "18 light muchDarker",
-      "value": 0.05958,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "18 dark muchDarker",
-      "value": 0.02608,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "19 light slightlyDarker",
-      "value": 0.00379,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "19 light darker",
-      "value": 0.03199,
+      "value": 0.00749,
       "limit": 0.002
     },
     {
@@ -1087,25 +862,7 @@
       "mode": "light",
       "view": "normal",
       "where": "19 light muchDarker",
-      "value": 0.05949,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "19 dark muchDarker",
-      "value": 0.0309,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "20 light darker",
-      "value": 0.02729,
+      "value": 0.01154,
       "limit": 0.002
     },
     {
@@ -1114,25 +871,7 @@
       "mode": "light",
       "view": "normal",
       "where": "20 light muchDarker",
-      "value": 0.0566,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "20 dark muchDarker",
-      "value": 0.03402,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "21 light darker",
-      "value": 0.01966,
+      "value": 0.01259,
       "limit": 0.002
     },
     {
@@ -1141,16 +880,7 @@
       "mode": "light",
       "view": "normal",
       "where": "21 light muchDarker",
-      "value": 0.0519,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "21 dark muchDarker",
-      "value": 0.03585,
+      "value": 0.01156,
       "limit": 0.002
     },
     {
@@ -1158,8 +888,8 @@
       "level": "note",
       "mode": "light",
       "view": "normal",
-      "where": "22 light darker",
-      "value": 0.00903,
+      "where": "22 light muchLighter",
+      "value": 0.00398,
       "limit": 0.002
     },
     {
@@ -1168,16 +898,7 @@
       "mode": "light",
       "view": "normal",
       "where": "22 light muchDarker",
-      "value": 0.04537,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "dark",
-      "view": "normal",
-      "where": "22 dark muchDarker",
-      "value": 0.03591,
+      "value": 0.00802,
       "limit": 0.002
     },
     {
@@ -1186,16 +907,7 @@
       "mode": "light",
       "view": "normal",
       "where": "23 light muchLighter",
-      "value": 0.00661,
-      "limit": 0.002
-    },
-    {
-      "check": "clip.shade",
-      "level": "note",
-      "mode": "light",
-      "view": "normal",
-      "where": "23 light muchDarker",
-      "value": 0.03632,
+      "value": 0.0099,
       "limit": 0.002
     },
     {
@@ -1203,8 +915,35 @@
       "level": "note",
       "mode": "dark",
       "view": "normal",
-      "where": "23 dark muchDarker",
-      "value": 0.03349,
+      "where": "23 dark muchLighter",
+      "value": 0.00235,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.text",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "paper light",
+      "value": 0.3,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.text",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "text light muted",
+      "value": 0.2421,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.text",
+      "level": "warning",
+      "mode": "dark",
+      "view": "normal",
+      "where": "text dark inverse",
+      "value": 0.1627,
       "limit": 0.002
     }
   ],
@@ -1217,46 +956,63 @@
         {
           "mode": "light",
           "view": "normal",
-          "value": 4.62
+          "value": 3.84
         },
         {
           "mode": "dark",
           "view": "normal",
-          "value": 7.4
+          "value": 8.58
         }
       ]
     },
     "clip.base": {
       "violation": 0,
-      "warning": 16,
+      "warning": 11,
       "note": 0,
       "worst": [
         {
           "mode": "light",
           "view": "normal",
-          "value": 0.0708
+          "value": 0.05532
         },
         {
           "mode": "dark",
           "view": "normal",
-          "value": 0.05302
+          "value": 0.0326
         }
       ]
     },
     "clip.shade": {
       "violation": 0,
       "warning": 0,
-      "note": 118,
+      "note": 91,
       "worst": [
         {
           "mode": "light",
           "view": "normal",
-          "value": 0.06371
+          "value": 0.04182
         },
         {
           "mode": "dark",
           "view": "normal",
-          "value": 0.05925
+          "value": 0.03649
+        }
+      ]
+    },
+    "clip.text": {
+      "violation": 0,
+      "warning": 2,
+      "note": 1,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "normal",
+          "value": 0.3
+        },
+        {
+          "mode": "dark",
+          "view": "normal",
+          "value": 0.1627
         }
       ]
     },
@@ -1268,42 +1024,42 @@
         {
           "mode": "light",
           "view": "normal",
-          "value": 8.2
+          "value": 6.6
         },
         {
           "mode": "light",
           "view": "deut",
-          "value": 8.2
+          "value": 6.8
         },
         {
           "mode": "light",
           "view": "prot",
-          "value": 8.1
+          "value": 6.8
         },
         {
           "mode": "light",
           "view": "trit",
-          "value": 7.5
+          "value": 6.0
         },
         {
           "mode": "dark",
           "view": "normal",
-          "value": 4.8
+          "value": 4.1
         },
         {
           "mode": "dark",
           "view": "deut",
-          "value": 4.8
+          "value": 4.3
         },
         {
           "mode": "dark",
           "view": "prot",
-          "value": 4.7
+          "value": 4.3
         },
         {
           "mode": "dark",
           "view": "trit",
-          "value": 5.1
+          "value": 4.8
         }
       ]
     },
@@ -1315,12 +1071,12 @@
         {
           "mode": "light",
           "view": "normal",
-          "value": 3.4
+          "value": 3.1
         },
         {
           "mode": "dark",
           "view": "normal",
-          "value": 3.2
+          "value": 6.6
         }
       ]
     },
@@ -1332,12 +1088,12 @@
         {
           "mode": "light",
           "view": "normal",
-          "value": 7.2
+          "value": 6.4
         },
         {
           "mode": "dark",
           "view": "normal",
-          "value": 10.1
+          "value": 11.9
         }
       ]
     },
@@ -1349,12 +1105,12 @@
         {
           "mode": "light",
           "view": "normal",
-          "value": 4.62
+          "value": 4.67
         },
         {
           "mode": "dark",
           "view": "normal",
-          "value": 4.56
+          "value": 4.53
         }
       ]
     },
@@ -1383,7 +1139,7 @@
         {
           "mode": "light",
           "view": "normal",
-          "value": 4.55
+          "value": 4.51
         },
         {
           "mode": "dark",
@@ -1396,231 +1152,231 @@
   "views": {
     "dark": {
       "deut": [
-        "#7b7142",
-        "#86792f",
-        "#908017",
-        "#958406",
-        "#99880e",
-        "#998813",
-        "#96861e",
-        "#918337",
-        "#887d4a",
-        "#7b755d",
-        "#6d6d6c",
-        "#5f6472",
-        "#535c74",
-        "#455376",
-        "#364d7a",
-        "#154687",
-        "#00428e",
-        "#00428b",
-        "#0a4486",
-        "#28487f",
-        "#3c4e76",
-        "#4e566c",
-        "#5f5f5f",
-        "#6e6852"
+        "#8e8457",
+        "#998b48",
+        "#a19138",
+        "#a7952b",
+        "#aa9826",
+        "#aa982d",
+        "#a7973b",
+        "#a1934d",
+        "#998e5f",
+        "#8d876f",
+        "#80807f",
+        "#737888",
+        "#66718e",
+        "#586994",
+        "#47639c",
+        "#2e5ea8",
+        "#285ba7",
+        "#2b5ba4",
+        "#355c9f",
+        "#466097",
+        "#56668d",
+        "#666d82",
+        "#757575",
+        "#827d67"
       ],
       "prot": [
-        "#615b43",
-        "#6e632d",
-        "#7b6c06",
-        "#867500",
-        "#8f7d00",
-        "#948200",
-        "#978400",
-        "#978622",
-        "#92843f",
-        "#897f57",
-        "#7b7769",
-        "#6d6e71",
-        "#616675",
-        "#535d77",
-        "#45577d",
-        "#2e518a",
-        "#0a4c93",
-        "#004890",
-        "#00468b",
-        "#124584",
-        "#25467a",
-        "#354970",
-        "#454e62",
-        "#545454"
+        "#767058",
+        "#827746",
+        "#8e7f31",
+        "#988619",
+        "#a08d00",
+        "#a5920b",
+        "#a89525",
+        "#a7963e",
+        "#a39555",
+        "#9c9269",
+        "#908b7c",
+        "#838487",
+        "#777d8f",
+        "#697695",
+        "#5a709f",
+        "#456aac",
+        "#3965ac",
+        "#3161a9",
+        "#305ea4",
+        "#395e9c",
+        "#445e91",
+        "#506086",
+        "#5d6478",
+        "#696969"
       ],
       "trit": [
-        "#be3548",
-        "#c6404c",
-        "#c94f54",
-        "#c2605f",
-        "#b5706a",
-        "#a47b71",
-        "#8b8377",
-        "#678a7c",
-        "#318d7f",
-        "#008a7e",
-        "#00827a",
-        "#007974",
-        "#00706e",
-        "#006767",
-        "#006063",
-        "#005b64",
-        "#005562",
-        "#154d5d",
-        "#424659",
-        "#5e4054",
-        "#753a4f",
-        "#8c334b",
-        "#a02f47",
-        "#b13046"
+        "#d2505e",
+        "#d95962",
+        "#d96569",
+        "#d47270",
+        "#c87f79",
+        "#b48b81",
+        "#9b9488",
+        "#7a9a8c",
+        "#4b9e90",
+        "#009d91",
+        "#00988f",
+        "#00908a",
+        "#008986",
+        "#008282",
+        "#007c80",
+        "#00767f",
+        "#006e7b",
+        "#356675",
+        "#595f70",
+        "#76596b",
+        "#8e5366",
+        "#a44e62",
+        "#b74b5f",
+        "#c74b5d"
       ]
     },
     "light": {
       "deut": [
-        "#9c9059",
-        "#b4a451",
+        "#a69a62",
+        "#baa956",
         "#cab649",
-        "#dac444",
-        "#e3cc45",
-        "#e5cf4f",
-        "#e0cb5d",
-        "#d3c26b",
+        "#d6c040",
+        "#ddc63f",
+        "#dfc848",
+        "#dac556",
+        "#cfbe68",
         "#c0b379",
-        "#a8a083",
-        "#8b8b8a",
-        "#707585",
-        "#58617a",
-        "#424f6f",
-        "#2c3f66",
-        "#0e3364",
-        "#002878",
-        "#002673",
-        "#002a6f",
-        "#00336d",
-        "#2a406b",
-        "#495168",
-        "#656565",
-        "#817a60"
+        "#ada587",
+        "#969593",
+        "#7f8495",
+        "#6a7592",
+        "#55668e",
+        "#3f598d",
+        "#194f96",
+        "#00489e",
+        "#004699",
+        "#004994",
+        "#2a508f",
+        "#465b89",
+        "#606982",
+        "#797978",
+        "#90896e"
       ],
       "prot": [
-        "#7f775b",
-        "#998c4f",
+        "#888164",
+        "#9e9154",
         "#b2a040",
-        "#c7b132",
-        "#d6bf2b",
-        "#dfc734",
-        "#e1c946",
-        "#dbc55a",
+        "#c3ad2d",
+        "#d0b921",
+        "#d9c029",
+        "#dbc33e",
+        "#d6c157",
         "#cdbb6c",
-        "#baad7b",
-        "#9d9887",
-        "#808184",
-        "#666c7b",
-        "#4f5870",
-        "#394867",
-        "#213b67",
-        "#00337d",
-        "#002d78",
-        "#002c74",
-        "#002f71",
-        "#00376f",
-        "#2b426c",
-        "#475169",
-        "#636363"
+        "#bfb27f",
+        "#a8a390",
+        "#909194",
+        "#7a8193",
+        "#66728f",
+        "#516590",
+        "#345b9a",
+        "#0053a3",
+        "#004d9e",
+        "#004b99",
+        "#0b4d94",
+        "#2b528e",
+        "#445a86",
+        "#5b647c",
+        "#717171"
       ],
       "trit": [
-        "#eb4e61",
-        "#ff6572",
+        "#f7586b",
+        "#ff6b77",
         "#ff8084",
-        "#ff9896",
-        "#ffaea6",
-        "#f3bdb1",
-        "#d1c8b8",
-        "#a2cab9",
-        "#61c6b5",
-        "#00bbac",
-        "#00a59b",
-        "#008d87",
-        "#007674",
-        "#006261",
-        "#005052",
-        "#004349",
-        "#003b4b",
-        "#003245",
-        "#282d42",
-        "#492a41",
-        "#692842",
-        "#8b2744",
-        "#ad2c4a",
-        "#ce3a54"
+        "#ff9492",
+        "#ffa8a0",
+        "#ecb8ab",
+        "#cac2b2",
+        "#9ec6b5",
+        "#63c6b5",
+        "#00c0b1",
+        "#00b1a6",
+        "#009f98",
+        "#008d8a",
+        "#007d7d",
+        "#007073",
+        "#00666f",
+        "#005d6c",
+        "#0e5365",
+        "#474c61",
+        "#69475e",
+        "#88435c",
+        "#a7415c",
+        "#c5435d",
+        "#e04a62"
       ]
     }
   },
   "neighbor": {
     "dark": {
       "deut": {
-        "mean": 3.0,
-        "max": 4.8,
+        "mean": 2.8,
+        "max": 4.3,
         "at": [
           21,
           22
         ]
       },
       "normal": {
-        "mean": 3.9,
-        "max": 4.8,
+        "mean": 3.6,
+        "max": 4.1,
         "at": [
           9,
           10
         ]
       },
       "prot": {
-        "mean": 3.0,
-        "max": 4.7,
+        "mean": 2.8,
+        "max": 4.3,
         "at": [
-          0,
-          1
+          23,
+          0
         ]
       },
       "trit": {
-        "mean": 3.4,
-        "max": 5.1,
+        "mean": 3.2,
+        "max": 4.8,
         "at": [
-          17,
-          18
+          18,
+          19
         ]
       }
     },
     "light": {
       "deut": {
-        "mean": 5.3,
-        "max": 8.2,
+        "mean": 4.4,
+        "max": 6.8,
         "at": [
-          22,
-          23
+          21,
+          22
         ]
       },
       "normal": {
-        "mean": 6.2,
-        "max": 8.2,
+        "mean": 5.2,
+        "max": 6.6,
         "at": [
-          9,
-          10
+          23,
+          0
         ]
       },
       "prot": {
-        "mean": 5.1,
-        "max": 8.1,
+        "mean": 4.3,
+        "max": 6.8,
         "at": [
-          10,
-          11
+          23,
+          0
         ]
       },
       "trit": {
-        "mean": 5.8,
-        "max": 7.5,
+        "mean": 4.8,
+        "max": 6.0,
         "at": [
-          22,
-          23
+          20,
+          21
         ]
       }
     }

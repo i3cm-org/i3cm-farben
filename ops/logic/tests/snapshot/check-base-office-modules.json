@@ -89,6 +89,11 @@
       "warning": 0,
       "note": 0
     },
+    "clip.text": {
+      "violation": 0,
+      "warning": 0,
+      "note": 0
+    },
     "cvd.start": {
       "violation": 0,
       "warning": 2,

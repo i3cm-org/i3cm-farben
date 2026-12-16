@@ -4,12 +4,13 @@
 //! equal. The reference is also checked for completeness: every object has exactly the expected
 //! keys, so an entry that no comparison reads cannot slip in.
 //!
-//! All differences of a scheme are collected and reported together.
+//! All differences of a scheme are collected and reported together. The field `source` of a
+//! reference file identifies the run of the reference implementation that wrote it.
 
 use std::fs;
 use std::path::PathBuf;
 
-use colors_logic::base::{BaseResult, Mode, ModeResult, TextChoice};
+use colors_logic::base::{BaseResult, Clip, Mode, ModeResult, TextChoice};
 use colors_logic::checks::{self, Module};
 use colors_logic::color::{Rgb, contrast, delta_e};
 use colors_logic::model::{Scheme, builtin_family};
@@ -361,10 +362,14 @@ fn compare_values(res: &BaseResult, r: &Value, d: &mut Diff) {
             );
         }
     }
-    // clipping: same places, same order, same amounts
-    let rc = r["clipped"].as_array().unwrap();
-    d.eq("clipped count", res.clipped.len(), rc.len());
-    for (c, w) in res.clipped.iter().zip(rc) {
+    compare_clips(&res.clipped, &r["clipped"], d);
+}
+
+/// Clipping: same places, same order, same amounts.
+fn compare_clips(clipped: &[Clip], want: &Value, d: &mut Diff) {
+    let rc = want.as_array().unwrap();
+    d.eq("clipped count", clipped.len(), rc.len());
+    for (c, w) in clipped.iter().zip(rc) {
         d.keys(&c.place, w, &["where", "cTarget", "cActual", "clip"]);
         d.eq(
             "clipped where",
@@ -803,6 +808,7 @@ fn signal_scheme_matches_reference() {
             "classes",
             "nearest",
             "belowWarning",
+            "clipped",
         ],
     );
     d.eq("key", s.key.as_str(), r["key"].as_str().unwrap_or("?"));
@@ -864,6 +870,12 @@ fn signal_scheme_matches_reference() {
             }
         }
     }
+    // clipping of the signal colors, per class light before dark
+    compare_clips(
+        &colors_logic::signal::signal_clips(&res),
+        &r["clipped"],
+        &mut d,
+    );
     // the views of the check result are the deficiency views of the reference
     let chk = checks::check_signal(&res);
     for mode in Mode::BOTH {

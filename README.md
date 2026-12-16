@@ -1,6 +1,6 @@
 # i3cm-farben
 
-**Status.** Implemented so far: the pure logic library, the crate `colors-logic`. It resolves schemes to final values, checks them, validates their structure, clones them and determines the effective choice, with reference tests for every computed value. The runtime component (WebAssembly) and the user interface follow. See [Building](#building).
+**Status.** Implemented so far: the pure logic library, the crate `colors-logic`. It resolves schemes to final values, checks them, validates their structure, clones them and determines the effective choice, with reference tests for every computed value. The TypeScript types of its results are checked against its snapshots. The runtime component (WebAssembly) and the user interface follow. See [Building](#building).
 
 **i3cm brings agentic work to systems of record.** AI agents are fast, flexible and productive. Business software has to be traceable, true to its data and reliable. i3cm joins the two. Every change is a transaction and creates a new version, nothing is overwritten, and every state can be traced and restored. That makes it safe to let agents work directly on the data a business depends on. The same base scales from one person's knowledge store to replacing an ERP.
 
@@ -42,9 +42,11 @@ The code lives in [`ops/`](ops), a Rust workspace. Today it holds the crate
 built-in schemes in [`ops/logic/data/builtin.json`](ops/logic/data/builtin.json). In `ops/`,
 `cargo test -p colors-logic` compares every computed value with the reference values in
 [`ops/logic/tests/reference/`](ops/logic/tests/reference), and snapshot tests in
-[`ops/logic/tests/snapshot/`](ops/logic/tests/snapshot) pin the shape of the check results. CI
-also builds the crate for the component target `wasm32-wasip2`. The WebAssembly component, the
-declarative module part (types, pages, texts) and the user interface follow; the pages under
+[`ops/logic/tests/snapshot/`](ops/logic/tests/snapshot) pin the shape of the check and resolve
+results. CI also builds the crate for the component target `wasm32-wasip2`, and checks the
+TypeScript result types in [`i3cm/ui/resolved.ts`](i3cm/ui/resolved.ts) against these snapshots
+([`test/ui/`](test/ui): `npm ci`, `node generate.mjs`, `npx tsc --noEmit -p .`). The WebAssembly
+component, the declarative module part (types, pages, texts) and the user interface follow; the pages under
 [docs/](docs/README.md) describe the module as specified, including these parts.
 
 ## Documentation

@@ -81,6 +81,26 @@ the value modulo `length`.
 
 ## TypeScript types
 
-`i3cm/ui/resolved.ts` declares the shape of the [`resolve`](operations.md#resolve) and
-[`check`](operations.md#check) results (`ResolvedScheme`, `CheckResult`). The frame and other
-modules can import these types.
+[`i3cm/ui/resolved.ts`](../../i3cm/ui/resolved.ts) declares the shape of the
+[`resolve`](operations.md#resolve) and [`check`](operations.md#check) results, without imports.
+The frame and other modules can import these types.
+
+| Type | What |
+|---|---|
+| `ResolvedValues` | the values the logic library computes: `calc`, `base`, `signal` (absent without a signal scheme), `light`, `dark`, `clipped` |
+| `ResolvedScheme` | what `resolve` answers: `ResolvedValues` with `etag`, `mode`, `logo` and `id` and `version` of both schemes |
+| `ResolveUnchanged` | the answer `{ etag, unchanged: true }` to a call whose `etag` still holds |
+| `ResolveResult` | `ResolvedScheme` or `ResolveUnchanged`; tell them apart by the field `unchanged` |
+| `CheckResult` | what `check` answers; `check` in a finding is one of the 19 names of `CheckName` |
+
+The parts are exported too (`Finding`, `CheckSummary`, `CheckName`, `ResolvedMode`,
+`ResolvedColor`, `ResolvedSignal`, `ResolvedText`, `ClipEntry`, `ModeSetting` and others). Some
+names are short and general (`Mode`, `View`, `Level`, `Hex`); importing the file as a namespace
+(`import type * as colors from …`) keeps them apart from your own.
+
+A new check is a new name in `CheckName`: code that switches over the names needs a default
+branch. CI checks every snapshot of the library (`ops/logic/tests/snapshot/`, `check-*.json` and
+`resolve-*.json`) against these types, and rejects altered copies of them
+([`test/ui/`](../../test/ui)). The fields the runtime component adds (`etag`, `mode`, `logo`,
+ids and versions in the resolve result, and `scheme`, `version` and `link` in the check result)
+are not built yet.

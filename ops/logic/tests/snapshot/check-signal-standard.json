@@ -396,9 +396,143 @@
       "where": "locked/neutral",
       "value": 4.6,
       "limit": 7.0
+    },
+    {
+      "check": "clip.signal",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "done light signal",
+      "value": 0.03783,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.signal",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "info light signal",
+      "value": 0.0057,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.signal",
+      "level": "warning",
+      "mode": "dark",
+      "view": "normal",
+      "where": "info dark signal",
+      "value": 0.00453,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.signal",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "new light signal",
+      "value": 0.01548,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.signal",
+      "level": "warning",
+      "mode": "dark",
+      "view": "normal",
+      "where": "new dark signal",
+      "value": 0.06565,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.signal",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "progress light signal",
+      "value": 0.05589,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.signal",
+      "level": "warning",
+      "mode": "dark",
+      "view": "normal",
+      "where": "progress dark signal",
+      "value": 0.01461,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.signal",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "warning light signal",
+      "value": 0.0569,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.signal",
+      "level": "warning",
+      "mode": "dark",
+      "view": "normal",
+      "where": "warning dark signal",
+      "value": 0.01073,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.signal",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "hint light signal",
+      "value": 0.04044,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.signal",
+      "level": "warning",
+      "mode": "dark",
+      "view": "normal",
+      "where": "overdue dark signal",
+      "value": 0.00292,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.signal",
+      "level": "warning",
+      "mode": "dark",
+      "view": "normal",
+      "where": "rejected dark signal",
+      "value": 0.01899,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.signal",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "locked light signal",
+      "value": 0.02972,
+      "limit": 0.002
     }
   ],
   "summary": {
+    "clip.signal": {
+      "violation": 0,
+      "warning": 13,
+      "note": 0,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "normal",
+          "value": 0.0569
+        },
+        {
+          "mode": "dark",
+          "view": "normal",
+          "value": 0.06565
+        }
+      ]
+    },
     "signal.color": {
       "violation": 0,
       "warning": 0,

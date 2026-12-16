@@ -1,0 +1,185 @@
+/**
+ * Shapes of the results of the operations `resolve` and `check` of the colors module.
+ *
+ * Pure types without imports: the frame and other modules can import them. Values are computed
+ * on the server; the browser only applies them. See docs/developer/operations.md.
+ *
+ * Some names are short and general (Mode, View, Level, Hex); import the file as a namespace to
+ * keep them apart from your own: `import type * as colors from ".../resolved"`.
+ */
+
+/** A color as "#rrggbb", lower case. */
+export type Hex = string;
+/** A mode of the values: every result carries both. */
+export type Mode = "light" | "dark";
+/** A person's setting of the mode; "system" follows the device. */
+export type ModeSetting = "system" | Mode;
+export type View = "normal" | "deut" | "prot" | "trit";
+export type DeficiencyView = "deut" | "prot" | "trit";
+export type Level = "violation" | "warning" | "note";
+
+export type TextChoice = "text" | "inverse" | "black" | "white";
+export type ShadeName =
+  | "muchLighter" | "lighter" | "slightlyLighter"
+  | "slightlyDarker" | "darker" | "muchDarker";
+export type RoleName =
+  | "surface" | "selected" | "header" | "hover" | "pressed"
+  | "border" | "text" | "rowHover" | "focus";
+/** The roles that carry text. */
+export type FilledRole = "surface" | "selected" | "header" | "hover" | "pressed" | "rowHover";
+/** The roles on which muted text may apply. */
+export type MutedRole = "surface" | "selected" | "header" | "rowHover";
+
+// ------------------------------------------------------------------ resolve
+
+export interface ResolvedText {
+  text: Hex;
+  inverse: Hex;
+  muted: Hex;
+  disabled: Hex;
+  black: Hex;
+  white: Hex;
+  /** the rules that found no value, in the order muted, disabled; [] when both held */
+  ruleFailed: ("muted" | "disabled")[];
+}
+
+export interface ResolvedColor {
+  /** the number, 0 … length − 1 */
+  n: number;
+  /** L, C, h of the base color of this mode as shown (after limiting and clipping) */
+  oklch: [number, number, number];
+  base: Hex;
+  shades: Record<ShadeName, Hex>;
+  roles: Record<RoleName, Hex>;
+  /** the text color that applies on each filled role */
+  on: Record<FilledRole, TextChoice>;
+  mutedOn: Record<MutedRole, boolean>;
+}
+
+export interface ResolvedSignal {
+  /** one of the 16 class keys */
+  key: string;
+  icon: string;
+  color: Hex;
+  text: Hex;
+  surface: Hex;
+  /** false: the search for the signal text found no candidate; `text` is the last one tried */
+  textFound: boolean;
+}
+
+export interface ResolvedMode {
+  paper: Hex;
+  text: ResolvedText;
+  /** `length` entries, in the order of the numbers */
+  colors: ResolvedColor[];
+  /** 16 entries; [] when no signal scheme is resolved */
+  signals: ResolvedSignal[];
+}
+
+/** A color whose chroma was reduced by more than 0.002 to fit into sRGB. */
+export interface ClipEntry {
+  /** for display, e.g. "0 light muchLighter", "paper light", "text dark muted", "new dark signal" */
+  where: string;
+  cTarget: number;
+  cActual: number;
+}
+
+/** The computed values of a base scheme and, optionally, a signal scheme. */
+export interface ResolvedValues {
+  calc: number;
+  base: { key: string; title: string; length: number };
+  /** absent when no signal scheme is resolved */
+  signal?: { key: string; title: string };
+  light: ResolvedMode;
+  dark: ResolvedMode;
+  /** in the order of computation; may be [] */
+  clipped: ClipEntry[];
+}
+
+/** What the operation `resolve` answers: the values, with ids, versions, etag, mode and logo. */
+export interface ResolvedScheme extends ResolvedValues {
+  etag: string;
+  base: { id: string; version: number; key: string; title: string; length: number };
+  signal: { id: string; version: number; key: string; title: string };
+  /** the person's setting, "system" without one; the frame decides the effective mode */
+  mode: ModeSetting;
+  /** null without a logo or without the right to read it */
+  logo: { id: string; version: number } | null;
+}
+
+/** The answer to a call with an `etag` that still holds. */
+export interface ResolveUnchanged {
+  etag: string;
+  unchanged: true;
+}
+
+export type ResolveResult = ResolvedScheme | ResolveUnchanged;
+
+// ------------------------------------------------------------------ check
+
+/**
+ * The checks of a base scheme (14) and of a signal scheme (5). A new check is a new name here:
+ * code that switches over the names needs a default branch.
+ */
+export type CheckName =
+  | "border.contrast" | "clip.base" | "clip.shade" | "clip.text" | "cvd.start"
+  | "neighbor.step" | "start.distance" | "start.near" | "start.same"
+  | "surface.paper" | "surface.selected" | "text.contrast" | "text.disabled" | "text.muted"
+  | "clip.signal" | "signal.color" | "signal.cvd" | "signal.distance" | "signal.text";
+
+export interface Finding {
+  check: CheckName;
+  level: Level;
+  /** absent for start.same and start.near */
+  mode?: Mode;
+  /** "normal" where the check has no view */
+  view: View;
+  /** the place, e.g. "7 hover", "files(22)/mail(23)", "ok text/surface" */
+  where: string;
+  /** rounded to the output decimals of the check */
+  value: number;
+  /** absent where no threshold applies */
+  limit?: number;
+  /** text.contrast on a filled role: the text color that applies */
+  text?: TextChoice;
+}
+
+export interface CheckSummary {
+  violation: number;
+  warning: number;
+  note: number;
+  /** the worst value per mode and view in which the check measures */
+  worst?: { mode?: Mode; view: View; value: number }[];
+  /** findings counted here but not listed (start-number checks, more than 100 findings) */
+  omitted?: number;
+}
+
+export interface NeighborSteps {
+  mean: number;
+  max: number;
+  /** the two numbers of the largest step */
+  at: [number, number];
+}
+
+export interface CheckResult {
+  /** id of the checked object; absent in preview */
+  scheme?: string;
+  /** absent in preview */
+  version?: number;
+  /** link to the checked scheme; absent in preview */
+  link?: string;
+  calc: number;
+  findings: Finding[];
+  /** one entry per check that ran, also without findings */
+  summary: Partial<Record<CheckName, CheckSummary>>;
+  /** the colors in the deficiency views, per mode: base colors or signal colors */
+  views: Record<Mode, Record<DeficiencyView, Hex[]>>;
+  /** base schemes only */
+  neighbor?: Record<Mode, Record<View, NeighborSteps>>;
+  /** only when modules were passed */
+  modulesWithoutStart?: number;
+  /** only with more than six modules */
+  remark?: string;
+  /** only when something was skipped; then the start-number checks are missing in summary */
+  skipped?: "modules"[];
+}

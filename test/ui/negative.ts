@@ -1,0 +1,100 @@
+// Falsified copies of the snapshots: each literal has exactly one error, and the line after each
+// `@ts-expect-error` is where tsc reports it. An unused `@ts-expect-error` is itself an error, so
+// `tsc --noEmit` passes only if every falsified copy is rejected.
+import type {
+  CheckResult,
+  ResolvedScheme,
+  ResolvedValues,
+  ResolveUnchanged,
+} from "../../i3cm/ui/resolved";
+import contrast from "./generated/check-base-contrast";
+import standard from "./generated/resolve-standard-signal";
+
+// a finding without its view
+export const findingWithoutView = {
+  ...contrast,
+  findings: [
+    // @ts-expect-error `view` is required
+    { check: "text.contrast", level: "violation", mode: "light", where: "7 hover", value: 4.4, limit: 4.5 },
+  ],
+} satisfies CheckResult;
+
+// a level that does not exist
+export const unknownLevel = {
+  ...contrast,
+  findings: [
+    // @ts-expect-error `level` is violation, warning or note
+    { check: "text.contrast", level: "error", mode: "light", view: "normal", where: "7 hover", value: 4.4 },
+  ],
+} satisfies CheckResult;
+
+// a check that does not exist
+export const unknownCheck = {
+  ...contrast,
+  findings: [
+    // @ts-expect-error `check` is one of the check names
+    { check: "clip.paper", level: "warning", mode: "light", view: "normal", where: "paper light", value: 0.3 },
+  ],
+} satisfies CheckResult;
+
+// a step around the wheel without the numbers where it occurs
+export const neighborWithoutAt = {
+  ...contrast,
+  neighbor: {
+    ...contrast.neighbor,
+    light: {
+      ...contrast.neighbor.light,
+      // @ts-expect-error `at` is required
+      normal: { mean: 4.5, max: 9.0 },
+    },
+  },
+} satisfies CheckResult;
+
+// an unknown key next to summary
+export const unknownKey = {
+  ...contrast,
+  // @ts-expect-error no such field
+  summaries: {},
+} satisfies CheckResult;
+
+// oklch with two numbers
+export const oklchOfTwo = {
+  ...standard,
+  light: {
+    ...standard.light,
+    colors: [
+      {
+        ...standard.light.colors[0],
+        // @ts-expect-error oklch is L, C and h
+        oklch: [0.67176, 0.15],
+      },
+    ],
+  },
+} satisfies ResolvedValues;
+
+// a rule that cannot fail
+export const ruleFailedText = {
+  ...standard,
+  dark: {
+    ...standard.dark,
+    text: {
+      ...standard.dark.text,
+      // @ts-expect-error only muted and disabled have a rule
+      ruleFailed: ["text"],
+    },
+  },
+} satisfies ResolvedValues;
+
+// the answer of the operation without its etag (a missing field is reported at `satisfies`)
+export const schemeWithoutEtag = {
+  ...standard,
+  base: { ...standard.base, id: "o1", version: 3 },
+  signal: { ...standard.signal, id: "o2", version: 1 },
+  mode: "system",
+  logo: null,
+  // @ts-expect-error `etag` is required
+} satisfies ResolvedScheme;
+
+// "unchanged" is always true
+// @ts-expect-error `unchanged` is the literal true
+export const changedUnchanged = { etag: "e1", unchanged: false } satisfies ResolveUnchanged;

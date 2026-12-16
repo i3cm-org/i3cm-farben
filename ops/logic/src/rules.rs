@@ -3,6 +3,7 @@
 
 use serde::Serialize;
 
+use crate::checks::Module;
 use crate::model::{
     BaseScheme, FORMAT, SHADE_NAMES, SIGNAL_GROUPS, SIGNAL_KEYS, Scheme, SignalScheme,
 };
@@ -37,6 +38,8 @@ pub const MAX_SUMMARY: usize = 4000;
 /// Largest `preview.definition` in bytes, and most entries of `modules`.
 pub const MAX_DEFINITION: usize = 64 * 1024;
 pub const MAX_MODULES: usize = 200;
+/// Longest module name in `modules`, in Unicode characters.
+pub const MAX_MODULE_NAME: usize = 64;
 /// Logo: PNG up to 256 KiB.
 pub const MAX_LOGO: usize = 256 * 1024;
 
@@ -472,6 +475,25 @@ pub fn validate_size(definition_bytes: usize, modules: usize) -> Result<(), Erro
             "colors.too_large",
             "pass at most 200 modules",
             Some("modules".into()),
+        ));
+    }
+    Ok(())
+}
+
+/// Input limits of `modules` in `check` and `preview`: at most 200 entries, each name at most 64
+/// Unicode characters (not bytes). They hold for every kind of scheme, also where the list is not
+/// evaluated (signal schemes), so the same input is never accepted for one scheme and rejected
+/// for another.
+pub fn validate_modules(modules: &[Module]) -> Result<(), Error> {
+    validate_size(0, modules.len())?;
+    if let Some(i) = modules
+        .iter()
+        .position(|m| m.name.chars().count() > MAX_MODULE_NAME)
+    {
+        return Err(err(
+            "colors.too_large",
+            format!("a module name may have at most {MAX_MODULE_NAME} characters"),
+            Some(format!("modules[{i}].name")),
         ));
     }
     Ok(())

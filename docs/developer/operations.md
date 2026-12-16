@@ -33,7 +33,7 @@ look, until the kernel can give every account a profile of a mandatory module
 | Call | Result |
 |---|---|
 | without parameters | resolves the caller's effective choice (see [tenant-admin/README.md](../tenant-admin/README.md#effective-choice)) |
-| with `base` and/or `signal` | resolves exactly these schemes, if the caller may read them |
+| with `base` and/or `signal` | resolves exactly these schemes, if the caller may read them; with `base` alone, together with the tenant's signal scheme; with `signal` alone, on the paper of the tenant's default base scheme |
 | with `person: false` | ignores the person's settings and uses the tenant default (`person` defaults to `true`) |
 | with `etag` | if the caller's last result is still valid, answers only `{ "etag": "…", "unchanged": true }` without computing |
 
@@ -45,7 +45,7 @@ built-in `standard` scheme, color 0, and of the class `ok`):
   "calc": 1,
   "etag": "<hash of ids, versions, choice and calc>",
   "base":   { "id": "…", "version": 3, "key": "standard-1", "title": "Standard", "length": 24 },
-  "signal": { "id": "…", "version": 1, "key": "signal-standard-1" },
+  "signal": { "id": "…", "version": 1, "key": "signal-standard-1", "title": "Signal Standard" },
   "mode": "system",
   "logo": null,
   "light": {
@@ -81,7 +81,7 @@ What the result contains:
 - **`ruleFailed`:** the text roles (`muted`, `disabled`) whose rule found no value; such a role then carries the color of `text` (see [text colors](color-rules.md#text-colors)). Empty for all built-in schemes.
 - **Signals:** each signal class gives three values: signal color, signal text and signal surface. `textFound` is `false` if the [search for the signal text](color-rules.md#signal-scheme) found no candidate; `text` is then the last candidate.
 - **`logo`:** `{ "id": "…", "version": 1 }` for the [logo that applies](types.md#colorslogo), or `null`. The frame loads the image through the kernel's content path with the person's own read right; for a caller without `colors:reader` the value is therefore `null`.
-- **`clipped`:** lists every value whose chroma was [clipped](color-rules.md#clipping) to sRGB by more than 0.002, with its place (`where`), the target C (`cTarget`) and the actual C (`cActual`). Smaller reductions are not listed. The size of the reduction is not a field here; it is the `value` of the finding `clip.base` or `clip.shade` in the [`check`](#check) result.
+- **`clipped`:** lists every value whose chroma was [clipped](color-rules.md#clipping) to sRGB by more than 0.002, with its place (`where`), the target C (`cTarget`) and the actual C (`cActual`), in the order of computation: base colors, shades and `rowHover` per number, then per mode the paper and the text colors, then the signal colors per class, light before dark (only when a signal scheme is resolved). The places have the mode as second word: `0 light muchLighter`, `3 dark base`, `paper light`, `text dark muted`, `new dark signal`. Smaller reductions are not listed. The size of the reduction is not a field here; it is the `value` of the finding `clip.base`, `clip.shade`, `clip.text` or `clip.signal` in the [`check`](#check) result.
 - **`calc`:** the version of the color rules ([architecture](../architecture.md#determinism)).
 - **`etag`:** changes exactly when one of the two scheme versions, the choice (tenant configuration, the person's settings), the logo or `calc` changes. A conditional HTTP request (`If-None-Match`) does not exist for operations; pass the `etag` as a parameter instead.
 
@@ -93,7 +93,7 @@ default; the logic library on its own currently falls back to the built-in `stan
 see [known gaps](checks.md#known-gaps)).
 
 ```json
-{ "scheme": "…", "version": 1, "calc": 1,
+{ "scheme": "…", "version": 1, "link": "…", "calc": 1,
   "findings": [
     { "check": "cvd.start", "level": "warning", "mode": "light", "view": "deut",
       "where": "tasks(1)/colors(22)", "value": 2.3, "limit": 3.0 },
@@ -120,7 +120,7 @@ The shape of the result is pinned by snapshot tests
 further checks in `summary`, further modes and views). Its values are those of the built-in
 `vivid` scheme with the six
 [start numbers of the mandatory modules](color-rules.md#start-numbers-of-the-mandatory-modules),
-taken from the reference values of the tests. `scheme` and `version` name the checked object.
+taken from the reference values of the tests. `scheme`, `version` and `link` name the checked object; they are absent in `preview`.
 
 - **`level`:** `violation` (a fixed norm is missed), `warning` or `note` ([levels](checks.md#levels)).
 - **`mode`:** `light` or `dark`. It is absent for checks that do not depend on the mode (`start.same`, `start.near`).
@@ -138,7 +138,9 @@ taken from the reference values of the tests. `scheme` and `version` name the ch
   | `border.contrast` | number, `border` and ground (focus is the same value and is not reported separately) | `3 border/surface`, `3 border/paper` |
   | `neighbor.step` | the two numbers of the largest step | `23-0` |
   | `start.*`, `cvd.start` | the two modules with their numbers | `tasks(1)/colors(22)` |
-  | `clip.base`, `clip.shade` | number, mode and what was clipped | `0 light muchLighter` |
+  | `clip.base`, `clip.shade` | number, mode and what was clipped | `0 light muchLighter`, `3 dark base` |
+  | `clip.text` | `paper` and mode, or `text`, mode and role | `paper light`, `text dark muted` |
+  | `clip.signal` | class, mode and `signal` | `new dark signal` |
   | `signal.color` | class and `color/paper` | `warning color/paper` |
   | `signal.text` | class and `text/paper` or `text/surface` | `ok text/surface` |
   | `signal.text` when the search found no candidate | class and `rule` | `ok rule` |
@@ -150,15 +152,17 @@ taken from the reference values of the tests. `scheme` and `version` name the ch
   - `neighbor.step` reports at most one finding per mode and view: the largest step with its place.
   - Checks per pair (`start.distance`, `cvd.start`, `signal.distance`, `signal.cvd`) report **at most one finding per pair and check**: the smallest value over the modes and views of that check, with the `mode` and `view` in which it occurs. If several are equally small, light comes before dark, then `deut`, `prot`, `trit`. With eight modules that is at most 28 findings per check.
   - If two modules have the same start number, only `start.same` reports for that pair.
-- **`summary`:** for each check that was computed, the number of findings per level and `worst`, a list with the worst value per mode and view (for `start.near`, which has no mode, one entry with the view `normal`). The values are named even where no finding is reported.
+  - The four start-number checks list at most 100 findings each, the worst ones, in the order of the pairs ([details](checks.md#how-findings-are-counted)).
+- **`summary`:** for each check that was computed, the number of findings per level and `worst`, a list with the worst value per mode and view (for `start.near`, which has no mode, one entry with the view `normal`). The values are named even where no finding is reported. The counts include findings that are not listed; `omitted`, present only when it is not 0, says how many of them a start-number check left out of `findings`.
 - **`neighbor`:** for a base scheme, per mode and view the mean step, the largest step and the two numbers between which it lies.
 - **`modulesWithoutStart`:** the number of modules that name no start number.
 - **`remark`:** present with more than six active modules: color alone may no longer tell them apart; icon and name do.
 - **`views`:** the colors as seen under color vision deficiencies, because the browser computes nothing: per mode and view (`deut`, `prot`, `trit`) the sRGB values of the base colors in number order (base scheme) or of the signal colors in class order (signal scheme), for example `views.light.deut[0]`. The `normal` view is in the `resolve` result.
-- **`modules`:** the list `[{ name, start }]` of installed modules, at most 200 entries. Every module sets its own start number in its manifest ([start numbers](color-rules.md#start-numbers)); it is taken modulo `length`. An entry with `start: null` means "this module names no start number"; it is left out of the four start-number checks.
+- **`modules`:** the list `[{ name, start }]` of installed modules, at most 200 entries, each `name` at most 64 characters. Every module sets its own start number in its manifest ([start numbers](color-rules.md#start-numbers)); it is taken modulo `length`. An entry with `start: null` means "this module names no start number"; it is left out of the four start-number checks. For a signal scheme the list is checked against these limits but not evaluated; the result then has no start-number checks and no `skipped`.
 - **`skipped`:** a list, present only when something was skipped. If `modules` is not passed and the kernel does not expose start numbers to module code, the checks `start.same`, `start.near`, `start.distance` and `cvd.start` are not computed and the answer carries `"skipped": ["modules"]` rather than a false pass.
 
-The checks and their thresholds are in [checks.md](checks.md).
+The checks and their thresholds are in [checks.md](checks.md). The TypeScript type of the result
+is `CheckResult` in [`i3cm/ui/resolved.ts`](../../i3cm/ui/resolved.ts) ([user interface](ui.md#typescript-types)).
 
 ## `preview`
 
@@ -214,7 +218,7 @@ The data-source operations reject:
 | Error | Operation | When |
 |---|---|---|
 | `colors.format` | `resolve`, `check`, `preview` | a scheme whose `format` is newer than the module, or below 1; every format from 1 up to the module's current one is valid (see [upgrades](../operator/README.md#upgrades)) |
-| `colors.too_large` | `check`, `preview` | `definition` above 64 KiB or more than 200 entries in `modules` |
+| `colors.too_large` | `check`, `preview` | `definition` above 64 KiB, more than 200 entries in `modules`, or a module name in `modules` longer than 64 characters (Unicode characters, not bytes; the field names the entry) |
 | `colors.no_access` | `resolve` | only if reading on behalf of the caller is not available (see the open question [above](#operations)): the caller may not read the chosen schemes |
 
 In addition the kernel's own errors apply: `config.exists` (a second `colors:Config`),

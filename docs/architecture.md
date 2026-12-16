@@ -40,14 +40,17 @@ ops/                  Rust workspace
   logic/              pure Rust, no host calls: all color rules and checks
     data/builtin.json definitions of the built-in schemes
     tests/reference/  reference values for the unit tests
+    tests/snapshot/   snapshots of the check and resolve results
   component/          WebAssembly component (wasm32-wasip2) for the kernel's module world
+test/ui/              type check of i3cm/ui/resolved.ts against the snapshots (TypeScript)
 ```
 
 The [`logic`](../ops/logic) crate (`colors-logic`) holds every rule and check. It has no host
 calls, so it can be tested on its own. The `component` crate connects it to the kernel:
 [operations](developer/operations.md), hooks and lifecycle.
 
-**Built so far:** `ops/logic/` with the built-in schemes and the reference values. `i3cm/` and
+**Built so far:** `ops/logic/` with the built-in schemes and the reference values, and
+`i3cm/ui/resolved.ts` with its type check in `test/ui/`. The rest of `i3cm/` and
 `ops/component/` follow.
 
 ## Data flow

@@ -31,7 +31,7 @@ How far the results are the same on every platform is described under
 If a color lies outside sRGB:
 
 - L and h stay fixed, and C is reduced by bisection (40 steps).
-- Every reduction larger than 0.002 is reported with its place, the target C and the actual C (checks [`clip.base` and `clip.shade`](checks.md#list-of-checks)).
+- Every reduction larger than 0.002 is reported with its place, the target C and the actual C. This covers every color computed from notated values: base colors, shades and `rowHover` (checks [`clip.base` and `clip.shade`](checks.md#list-of-checks)), the paper and the text colors (`clip.text`), and the signal colors, light and dark (`clip.signal`). Two values are not reported: the candidates tried while searching for the signal text (steps of a search), and the signal surface (a mix of 8-bit values, which is never clipped).
 - L is limited to 0 … 1. This also holds for the dark base color before its shades are computed.
 - A hue that would round to 360.00 is given as 0; h is always below 360.
 

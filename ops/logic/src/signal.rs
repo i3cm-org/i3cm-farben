@@ -1,7 +1,7 @@
 //! Resolution of a signal scheme on the paper of a base scheme: signal color, signal surface and
 //! signal text per class and mode.
 
-use crate::base::{Mode, TEXT_MIN};
+use crate::base::{Clip, ClipKind, Mode, TEXT_MIN};
 use crate::color::{Cvd, Rgb, contrast, mix, oklch_to_rgb, simulate};
 use crate::model::SignalScheme;
 use crate::num::{round_hue, round_to};
@@ -35,6 +35,9 @@ pub struct SignalValue {
     pub text_on_surface: f64,
     /// the signal color in the views deut, prot, trit
     pub sim: [Rgb; 3],
+    /// the clipping of the signal color, if its chroma was reduced by more than 0.002; the
+    /// candidates of the signal text and the surface are never reported
+    pub clip: Option<Clip>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -52,6 +55,16 @@ impl SignalResult {
             Mode::Dark => &self.dark,
         }
     }
+}
+
+/// The clippings of the signal colors, per class light before dark.
+pub fn signal_clips(classes: &[SignalResult]) -> Vec<Clip> {
+    classes
+        .iter()
+        .flat_map(|k| [&k.light.clip, &k.dark.clip])
+        .flatten()
+        .cloned()
+        .collect()
 }
 
 /// Signal text: from the 8-bit signal color back to OKLCH; L moved in steps of 0.002 (darker in
@@ -101,8 +114,13 @@ pub(crate) fn resolve_signal_unchecked(
             } else {
                 (r.max.min(r.min.max(k.l + r.add)), k.c * r.cf, k.h)
             };
-            let value = |l: f64, c: f64, h: f64, paper: Rgb, share: f64, lighter: bool| {
-                let color = oklch_to_rgb(l, c, h).rgb;
+            let value = |mode: Mode, (l, c, h): (f64, f64, f64), paper: Rgb, share: f64| {
+                let mapped = oklch_to_rgb(l, c, h);
+                let clip = Clip::of(ClipKind::Signal, mode, c, &mapped, || {
+                    format!("{} {} signal", k.key, mode.name())
+                });
+                let color = mapped.rgb;
+                let lighter = mode == Mode::Dark;
                 let surface = mix(color, paper, share);
                 let (text, text_l, text_found) = signal_text(color, paper, surface, lighter);
                 SignalValue {
@@ -116,13 +134,14 @@ pub(crate) fn resolve_signal_unchecked(
                     text_on_paper: contrast(text, paper),
                     text_on_surface: contrast(text, surface),
                     sim: Cvd::ALL.map(|v| simulate(color, v)),
+                    clip,
                 }
             };
             SignalResult {
                 key: k.key.clone(),
                 icon: k.icon.clone(),
-                light: value(k.l, k.c, k.h, paper_light, s.surface_light, false),
-                dark: value(ld, cd, hd, paper_dark, s.surface_dark, true),
+                light: value(Mode::Light, (k.l, k.c, k.h), paper_light, s.surface_light),
+                dark: value(Mode::Dark, (ld, cd, hd), paper_dark, s.surface_dark),
             }
         })
         .collect()

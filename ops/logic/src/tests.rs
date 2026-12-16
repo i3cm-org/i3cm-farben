@@ -1097,7 +1097,7 @@ fn threshold_table() {
     use Level::*;
     let e = 1e-9;
     // (check, view, limit, level below the limit, level above the limit)
-    let rows: [Row; 16] = [
+    let rows: [Row; 18] = [
         ("text.contrast", "normal", 4.5, Some(Violation), None),
         ("text.muted", "normal", 4.5, Some(Violation), None),
         ("text.disabled", "normal", 3.0, Some(Note), None),
@@ -1111,6 +1111,8 @@ fn threshold_table() {
         ("cvd.start", "deut", 3.0, Some(Warning), Some(Note)),
         ("clip.base", "normal", 0.002, None, Some(Warning)),
         ("clip.shade", "normal", 0.002, None, Some(Note)),
+        ("clip.text", "normal", 0.002, None, Some(Warning)),
+        ("clip.signal", "normal", 0.002, None, Some(Warning)),
         ("signal.color", "normal", 3.0, Some(Violation), None),
         ("signal.text", "normal", 4.5, Some(Violation), None),
         ("signal.distance", "normal", 7.0, Some(Warning), None),
@@ -1502,4 +1504,520 @@ fn builtin_family_takes_the_newest_edition() {
     }
     // parsed once
     assert!(std::ptr::eq(builtin(), builtin()));
+}
+
+fn text_row_mut<'a>(s: &'a mut BaseScheme, role: &str, mode: &str) -> &'a mut model::TextRow {
+    s.texts
+        .iter_mut()
+        .find(|r| r.role == role && r.mode == mode)
+        .expect("text row")
+}
+
+/// Check and level of a clipping follow its kind: every row of the threshold table for clipping,
+/// with both levels of `clip.text`, just below and just above the limit, after rounding.
+#[test]
+fn clip_levels_by_kind() {
+    use crate::base::ClipKind::*;
+    use Level::*;
+    let rows = [
+        (Base, "clip.base", Warning),
+        (Shade, "clip.shade", Note),
+        (Paper, "clip.text", Warning),
+        (Text { by_rule: false }, "clip.text", Warning),
+        (Text { by_rule: true }, "clip.text", Note),
+        (Signal, "clip.signal", Warning),
+    ];
+    for (kind, check, level) in rows {
+        assert_eq!(checks::clip_check(kind), check);
+        assert_eq!(
+            checks::clip_level(kind, 0.0020049),
+            None,
+            "{kind:?} rounds to 0.002"
+        );
+        assert_eq!(
+            checks::clip_level(kind, 0.002),
+            None,
+            "{kind:?} at the limit"
+        );
+        assert_eq!(
+            checks::clip_level(kind, 0.0020051),
+            Some((check, level, 0.002)),
+            "{kind:?} above"
+        );
+    }
+}
+
+/// Clipping of signal colors: a notated class outside sRGB and a locked dark value outside sRGB.
+#[test]
+fn clipping_of_signal_colors() {
+    let mut g = own_signal();
+    g.classes[0].c = 0.4;
+    assert_eq!(g.classes[0].key, "ok");
+    lock_signal_at(&mut g, 1, (0.7, 0.4, 150.0));
+    assert_eq!(g.classes[1].key, "done");
+    let r = resolve(&standard(), Some(&g)).unwrap();
+    let place = |c: &ClipOut| c.place.clone();
+    let ok = r
+        .clipped
+        .iter()
+        .find(|c| c.place == "ok light signal")
+        .expect("ok light");
+    assert_eq!(ok.c_target, 0.4);
+    assert!(ok.c_actual < 0.4);
+    let done = r
+        .clipped
+        .iter()
+        .find(|c| c.place == "done dark signal")
+        .expect("done dark");
+    assert_eq!(done.c_target, 0.4);
+    // base clippings first, then the signal colors per class, light before dark
+    let first_signal = r
+        .clipped
+        .iter()
+        .position(|c| c.place.ends_with(" signal"))
+        .unwrap();
+    assert!(
+        r.clipped[first_signal..]
+            .iter()
+            .all(|c| c.place.ends_with(" signal"))
+    );
+    assert!(
+        r.clipped[..first_signal]
+            .iter()
+            .all(|c| !c.place.ends_with(" signal"))
+    );
+    // without a signal scheme, no signal entries
+    let plain = resolve(&standard(), None).unwrap();
+    assert_eq!(plain.clipped.len(), first_signal);
+
+    let chk = check_signal(&g, &standard()).unwrap();
+    let f = findings(&chk, "clip.signal");
+    let signal_clips: Vec<_> = r.clipped[first_signal..].iter().map(place).collect();
+    // one finding per entry, nothing for the candidates of the signal text and the surface
+    assert_eq!(
+        f.iter().map(|f| f.place.clone()).collect::<Vec<_>>(),
+        signal_clips
+    );
+    for x in &f {
+        assert_eq!(
+            (x.level, x.view, x.limit),
+            (Level::Warning, "normal", Some(0.002))
+        );
+        let c = r.clipped.iter().find(|c| c.place == x.place).unwrap();
+        assert!((x.value - (c.c_target - c.c_actual)).abs() < 1.1e-5);
+        assert_eq!(
+            x.mode,
+            Some(if x.place.contains(" dark ") {
+                "dark"
+            } else {
+                "light"
+            })
+        );
+    }
+    let ok = f.iter().find(|f| f.place == "ok light signal").unwrap();
+    assert!(ok.value > 0.1);
+    assert!(
+        f.iter()
+            .any(|f| f.place == "done dark signal" && f.mode == Some("dark"))
+    );
+    assert_eq!(chk.summary["clip.signal"].warning, f.len());
+    // the base scheme reports no clip.signal, the signal scheme no clip.text
+    assert!(!chk.summary.contains_key("clip.text"));
+    let base = check_base(&standard(), None).unwrap();
+    assert!(!base.summary.contains_key("clip.signal"));
+}
+
+fn lock_signal_at(s: &mut SignalScheme, i: usize, (l, c, h): (f64, f64, f64)) {
+    s.classes[i].dark_lock = true;
+    (
+        s.classes[i].dark_l,
+        s.classes[i].dark_c,
+        s.classes[i].dark_h,
+    ) = (Some(l), Some(c), Some(h));
+}
+
+/// The base scheme with clipped paper and text colors (also used for a snapshot).
+fn clipped_texts() -> BaseScheme {
+    let mut s = own(standard());
+    s.paper_light.c = 0.3;
+    text_row_mut(&mut s, "inverse", "dark").c = 0.3;
+    text_row_mut(&mut s, "muted", "light").c = 0.5;
+    s
+}
+
+/// Clipping of paper and text colors: notated values give a warning, a value the rule found a
+/// note; where the rule found nothing, the color `text` is not reported again.
+#[test]
+fn clipping_of_paper_and_texts() {
+    let s = clipped_texts();
+    let r = resolve(&s, None).unwrap();
+    let chk = check_base(&s, None).unwrap();
+    let got: Vec<_> = findings(&chk, "clip.text")
+        .into_iter()
+        .map(|f| (f.place.as_str(), f.level, f.mode, f.limit))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("paper light", Level::Warning, Some("light"), Some(0.002)),
+            ("text light muted", Level::Note, Some("light"), Some(0.002)),
+            (
+                "text dark inverse",
+                Level::Warning,
+                Some("dark"),
+                Some(0.002)
+            ),
+        ]
+    );
+    for f in findings(&chk, "clip.text") {
+        let c = r
+            .clipped
+            .iter()
+            .find(|c| c.place == f.place)
+            .expect("in clipped");
+        assert!((f.value - (c.c_target - c.c_actual)).abs() < 1.1e-5);
+    }
+    let paper = r.clipped.iter().find(|c| c.place == "paper light").unwrap();
+    assert_eq!((paper.c_target, paper.c_actual), (0.3, 0.0));
+    let sum = &chk.summary["clip.text"];
+    assert_eq!((sum.violation, sum.warning, sum.note), (0, 2, 1));
+    assert_eq!(chk.count(Level::Violation), 0);
+    // the paper and text entries follow the colors, light before dark
+    let places: Vec<_> = r.clipped.iter().map(|c| c.place.as_str()).collect();
+    let i = places.iter().position(|p| *p == "paper light").unwrap();
+    assert_eq!(
+        &places[i..],
+        ["paper light", "text light muted", "text dark inverse"]
+    );
+
+    // the same muted rule on a paper where it finds nothing: no clip.text for muted
+    let mut s = clipped_texts();
+    s.paper_light = model::Lch {
+        l: 0.45,
+        c: 0.0,
+        h: 0.0,
+    };
+    let r = resolve(&s, None).unwrap();
+    assert_eq!(r.light.text.rule_failed, vec!["muted", "disabled"]);
+    let chk = check_base(&s, None).unwrap();
+    assert!(
+        findings(&chk, "clip.text")
+            .iter()
+            .all(|f| f.place != "text light muted")
+    );
+    assert!(r.clipped.iter().all(|c| c.place != "text light muted"));
+}
+
+/// The built-in schemes: 13 clippings of signal colors in 9 classes, no clipping of paper or text.
+#[test]
+fn clipping_of_the_builtin_schemes() {
+    let chk = check_signal(&signal(), &standard()).unwrap();
+    let got: Vec<_> = findings(&chk, "clip.signal")
+        .into_iter()
+        .map(|f| (f.place.as_str(), f.value))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("done light signal", 0.03783),
+            ("info light signal", 0.0057),
+            ("info dark signal", 0.00453),
+            ("new light signal", 0.01548),
+            ("new dark signal", 0.06565),
+            ("progress light signal", 0.05589),
+            ("progress dark signal", 0.01461),
+            ("warning light signal", 0.0569),
+            ("warning dark signal", 0.01073),
+            ("hint light signal", 0.04044),
+            ("overdue dark signal", 0.00292),
+            ("rejected dark signal", 0.01899),
+            ("locked light signal", 0.02972),
+        ]
+    );
+    let s = &chk.summary["clip.signal"];
+    assert_eq!((s.violation, s.warning, s.note), (0, 13, 0));
+    assert_eq!(chk.worst("clip.signal"), Some(0.06565));
+    assert_eq!(chk.count(Level::Violation), 0);
+    for family in ["standard", "office", "contrast", "duet", "vivid", "rubric"] {
+        let Some(Scheme::Base(b)) = builtin_family(family) else {
+            panic!("{family}")
+        };
+        let chk = check_base(&b, None).unwrap();
+        let s = &chk.summary["clip.text"];
+        assert_eq!((s.violation, s.warning, s.note), (0, 0, 0), "{family}");
+        assert!(s.worst.is_empty(), "{family}: no worst without clipping");
+        assert_eq!(chk.count(Level::Violation), 0, "{family}");
+    }
+    // resolve with the signal scheme lists the same 13 entries after those of the base scheme
+    let r = resolve(&standard(), Some(&signal())).unwrap();
+    let n = r
+        .clipped
+        .iter()
+        .filter(|c| c.place.ends_with(" signal"))
+        .count();
+    assert_eq!(n, 13);
+    assert_eq!(r.calc, 1);
+}
+
+fn modules(n: usize, start: impl Fn(usize) -> i64) -> Vec<Module> {
+    (0..n)
+        .map(|i| module(&format!("m{i:03}"), Some(start(i))))
+        .collect()
+}
+
+/// Order of listing: level, then rounded value (smallest first), then the order of the pairs.
+fn worst_first(all: &[&Finding]) -> Vec<String> {
+    let mut v: Vec<(usize, &Finding)> = all.iter().copied().enumerate().collect();
+    if all.first().is_some_and(|f| f.check != "start.same") {
+        v.sort_by(|a, b| {
+            a.1.level
+                .cmp(&b.1.level)
+                .then(a.1.value.total_cmp(&b.1.value))
+        });
+    }
+    let mut keep: Vec<usize> = v
+        .into_iter()
+        .take(checks::START_LISTED)
+        .map(|x| x.0)
+        .collect();
+    keep.sort_unstable();
+    keep.into_iter()
+        .map(|i| format!("{} {}", all[i].check, all[i].place))
+        .collect()
+}
+
+/// Output size: at most 100 findings per start-number check, the worst ones, in the order of the
+/// pairs; the summary counts all and names the rest as omitted.
+#[test]
+fn start_findings_are_limited() {
+    let six = with_length(6);
+    let mods = modules(200, |i| i as i64);
+    let res = resolve_base(&six).unwrap();
+    let all = checks::check_base_listing(&res, Some(&mods), usize::MAX);
+    let got = check_base(&six, Some(&mods)).unwrap();
+    for check in checks::START_CHECKS {
+        let a = findings(&all, check);
+        let g = findings(&got, check);
+        assert!(g.len() <= 100, "{check}: {}", g.len());
+        let (sa, sg) = (&all.summary[check], &got.summary[check]);
+        assert_eq!(
+            (sa.violation, sa.warning, sa.note),
+            (sg.violation, sg.warning, sg.note)
+        );
+        assert_eq!(
+            sa.violation + sa.warning + sa.note,
+            a.len(),
+            "{check}: all counted"
+        );
+        assert_eq!(sg.omitted, a.len() - g.len(), "{check}");
+        assert_eq!(sa.omitted, 0);
+        assert_eq!(sa.worst, sg.worst, "{check}: worst over all pairs");
+        let listed: Vec<_> = g
+            .iter()
+            .map(|f| format!("{} {}", f.check, f.place))
+            .collect();
+        assert_eq!(listed, worst_first(&a), "{check}");
+    }
+    assert!(findings(&all, "start.same").len() > 100);
+    assert!(findings(&all, "cvd.start").len() > 100);
+    // the other checks are not limited
+    let rest = |r: &CheckResult| {
+        r.findings
+            .iter()
+            .filter(|f| !checks::START_CHECKS.contains(&f.check))
+            .count()
+    };
+    assert_eq!(rest(&all), rest(&got));
+    // size of the JSON, measured; it no longer grows with the square of the modules
+    let json = serde_json::to_string(&got).unwrap();
+    assert!(json.len() <= START_LIMITED_JSON, "{} bytes", json.len());
+    println!(
+        "200 modules on six colors: {} findings, {} bytes",
+        got.findings.len(),
+        json.len()
+    );
+}
+
+/// Upper bound of the JSON of `check` for 200 modules on a wheel of six colors: measured 36,624
+/// bytes on 2026-12-16, with some headroom for harmless changes of names and places.
+const START_LIMITED_JSON: usize = 40_000;
+
+#[test]
+fn fourteen_modules_are_not_limited() {
+    let s = standard();
+    let mods = modules(14, |i| i as i64);
+    let res = resolve_base(&s).unwrap();
+    let all = checks::check_base_listing(&res, Some(&mods), usize::MAX);
+    let got = check_base(&s, Some(&mods)).unwrap();
+    assert_eq!(
+        serde_json::to_string(&got).unwrap(),
+        serde_json::to_string(&all).unwrap()
+    );
+    assert!(got.summary.values().all(|s| s.omitted == 0));
+    assert!(!serde_json::to_string(&got).unwrap().contains("omitted"));
+}
+
+#[test]
+fn fifteen_modules_on_one_number() {
+    let mods = modules(15, |_| 5);
+    let got = check_base(&standard(), Some(&mods)).unwrap();
+    let same = findings(&got, "start.same");
+    assert_eq!(same.len(), 100);
+    let s = &got.summary["start.same"];
+    assert_eq!((s.warning, s.omitted), (105, 5));
+    // in the order of the pairs: the last five pairs are left out
+    assert_eq!(same[0].place, "m000(5)/m001(5)");
+    assert_eq!(same[99].place, "m011(5)/m012(5)");
+    for check in ["start.near", "start.distance", "cvd.start"] {
+        assert!(findings(&got, check).is_empty());
+        assert_eq!(got.summary[check].omitted, 0);
+    }
+    assert!(got.remark.is_some());
+}
+
+#[test]
+fn module_names_and_counts() {
+    let s = standard();
+    let name = |n: usize, c: char| {
+        vec![Module {
+            name: c.to_string().repeat(n),
+            start: Some(1),
+        }]
+    };
+    assert!(check_base(&s, Some(&name(64, 'a'))).is_ok());
+    let e = check_base(&s, Some(&name(65, 'a'))).unwrap_err();
+    assert_eq!(
+        (e.error, e.field.as_deref()),
+        ("colors.too_large", Some("modules[0].name"))
+    );
+    // characters are counted, not bytes: 64 characters of two bytes each
+    let wide = name(64, 'ä');
+    assert_eq!(wide[0].name.len(), 128);
+    assert!(check_base(&s, Some(&wide)).is_ok());
+    assert!(check_base(&s, Some(&modules(200, |i| i as i64))).is_ok());
+    let e = check_base(&s, Some(&modules(201, |i| i as i64))).unwrap_err();
+    assert_eq!(e.error, "colors.too_large");
+
+    // a signal scheme checks the limits but does not evaluate the modules
+    let g = Scheme::Signal(signal());
+    let e = check(&g, Some(&s), Some(&modules(201, |i| i as i64))).unwrap_err();
+    assert_eq!(e.error, "colors.too_large");
+    let e = check(&g, Some(&s), Some(&name(65, 'a'))).unwrap_err();
+    assert_eq!(e.error, "colors.too_large");
+    let two = check(&g, Some(&s), Some(&modules(2, |i| i as i64))).unwrap();
+    let none = check(&g, Some(&s), None).unwrap();
+    assert_eq!(two, none);
+    assert!(two.skipped.is_empty());
+    assert_eq!(two.modules_without_start, None);
+}
+
+/// The wiring of a text color given by value: `disabled` with `by: "value"` outside sRGB is a
+/// notated value and gives a warning, not a note.
+#[test]
+fn clipping_of_a_text_color_by_value() {
+    let mut s = own(standard());
+    let row = text_row_mut(&mut s, "disabled", "dark");
+    (row.by, row.l, row.c) = ("value".into(), Some(0.5), 0.5);
+    let r = resolve(&s, None).unwrap();
+    assert!(r.clipped.iter().any(|c| c.place == "text dark disabled"));
+    let chk = check_base(&s, None).unwrap();
+    let got: Vec<_> = findings(&chk, "clip.text")
+        .into_iter()
+        .map(|f| (f.place.as_str(), f.level, f.mode))
+        .collect();
+    assert_eq!(got, [("text dark disabled", Level::Warning, Some("dark"))]);
+}
+
+/// An invalid scheme together with too many modules: both kinds report the error of the scheme.
+#[test]
+fn scheme_errors_come_before_module_errors() {
+    let mods = modules(201, |i| i as i64);
+    let mut b = own(standard());
+    b.shade_rules.pop();
+    let e = check(&Scheme::Base(b), None, Some(&mods)).unwrap_err();
+    assert_eq!(e.error, "colors.rules");
+    let mut g = own_signal();
+    g.classes.pop();
+    let e = check(&Scheme::Signal(g), Some(&standard()), Some(&mods)).unwrap_err();
+    assert_eq!(e.error, "colors.signal_classes");
+}
+
+/// The limit itself: exactly 100 findings of a check are all listed, 101 leave one out.
+#[test]
+fn hundred_and_hundred_and_one() {
+    // 14 modules on one number (91 pairs), then groups on other numbers adding 9 or 10 pairs
+    let groups = |sizes: &[usize]| {
+        let mut v = Vec::new();
+        for (g, &n) in sizes.iter().enumerate() {
+            for _ in 0..n {
+                let i = v.len();
+                v.push(module(&format!("m{i:03}"), Some(g as i64 * 6)));
+            }
+        }
+        v
+    };
+    let hundred = groups(&[14, 4, 3]); // 91 + 6 + 3
+    let got = check_base(&standard(), Some(&hundred)).unwrap();
+    assert_eq!(findings(&got, "start.same").len(), 100);
+    assert_eq!(got.summary["start.same"].warning, 100);
+    assert_eq!(got.summary["start.same"].omitted, 0);
+    let hundred_one = groups(&[14, 5]); // 91 + 10
+    let got = check_base(&standard(), Some(&hundred_one)).unwrap();
+    let same = findings(&got, "start.same");
+    assert_eq!(same.len(), 100);
+    assert_eq!(got.summary["start.same"].warning, 101);
+    assert_eq!(got.summary["start.same"].omitted, 1);
+    // in the order of the pairs, the last pair m017(6)/m018(6) is the one left out
+    assert_eq!(same[99].place, "m016(6)/m018(6)");
+    assert!(same.iter().all(|f| f.place != "m017(6)/m018(6)"));
+}
+
+/// The selection, checked without repeating its rule: no omitted finding is worse than a listed
+/// one, and a small case computed by hand.
+#[test]
+fn listed_findings_are_the_worst() {
+    let six = with_length(6);
+    let mods = modules(200, |i| (i * 7 % 11) as i64);
+    let res = resolve_base(&six).unwrap();
+    let all = checks::check_base_listing(&res, Some(&mods), usize::MAX);
+    let got = checks::check_base(&res, Some(&mods));
+    for check in ["start.near", "start.distance", "cvd.start"] {
+        let listed: Vec<_> = findings(&got, check);
+        let key = |f: &Finding| (f.level, f.value);
+        let shown: std::collections::BTreeSet<String> =
+            listed.iter().map(|f| f.place.clone()).collect();
+        let omitted: Vec<_> = findings(&all, check)
+            .into_iter()
+            .filter(|f| !shown.contains(&f.place))
+            .collect();
+        assert_eq!(omitted.len(), got.summary[check].omitted, "{check}");
+        if let (Some(worst_omitted), Some(best_listed)) = (
+            omitted
+                .iter()
+                .map(|f| key(f))
+                .min_by(|a, b| a.partial_cmp(b).unwrap()),
+            listed
+                .iter()
+                .map(|f| key(f))
+                .max_by(|a, b| a.partial_cmp(b).unwrap()),
+        ) {
+            assert!(best_listed <= worst_omitted, "{check}");
+        }
+    }
+    // by hand: three modules at 0, 1, 2; start.near has distances 1, 2, 1. Listing two keeps the
+    // pairs at distance 1, in the order of the pairs, and leaves out a(0)/c(2)
+    let three = [
+        module("a", Some(0)),
+        module("b", Some(1)),
+        module("c", Some(2)),
+    ];
+    let res = resolve_base(&standard()).unwrap();
+    let r = checks::check_base_listing(&res, Some(&three), 2);
+    let near: Vec<_> = findings(&r, "start.near")
+        .into_iter()
+        .map(|f| (f.place.as_str(), f.value))
+        .collect();
+    assert_eq!(near, [("a(0)/b(1)", 1.0), ("b(1)/c(2)", 1.0)]);
+    assert_eq!(r.summary["start.near"].omitted, 1);
+    assert_eq!(r.summary["start.near"].warning, 3);
 }

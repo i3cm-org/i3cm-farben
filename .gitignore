@@ -1,1 +1,3 @@
 /ops/target/
+/test/ui/node_modules/
+/test/ui/generated/

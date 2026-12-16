@@ -1,6 +1,7 @@
 # CI of the colors module, from the shared template of i3cm-org/.github. Checks every push:
 # cargo fmt, clippy, build and tests of the Rust workspace in ops/ (today the crate colors-logic
-# with the color rules, resolution and checks). The declarative part (i3cm/, typecat), the
+# with the color rules, resolution and checks), and in the job types the TypeScript result types
+# in i3cm/ui against the snapshots of the library. The declarative part (typecat), the
 # WebAssembly component and the release job follow with them; then this becomes kind: module.
 name: ci
 
@@ -24,6 +25,25 @@ jobs:
       # the logic library must also build for the component target
       rust-targets: wasm32-wasip2
       build-command: "cargo build --locked --workspace && cargo build --locked -p colors-logic --target wasm32-wasip2 --release"
-      # no internal register numbers anywhere in code, data, reference values and documentation
-      # (add i3cm/ once the declarative part exists)
-      lint-command: "! grep -rnIE --exclude-dir=target '\\b(DEC|SPEC|EA|KW|A|T|F|O|D)-[0-9]+' ops docs README.md"
+      # no internal register numbers anywhere in code, data, reference values, types, tests and
+      # documentation
+      lint-command: "! grep -rnIE --exclude-dir=target --exclude-dir=node_modules --exclude-dir=generated '\\b(DEC|SPEC|EA|KW|A|T|F|O|D)-[0-9]+' ops docs README.md i3cm test"
+
+  # the result types (i3cm/ui/resolved.ts): every snapshot of check and resolve fits its type,
+  # every falsified copy in test/ui/negative.ts is rejected
+  types:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: test/ui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node generate.mjs
+      - run: npx tsc --noEmit -p .

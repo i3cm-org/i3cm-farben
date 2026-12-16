@@ -7,15 +7,22 @@
 //! number or class, role, ground and mode. Checks per pair (`start.distance`, `cvd.start`,
 //! `signal.distance`, `signal.cvd`) report at most one finding per pair and check: the smallest
 //! value over the modes and views of the check, with the mode and view where it occurs.
+//!
+//! The four start-number checks list at most [`START_LISTED`] findings each, the worst ones; the
+//! summary still counts all of them and names the rest as `omitted`.
 
 use std::collections::BTreeMap;
 
 use serde::Serialize;
 
-use crate::base::{BaseResult, CLIP_REPORT, DISABLED_MIN, FILLED, Mode, ModeResult, TEXT_MIN};
+use crate::base::{
+    BaseResult, CLIP_REPORT, Clip, ClipKind, DISABLED_MIN, FILLED, Mode, ModeResult, TEXT_MIN,
+};
 use crate::color::{Rgb, contrast, delta_e};
 use crate::num::{round_to, sum};
-use crate::signal::{SIGNAL_COLOR_MIN, SIGNAL_DISTANCE_MIN, SIGNAL_TEXT_SEARCH, SignalResult};
+use crate::signal::{
+    SIGNAL_COLOR_MIN, SIGNAL_DISTANCE_MIN, SIGNAL_TEXT_SEARCH, SignalResult, signal_clips,
+};
 
 pub const SURFACE_PAPER_MIN: f64 = 2.0;
 pub const SELECTED_SURFACE_MIN: f64 = 5.0;
@@ -26,6 +33,10 @@ pub const START_WARNING: f64 = 3.0;
 pub const START_NOTE: f64 = 7.0;
 /// With more active modules than this, color alone may no longer tell them apart.
 pub const MODULES_BY_COLOR: usize = 6;
+/// Most findings listed per start-number check; the summary counts all.
+pub const START_LISTED: usize = 100;
+/// The checks per pair of modules, whose findings grow with the square of the modules.
+pub const START_CHECKS: [&str; 4] = ["start.same", "start.near", "start.distance", "cvd.start"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -57,7 +68,8 @@ pub fn classify(check: &str, view: &str, value: f64) -> Option<(Level, f64)> {
         "start.distance" | "cvd.start" => {
             below(START_WARNING, Level::Warning).or_else(|| below(START_NOTE, Level::Note))
         }
-        "clip.base" => above(CLIP_REPORT, Level::Warning),
+        // clip.text gives a note instead where the rule found the value (see clip_level)
+        "clip.base" | "clip.text" | "clip.signal" => above(CLIP_REPORT, Level::Warning),
         "clip.shade" => above(CLIP_REPORT, Level::Note),
         "signal.color" => below(SIGNAL_COLOR_MIN, Level::Violation),
         "signal.distance" => below(SIGNAL_DISTANCE_MIN, Level::Warning),
@@ -74,7 +86,32 @@ pub fn level(check: &str, view: &str, value: f64) -> Option<(Level, f64)> {
 
 /// Whether a higher value is worse (steps, clipping); for all other checks a lower one is.
 fn higher_is_worse(check: &str) -> bool {
-    matches!(check, "neighbor.step" | "clip.base" | "clip.shade")
+    matches!(
+        check,
+        "neighbor.step" | "clip.base" | "clip.shade" | "clip.text" | "clip.signal"
+    )
+}
+
+/// The check of a clipping, from its kind (never from the text of the place).
+pub fn clip_check(kind: ClipKind) -> &'static str {
+    match kind {
+        ClipKind::Base => "clip.base",
+        ClipKind::Shade => "clip.shade",
+        ClipKind::Paper | ClipKind::Text { .. } => "clip.text",
+        ClipKind::Signal => "clip.signal",
+    }
+}
+
+/// Check, level and limit of a finding for a clipping of `cut`; `None`: no finding. Notated
+/// colors give a warning; a shade, the row hover and a text color the rule found give a note.
+pub fn clip_level(kind: ClipKind, cut: f64) -> Option<(&'static str, Level, f64)> {
+    let check = clip_check(kind);
+    let (level, limit) = level(check, "normal", cut)?;
+    let level = match kind {
+        ClipKind::Text { by_rule: true } => Level::Note,
+        _ => level,
+    };
+    Some((check, level, limit))
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -113,6 +150,13 @@ pub struct Summary {
     pub note: usize,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub worst: Vec<Worst>,
+    /// findings counted here but not listed (start-number checks only)
+    #[serde(skip_serializing_if = "is_zero")]
+    pub omitted: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 /// Mean and largest step around the wheel in one mode and view.
@@ -201,13 +245,18 @@ impl CheckResult {
     }
 
     fn add(&mut self, f: Finding) {
+        self.tally(&f);
+        self.findings.push(f);
+    }
+
+    /// Counts a finding in the summary without listing it.
+    fn tally(&mut self, f: &Finding) {
         let s = self.summary.entry(f.check).or_default();
         match f.level {
             Level::Violation => s.violation += 1,
             Level::Warning => s.warning += 1,
             Level::Note => s.note += 1,
         }
-        self.findings.push(f);
     }
 
     /// Observes a value and adds the finding the threshold table gives for it.
@@ -269,7 +318,7 @@ fn digits(check: &str) -> u32 {
     match check {
         "surface.paper" | "surface.selected" | "neighbor.step" | "start.distance" | "cvd.start"
         | "signal.distance" | "signal.cvd" => 1,
-        "clip.base" | "clip.shade" => 5,
+        "clip.base" | "clip.shade" | "clip.text" | "clip.signal" => 5,
         "start.near" | "start.same" => 0,
         _ => 2,
     }
@@ -369,6 +418,16 @@ fn pair_finding(
 
 /// Checks a resolved base scheme. `modules: None` skips the start-number checks.
 pub fn check_base(res: &BaseResult, modules: Option<&[Module]>) -> CheckResult {
+    check_base_listing(res, modules, START_LISTED)
+}
+
+/// [`check_base`] with another limit of listed findings per start-number check (`usize::MAX`
+/// lists all).
+pub(crate) fn check_base_listing(
+    res: &BaseResult,
+    modules: Option<&[Module]>,
+    listed: usize,
+) -> CheckResult {
     let mut r = CheckResult::new();
     let len = res.light.colors.len();
     for m in [&res.light, &res.dark] {
@@ -523,39 +582,44 @@ pub fn check_base(res: &BaseResult, modules: Option<&[Module]>) -> CheckResult {
         r.views.insert(m.mode.name(), sims);
     }
     // clipping
-    r.touch("clip.base");
-    r.touch("clip.shade");
-    for c in &res.clipped {
-        let mut parts = c.place.splitn(3, ' ');
-        let (_, mode_name, what) = (
-            parts.next(),
-            parts.next().unwrap_or(""),
-            parts.next().unwrap_or(""),
-        );
-        let mode = if mode_name == "dark" {
-            Mode::Dark
-        } else {
-            Mode::Light
-        };
-        let check = if what == "base" {
-            "clip.base"
-        } else {
-            "clip.shade"
-        };
-        r.measure(check, Some(mode), "normal", || c.place.clone(), c.cut, None);
+    for check in ["clip.base", "clip.shade", "clip.text"] {
+        r.touch(check);
     }
+    clip_findings(&mut r, &res.clipped);
     // start numbers of the installed modules
     match modules {
         None => r.skipped.push("modules"),
-        Some(mods) => start_checks(&mut r, res, mods, len),
+        Some(mods) => start_checks(&mut r, res, mods, len, listed),
     }
     r.finish()
 }
 
-fn start_checks(r: &mut CheckResult, res: &BaseResult, mods: &[Module], len: usize) {
-    for check in ["start.same", "start.near", "start.distance", "cvd.start"] {
+/// One finding per reported clipping; check and level follow the kind of the entry.
+fn clip_findings(r: &mut CheckResult, clips: &[Clip]) {
+    for c in clips {
+        let check = clip_check(c.kind);
+        r.observe(check, Some(c.mode), "normal", c.cut);
+        if let Some((check, level, limit)) = clip_level(c.kind, c.cut) {
+            r.add(finding(
+                check,
+                level,
+                Some(c.mode),
+                "normal",
+                c.place.clone(),
+                c.cut,
+                Some(limit),
+                None,
+            ));
+        }
+    }
+}
+
+fn start_checks(r: &mut CheckResult, res: &BaseResult, mods: &[Module], len: usize, listed: usize) {
+    for check in START_CHECKS {
         r.touch(check);
     }
+    // the findings are collected in the order of the pairs and listed afterwards
+    let mut all = CheckResult::new();
     let with: Vec<(&str, usize)> = mods
         .iter()
         .filter_map(|m| {
@@ -573,12 +637,14 @@ fn start_checks(r: &mut CheckResult, res: &BaseResult, mods: &[Module], len: usi
         .iter()
         .map(|&m| (0..4).map(|v| wheel(res.mode(m), v)).collect())
         .collect();
-    for (i, &(na, a)) in with.iter().enumerate() {
-        for &(nb, b) in &with[i + 1..] {
-            let place = format!("{na}({a})/{nb}({b})");
+    // the place names the pair by index while collecting; only listed findings get the module
+    // names, so the intermediate findings stay small whatever the length of the names
+    for (i, &(_, a)) in with.iter().enumerate() {
+        for (j, &(_, b)) in with.iter().enumerate().skip(i + 1) {
+            let place = format!("{i}/{j}");
             if a == b {
                 // the same number: start.same only, the other three checks drop out for the pair
-                r.add(finding(
+                all.add(finding(
                     "start.same",
                     Level::Warning,
                     None,
@@ -591,7 +657,7 @@ fn start_checks(r: &mut CheckResult, res: &BaseResult, mods: &[Module], len: usi
                 continue;
             }
             let d = circular(a, b, len);
-            r.measure(
+            all.measure(
                 "start.near",
                 None,
                 "normal",
@@ -603,12 +669,61 @@ fn start_checks(r: &mut CheckResult, res: &BaseResult, mods: &[Module], len: usi
                 .into_iter()
                 .zip(&wheels)
                 .map(|(m, w)| (m, VIEWS[0], delta_e(w[0][a], w[0][b])));
-            pair_finding(r, "start.distance", || place.clone(), normal);
+            pair_finding(&mut all, "start.distance", || place.clone(), normal);
             let cvd = Mode::BOTH
                 .into_iter()
                 .zip(&wheels)
                 .flat_map(|(m, w)| (1..4).map(move |v| (m, VIEWS[v], delta_e(w[v][a], w[v][b]))));
-            pair_finding(r, "cvd.start", || place, cvd);
+            pair_finding(&mut all, "cvd.start", || place, cvd);
+        }
+    }
+    let name = |place: &str| {
+        let (i, j) = place.split_once('/').expect("pair index");
+        let (i, j): (usize, usize) = (i.parse().expect("index"), j.parse().expect("index"));
+        let ((na, a), (nb, b)) = (with[i], with[j]);
+        format!("{na}({a})/{nb}({b})")
+    };
+    list_start_findings(r, all, listed, name);
+}
+
+/// Moves the start-number findings into the result: summary and worst values over all of them,
+/// in `findings` at most `listed` per check, the worst ones (by level, then rounded value, then
+/// the order of the pairs; `start.same` by the order of the pairs only), in the order of the pairs.
+fn list_start_findings(
+    r: &mut CheckResult,
+    all: CheckResult,
+    listed: usize,
+    name: impl Fn(&str) -> String,
+) {
+    for (check, s) in all.summary {
+        let into = r.summary.entry(check).or_default();
+        for w in s.worst {
+            into.worst.push(w);
+        }
+    }
+    let mut keep = vec![false; all.findings.len()];
+    for check in START_CHECKS {
+        let mut order: Vec<usize> = (0..all.findings.len())
+            .filter(|&i| all.findings[i].check == check)
+            .collect();
+        if check != "start.same" {
+            // stable: equal level and value keep the order of the pairs
+            order.sort_by(|&a, &b| {
+                let (fa, fb) = (&all.findings[a], &all.findings[b]);
+                fa.level.cmp(&fb.level).then(fa.value.total_cmp(&fb.value))
+            });
+        }
+        for &i in order.iter().take(listed) {
+            keep[i] = true;
+        }
+        let omitted = order.len().saturating_sub(listed);
+        r.summary.entry(check).or_default().omitted = omitted;
+    }
+    for (mut f, k) in all.findings.into_iter().zip(keep) {
+        r.tally(&f);
+        if k {
+            f.place = name(&f.place);
+            r.findings.push(f);
         }
     }
 }
@@ -622,6 +737,7 @@ fn signal_view(k: &SignalResult, mode: Mode, view: usize) -> Rgb {
 pub fn check_signal(classes: &[SignalResult]) -> CheckResult {
     let mut r = CheckResult::new();
     for check in [
+        "clip.signal",
         "signal.color",
         "signal.text",
         "signal.distance",
@@ -699,5 +815,6 @@ pub fn check_signal(classes: &[SignalResult]) -> CheckResult {
             pair_finding(&mut r, "signal.cvd", place, cvd);
         }
     }
+    clip_findings(&mut r, &signal_clips(classes));
     r.finish()
 }

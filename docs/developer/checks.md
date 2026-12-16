@@ -47,6 +47,9 @@ The column "Finding if" names the condition under which a finding is reported.
 | `cvd.start` | the same | 3 to below 7 | `note` |
 | `clip.base` | [clipping](color-rules.md#clipping) of a notated base color (light or dark) | reduction above 0.002 | `warning` |
 | `clip.shade` | clipping of a shade or of `rowHover` | reduction above 0.002 | `note` |
+| `clip.text` | clipping of the paper or of a notated text color (`text`, `inverse`; `muted` and `disabled` with `by: "value"`), per mode | reduction above 0.002 | `warning` |
+| `clip.text` | clipping of `muted` or `disabled` found by the rule (`by: "rule"`) | reduction above 0.002 | `note` |
+| `clip.signal` | clipping of a signal color, light or dark (derived or locked); signal schemes only | reduction above 0.002 | `warning` |
 | `signal.color` | signal color against paper | below 3.0:1 (WCAG 1.4.11; proposed, see [the open question](color-rules.md#signal-scheme)) | `violation` |
 | `signal.text` | signal text on paper and on signal surface | below 4.5:1 | `violation` |
 | `signal.text` | the search found no candidate and the last one is below 4.5:1 on paper or on the signal surface | `limit` 4.5 | `violation`, `where: "<class> rule"` |
@@ -68,6 +71,7 @@ gives eight combinations of mode and view.
 - **`neighbor.step`:** at most one finding per mode and view, the largest step with its place.
 - **Checks per pair** (`start.distance`, `cvd.start`, `signal.distance`, `signal.cvd`): at most one finding per pair and check. It carries the smallest value over the modes and views of the row above, together with the `mode` and `view` in which it occurs; if several are equally small, light comes before dark, then `deut`, `prot`, `trit`. With eight modules that is at most 28 findings per check, not 28 per mode and view.
 - **Same start number:** only `start.same` reports for that pair; `start.near`, `start.distance` and `cvd.start` are dropped for it.
+- **At most 100 per start-number check:** `start.same`, `start.near`, `start.distance` and `cvd.start` list at most 100 findings each, the worst ones: by level (`violation`, `warning`, `note`), then by the value as shown in the finding (smallest first), then in the order of the pairs; for `start.same` the order of the pairs alone decides. The listed findings keep the order of the pairs. The summary still counts all findings and computes `worst` over all pairs; `omitted` names how many are not listed. 100 covers every pair of 14 modules. All other checks are bounded by the 48 numbers and 16 classes and are not limited.
 - **`summary`:** names per check the number of findings per level and, in the list `worst`, the worst value per mode and view. `start.same` and `start.near` do not depend on the mode; `start.near` appears there with the view `normal` and without a mode. Values are named even when they cause no finding.
 
 The shape of the result and the forms of `where` are described in [operations.md](operations.md#check).
@@ -84,20 +88,24 @@ The shape of the result and the forms of `where` are described in [operations.md
   - If the list of modules is not available, the four checks are `skipped` rather than passed ([`check`](operations.md#check)).
   - With more than six active modules, the result says in `remark` that color alone may no longer tell them apart and that icon and name do.
 - **Color vision deficiencies:** the `main` page shows the wheel and the signal classes in all four views. The colors of the deficiency views come from the field `views` of the check result, because the browser computes nothing.
-- **Clipping:** every value clipped by more than 0.002 gives a finding; its `value` is the reduction of C. The [`resolve`](operations.md#resolve) result lists the same values in `clipped` with their place, the target C and the actual C. The page marks clipped fields.
+- **Clipping:** every value clipped by more than 0.002 gives a finding; its `value` is the reduction of C. The level follows the value rounded to five decimals: a reduction just above 0.002 that rounds to 0.002 is listed in `clipped` and named in `worst`, but gives no finding. The [`resolve`](operations.md#resolve) result lists the same values in `clipped` with their place, the target C and the actual C. The page marks clipped fields.
+  - Base colors and signal colors give a `warning`, also where they are derived for dark mode: they are the colors that make up the scheme.
+  - The paper and the notated text colors give a `warning` too (`clip.text`). A gray that the rule for `muted` or `disabled` found gives only a `note`: the rule picked it among clipped 8-bit candidates for its contrast, so the reduction changes nothing the rule promises. If the rule found no value, the role takes the color `text`, which is not reported again.
 
 ## Known gaps
 
-- **Clipping outside the wheel:** clipping is reported for base colors, shades and `rowHover`. Clipping of signal colors, of the paper and of the text colors is not reported yet.
-- **Many modules:** the start-number checks work on pairs, so the result grows quickly with the number of modules (up to three findings per pair, one each from `start.near`, `start.distance` and `cvd.start`; 200 modules are 19,900 pairs). No limit below the 200 entries of `modules` is applied yet.
 - **Signal scheme without a base scheme:** if no `base` is named, the logic library currently checks a signal scheme against the built-in `standard` scheme. Using the tenant's default instead needs the runtime component, which is not built yet.
 
 ## Built-in schemes
 
-None of the built-in schemes has a finding of level `violation`. This is part of the acceptance
-tests. Their smallest text contrasts lie between 4.52:1 and 4.67:1. Their largest neighbor step
-in the normal view is 11.0 (`duet`, light); under color vision deficiencies it stays below 12 as
-well (`duet`, light: 11.2, 11.9 and 11.5).
+None of the built-in schemes has a finding of level `violation`; this is part of the acceptance
+tests. The smallest text contrasts of the base schemes lie between 4.52:1 and 4.67:1. Their
+largest neighbor step in the normal view is 11.0 (`duet`, light); under color vision
+deficiencies it stays below 12 as well (`duet`, light: 11.2, 11.9 and 11.5).
+
+Paper and text colors of the built-in base schemes are not clipped. The signal scheme
+`signal-standard` has 13 findings `clip.signal` (`warning`) in 9 of its 16 classes, the largest
+a reduction of 0.06565 (`new`, dark); its notated values ask for more chroma than sRGB shows.
 
 With the agreed start numbers of the mandatory modules, `cvd.start` reports warnings in single
 built-in schemes ([details](color-rules.md#start-numbers-of-the-mandatory-modules)).
