@@ -1,6 +1,6 @@
 # i3cm-farben
 
-**Status.** Implemented so far: the pure logic library, the crate `colors-logic`. It resolves schemes to final values, checks them, validates their structure, clones them and determines the effective choice, with reference tests for every computed value. The TypeScript types of its results are checked against its snapshots. The runtime component (WebAssembly) and the user interface follow. See [Building](#building).
+**Status.** Implemented so far: the pure logic library, the crate `colors-logic`. It resolves schemes to final values, checks them, validates their structure, clones them and determines the effective choice, with reference tests for every computed value. The TypeScript types of its results are checked against its snapshots. The declarative module part is in place and checked with the kernel's `typecat`: the types, the manifest with start number, rooms, profiles and pages, the view `schemes`, and English and German texts. The runtime component (WebAssembly), the operations and hooks, and the content of the pages follow. See [Building](#building).
 
 **i3cm brings agentic work to systems of record.** AI agents are fast, flexible and productive. Business software has to be traceable, true to its data and reliable. i3cm joins the two. Every change is a transaction and creates a new version, nothing is overwritten, and every state can be traced and restored. That makes it safe to let agents work directly on the data a business depends on. The same base scales from one person's knowledge store to replacing an ERP.
 
@@ -45,9 +45,17 @@ built-in schemes in [`ops/logic/data/builtin.json`](ops/logic/data/builtin.json)
 [`ops/logic/tests/snapshot/`](ops/logic/tests/snapshot) pin the shape of the check and resolve
 results. CI also builds the crate for the component target `wasm32-wasip2`, and checks the
 TypeScript result types in [`i3cm/ui/resolved.ts`](i3cm/ui/resolved.ts) against these snapshots
-([`test/ui/`](test/ui): `npm ci`, `node generate.mjs`, `npx tsc --noEmit -p .`). The WebAssembly
-component, the declarative module part (types, pages, texts) and the user interface follow; the pages under
-[docs/](docs/README.md) describe the module as specified, including these parts.
+([`test/ui/`](test/ui): `npm ci`, `node generate.mjs`, `npx tsc --noEmit -p .`).
+
+The declarative part lives in [`i3cm/`](i3cm): the manifest [`module.ts`](i3cm/module.ts), the
+types in [`types/colors.ts`](i3cm/types/colors.ts), the view in
+[`aspects/colors.ts`](i3cm/aspects/colors.ts), the texts in [`i18n/`](i3cm/i18n) and the page
+templates in [`ui/colors.html`](i3cm/ui/colors.html). CI checks it with the kernel's `typecat`
+against kernel 0.12.6 (`node tools/typecat/typecat.mjs check types --module <this repo> --server none` in a
+checkout of the kernel; see the kernel's
+[module repos](https://github.com/i3cm-org/i3cm-base/blob/main/docs/developer/modules.md#building-against-the-kernel)).
+The WebAssembly component, the operations and hooks, and the content of the pages follow; the
+pages under [docs/](docs/README.md) describe the module as specified, including these parts.
 
 ## Documentation
 

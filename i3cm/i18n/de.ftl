@@ -1,0 +1,165 @@
+# Texts of the colors module (German). Keys as in en.ftl.
+
+colors-module-title = Farben
+
+## Types
+
+colors-Scheme-name = { $title }
+colors-Scheme-description = Farbschema
+colors-Scheme-colorModel-oklch = OKLCH
+colors-Scheme-derivation-srgb = sRGB
+colors-BaseScheme-name = { $title }
+colors-BaseScheme-description = Grundschema: ein Farbkreis, Abstufungsregeln, Papier und Textfarben
+colors-SignalScheme-name = { $title }
+colors-SignalScheme-description = Signalschema: die 16 Signalklassen mit Farbe und Icon
+colors-Logo-name = Logo
+colors-Logo-description = Logo eines Grundschemas
+colors-Config-name = Farbschemata des Mandanten
+colors-Config-description = Standardschema, erlaubte Alternativen, Signalschema und Kontrastschema des Mandanten
+colors-Settings-name = Farbeinstellungen
+colors-Settings-description = Schema, Modus und hoher Kontrast einer Person
+colors-Settings-mode-system = Wie das Gerät
+colors-Settings-mode-light = Hell
+colors-Settings-mode-dark = Dunkel
+
+## View
+
+colors-schemes--label-_name = Farbschemata
+colors-schemes--colors-BaseScheme-name = { $title }
+    .fallback = { $title } ({ $key })
+colors-schemes--colors-SignalScheme-name = { $title }
+    .fallback = { $title } ({ $key })
+colors-schemes--label-key = Schlüssel
+colors-schemes--label-family = Familie
+colors-schemes--label-title = Titel
+colors-schemes--label-edition = Ausgabe
+colors-schemes--label-builtin = Mitgeliefert
+colors-schemes--label-length = Zahl der Farben
+colors-schemes--label-origin = Geklont aus
+colors-schemes--label-logo = Logo
+colors-schemes--label-file = Datei
+colors-schemes--label-mediaType = Medientyp
+colors-schemes--label-size = Größe
+
+## Pages
+
+colors-page-main = Farbschemata
+colors-page-choice = Meine Farben
+colors-page-tenant = Farbschemata des Mandanten
+
+## Built-in schemes
+
+scheme-standard-title = Standard
+scheme-standard-summary = Kräftige, klare Farben; die Helligkeit läuft als Welle über den Kreis. Die Voreinstellung.
+scheme-office-title = Büro
+scheme-office-summary = Gedämpfte Farben mit wenig Buntheit und ruhigen Flächen.
+scheme-contrast-title = Kontrast
+scheme-contrast-summary = Größter Helligkeitsabstand über den Kreis; für Sehschwäche und helle Umgebungen.
+scheme-duet-title = Zweiklang
+scheme-duet-summary = Warme Töne auf der einen Seite des Kreises, kühle auf der anderen, als Kreis geschlossen.
+scheme-vivid-title = Lebhaft
+scheme-vivid-summary = Kräftige Arbeitsfarben, deren volle Töne hellen Text mit 4,5:1 tragen.
+scheme-rubric-title = Rubrik
+scheme-rubric-summary = Tiefe, gedeckte Drucktöne; ruhig und ernst.
+scheme-signal-standard-title = Signal Standard
+scheme-signal-standard-summary = Die 16 Signalklassen, jede mit eigenem Icon.
+
+## Signal classes
+
+signal-ok = OK
+signal-ok-meaning = Vorgang gelungen, Prüfung bestanden
+signal-done = Erledigt
+signal-done-meaning = Abgeschlossen, nichts mehr offen
+signal-approved = Freigegeben
+signal-approved-meaning = Von einer Person freigegeben
+signal-info = Info
+signal-info-meaning = Neutrale Mitteilung, nichts zu tun
+signal-new = Neu
+signal-new-meaning = Neu oder ungelesen: seit dem letzten Blick hinzugekommen
+signal-progress = In Arbeit
+signal-progress-meaning = Läuft gerade, Ergebnis folgt
+signal-warning = Warnung
+signal-warning-meaning = Ein Fehler droht, Handeln empfohlen
+signal-hint = Hinweis
+signal-hint-meaning = Sollte beachtet werden, kein Fehler
+signal-overdue = Überfällig
+signal-overdue-meaning = Frist verstrichen
+signal-error = Fehler
+signal-error-meaning = Vorgang gescheitert, Handeln nötig
+signal-critical = Kritisch
+signal-critical-meaning = Gefahr für Daten oder Sicherheit, sofort handeln
+signal-rejected = Abgelehnt
+signal-rejected-meaning = Abgewiesen, nicht weiter verfolgt
+signal-draft = Entwurf
+signal-draft-meaning = Noch nicht gültig, änderbar
+signal-waiting = Wartet
+signal-waiting-meaning = Wartet auf etwas oder jemanden
+signal-locked = Gesperrt
+signal-locked-meaning = Eingefroren oder gesperrt, nicht änderbar
+signal-neutral = Neutral
+signal-neutral-meaning = Ohne Zustand oder archiviert
+
+## Checks
+
+check-text-contrast = Textkontrast
+check-text-muted = Gedämpfter Text
+check-text-disabled = Deaktivierter Text
+check-surface-paper = Fläche gegen Papier
+check-surface-selected = Auswahl gegen Fläche
+check-border-contrast = Kontrast von Rand und Fokus
+check-neighbor-step = Schritte zwischen benachbarten Farben
+check-start-same = Gleiche Startnummer
+check-start-near = Startnummern nah beieinander
+check-start-distance = Abstand der Modulfarben
+check-cvd-start = Modulfarben bei Farbsehschwäche
+check-clip-base = Gekappte Grundfarbe
+check-clip-shade = Gekappte Abstufung
+check-clip-text = Gekapptes Papier oder gekappte Textfarbe
+check-clip-signal = Gekappte Signalfarbe
+check-signal-color = Signalfarbe gegen Papier
+check-signal-text = Kontrast des Signaltexts
+check-signal-distance = Abstand der Signalfarben
+check-signal-cvd = Signalfarben bei Farbsehschwäche
+
+## Errors
+
+error-builtin-readonly = Ein mitgeliefertes Schema lässt sich nicht ändern oder löschen, und ein eigenes Schema darf nicht die Merkmale eines mitgelieferten tragen.
+error-builtin-readonly-hint = Klone das Schema und ändere die Kopie; lass in einem eigenen Schema builtin auf false, edition auf 0 und supersedes leer, und halte family gleich key.
+error-key = Schlüssel oder Familie passen nicht zum Muster [a-z][a-z0-9-]* mit höchstens 64 Zeichen oder nicht zur Ausgabe.
+error-key-hint = Wähle einen Schlüssel aus Kleinbuchstaben, Ziffern und Bindestrichen, der mit einem Buchstaben beginnt.
+error-length = Die Zahl der Farben liegt nicht zwischen 6 und 48 oder passt nicht zu den Einträgen des Kreises.
+error-length-hint = Verwende 6 bis 48 Farben und setze die Länge auf ihre Zahl.
+error-value-range = Ein Wert liegt außerhalb seines Bereichs.
+error-value-range-hint = Berichtige den Wert so, dass er im Bereich seines Feldes liegt.
+error-value-enum = Ein Feld trägt einen unzulässigen Wert.
+error-value-enum-hint = Verwende einen der Werte, die das Feld zulässt.
+error-text-length = Ein Titel, eine Beschreibung oder ein Icon-Name ist zu lang, oder der Titel ist leer.
+error-text-length-hint = Kürze den Titel, die Beschreibung oder den Icon-Namen, oder gib dem Schema einen Titel.
+error-rules = Die Abstufungsregeln sind nicht genau muchLighter, lighter, slightlyLighter, slightlyDarker, darker und muchDarker, je einmal, oder eine Art passt nicht zu ihrem Namen.
+error-rules-hint = Behalte jede der sechs Abstufungsregeln einmal, mit der Art, die ihr Name sagt.
+error-texts = Die Textfarben sind unvollständig oder doppelt, oder die Rolle „text“ oder „inverse“ ist auf „nach Regel“ gestellt statt auf einen festen Wert.
+error-texts-hint = Gib jedem Modus die Rollen „text“, „inverse“, „muted“ und „disabled“ je einmal; nur „muted“ und „disabled“ dürfen der Regel folgen.
+error-lock = Ein Schloss ist ohne die drei Dunkel-Werte gesetzt, oder Dunkel-Werte stehen ohne Schloss.
+error-lock-hint = Setze das Schloss zusammen mit allen drei Dunkel-Werten, oder entferne beides.
+error-signal-classes = Das Signalschema hat nicht genau die 16 Signalklassen.
+error-signal-classes-hint = Behalte jede Klasse des geklonten Schemas; ändere nur Farben, Gruppen und Icons.
+error-signal-icon-duplicate = Zwei Signalklassen haben dasselbe Icon.
+error-signal-icon-duplicate-hint = Gib jeder Klasse ein eigenes Icon: Bei Farbsehschwäche unterscheidet das Icon die Klassen.
+error-logo-type = Das Logo ist weder PNG noch SVG, oder sein Medientyp passt nicht zum Inhalt.
+error-logo-type-hint = Lade eine PNG- oder SVG-Datei mit dem passenden Medientyp hoch.
+error-logo-size = Das Logo ist größer als 256 KiB.
+error-logo-size-hint = Lade eine kleinere Datei hoch.
+error-logo-svg = Das SVG-Logo enthält etwas Unzulässiges, etwa ein Skript, einen Verweis nach außen oder ein nicht erlaubtes Element.
+error-logo-svg-hint = Entferne den Teil, den die Meldung nennt, oder lade das Logo als PNG hoch.
+error-in-use = Das Schema ist in einer Konfiguration gewählt und lässt sich nicht löschen.
+error-in-use-hint = Wähle dort zuerst ein anderes Schema.
+error-config-scheme = Die Konfiguration nennt kein Grundschema als Standard, kein Signalschema oder ein Schema der falschen Art.
+error-config-scheme-hint = Wähle als Standard, als Alternativen und als Kontrastschema nur Grundschemata, als Signalschema ein Signalschema.
+error-not-allowed = Das gewählte Schema ist weder das Standardschema noch eine der erlaubten Alternativen.
+error-not-allowed-hint = Wähle das Standardschema oder eine der erlaubten Alternativen.
+error-format = Das Schema hat ein Datenformat, das neuer ist als diese Version des Moduls.
+error-format-hint = Aktualisiere das Modul auf eine Version, die dieses Format liest.
+error-too-large = Die Eingabe ist zu groß.
+error-too-large-hint = Sende eine kleinere Definition, weniger Module oder kürzere Modulnamen.
+error-no-access = Die gewählten Schemata sind nicht lesbar.
+error-no-access-hint = Bitte einen Mandantenverwalter um das Profil colors:reader.

@@ -1,6 +1,6 @@
 # 0012 — A logo is part of a base scheme and is a PNG image
 
-- Status: proposed
+- Status: proposed; item 2 superseded by [0019](0019-logos-may-also-be-checked-svg.md)
 - Date: 2026-12-06
 
 ## Context

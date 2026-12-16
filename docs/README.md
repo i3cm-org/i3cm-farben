@@ -5,8 +5,10 @@ Reference documentation of the `colors` module of i3cm.
 **Status.** These pages describe the module as specified. Implemented so far is the
 pure logic library, the crate `colors-logic` ([code layout](architecture.md#code-layout)): resolution,
 checks, structural validation, cloning and the effective choice, with reference tests, and the
-TypeScript types of the results (`i3cm/ui/resolved.ts`). The runtime component, the types as
-kernel objects, the operations over HTTP and the pages follow.
+TypeScript types of the results (`i3cm/ui/resolved.ts`). The declarative module part is in place:
+the [types](developer/types.md), the [manifest](developer/types.md#manifest) with start number,
+rooms, profiles, carrier and pages, the [view](developer/types.md#view) and the texts. The runtime
+component, the operations over HTTP, the hooks and the content of the pages follow.
 
 ## Where to start
 

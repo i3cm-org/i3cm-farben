@@ -78,7 +78,7 @@ The shape of the result and the forms of `where` are described in [operations.md
 
 ## What each check reports
 
-- **Text and surfaces:** each finding names the number, the mode, the role, the applying text color and the value. On `surface`, `selected`, `header` and `rowHover` `text.contrast` can never report, because the applying text color always reaches 4.5:1 there (pure black or white at least 4.58:1); a finding can only come from text in module color and, in own schemes with unusual values, from `hover` and `pressed`.
+- **Text and surfaces:** each finding names the number, the mode, the role, the applying text color and the value. On `surface`, `selected`, `header` and `rowHover` `text.contrast` can never report, because the applying text color always reaches 4.5:1 there (pure black or white at least 4.58:1); a finding can only come from text in module color and, in custom schemes with unusual values, from `hover` and `pressed`.
 - **Neighbor step:** shows whether the wheel is ordered by similarity and closed. The result always names the mean step and the largest step with its place, per mode and view (field `neighbor`). A finding is reported only for a largest step above 12: as `warning` in the normal view, as `note` in a deficiency view.
 - **Start numbers:**
   - Each module's start number comes from its manifest, never from the scheme. Every module sets its own number; the mandatory modules use an [agreed assignment](color-rules.md#start-numbers-of-the-mandatory-modules).

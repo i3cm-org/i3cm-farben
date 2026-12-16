@@ -1,13 +1,18 @@
 # CI of the colors module, from the shared template of i3cm-org/.github. Checks every push:
-# cargo fmt, clippy, build and tests of the Rust workspace in ops/ (today the crate colors-logic
-# with the color rules, resolution and checks), and in the job types the TypeScript result types
-# in i3cm/ui against the snapshots of the library. The declarative part (typecat), the
-# WebAssembly component and the release job follow with them; then this becomes kind: module.
+# typecat over the declarative part in i3cm/ (types, manifest, profiles, pages, view, texts)
+# against the kernel it is built against; cargo fmt, clippy, build and tests of the Rust workspace
+# in ops/ (today the crate colors-logic with the color rules, resolution and checks); and in the
+# job types the TypeScript result types in i3cm/ui against the snapshots of the library. On a
+# version tag v<x.y.z> the shared workflow also packs the module (unsigned) and the job release
+# signs and publishes that package. Until the WebAssembly component exists the package holds the
+# declarative part only (module-wasm: none) and its version is the tag's; `version` in
+# i3cm/module.ts and the Cargo workspace version are kept equal to it.
 name: ci
 
 on:
   push:
     branches: ["**"]
+    tags: ["v[0-9]*"]
   workflow_dispatch:                   # manual re-run of the checks
 
 permissions:
@@ -15,19 +20,45 @@ permissions:
 
 jobs:
   ci:
-    uses: i3cm-org/.github/.github/workflows/push.yml@29bc570e83d6ad6dc507e58fe564dd6b85eaf7f2
+    uses: i3cm-org/.github/.github/workflows/push.yml@c28463cb306a7dd2fea38e144854d3ebaad2bfa5
     with:
-      kind: rust-workspace
+      kind: module
       cargo-dir: ops
-      public: false
+      public: true                       # public repository: never the self-hosted runners
       tag-runner: github
       rust-toolchain: stable
+      typecat: true
+      # The kernel the module is built against: the commit of the tag v0.12.6 of i3cm-org/i3cm-base
+      # (base:ModuleConfig, base:PersonSettings, color.start, pages per level). Move it on purpose,
+      # never to a moving branch.
+      kernel-ref: 114a680486b83d58c07979291dc8bb4e724f5611        # v0.12.6
       # the logic library must also build for the component target
       rust-targets: wasm32-wasip2
+      # no component yet: a tag packs types, manifest, view, texts and page templates without WASM
+      module-wasm: none
       build-command: "cargo build --locked --workspace && cargo build --locked -p colors-logic --target wasm32-wasip2 --release"
       # no internal register numbers anywhere in code, data, reference values, types, tests and
       # documentation
       lint-command: "! grep -rnIE --exclude-dir=target --exclude-dir=node_modules --exclude-dir=generated '\\b(DEC|SPEC|EA|KW|A|T|F|O|D)-[0-9]+' ops docs README.md i3cm test"
+
+  # Tag pushes only (the shared workflow checks the tag and that its commit is on main): signs the
+  # package built by the job ci, attaches it to the tag's release and uploads it to the registry.
+  release:
+    needs: ci
+    if: github.ref_type == 'tag' && github.event_name == 'push'
+    uses: i3cm-org/.github/.github/workflows/release.yml@c28463cb306a7dd2fea38e144854d3ebaad2bfa5
+    permissions:
+      contents: write
+      packages: write                  # requested by the image jobs of the shared release workflow
+    with:
+      kind: module
+      package-name: colors
+      package-sha256: ${{ needs.ci.outputs.package-sha256 }}
+      package-artifact: ${{ needs.ci.outputs.package-artifact }}
+      tuf-entry: false
+    secrets:
+      I3CM_SIGNING_KEY: ${{ secrets.I3CM_SIGNING_KEY }}
+      I3CM_REGISTRY_TOKEN: ${{ secrets.I3CM_REGISTRY_TOKEN }}
 
   # the result types (i3cm/ui/resolved.ts): every snapshot of check and resolve fits its type,
   # every falsified copy in test/ui/negative.ts is rejected

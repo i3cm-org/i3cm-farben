@@ -32,14 +32,14 @@ A color scheme is either a base scheme or a signal scheme; the kind is the subty
 | Attribute | Type | Meaning |
 |---|---|---|
 | `key` | `string`, indexed, unique in the room | technical name, `[a-z][a-z0-9-]*`, at most 64 characters. For a built-in scheme it is `<family>-<edition>` (`standard-1`) |
-| `family` | `string`, indexed | name of the scheme family (`standard`); several editions of a built-in scheme share it; for own schemes equal to `key` ([decision 0018](../decisions/0018-families-and-editions.md)) |
+| `family` | `string`, indexed | name of the scheme family (`standard`); several editions of a built-in scheme share it; for custom schemes equal to `key` ([decision 0018](../decisions/0018-families-and-editions.md)) |
 | `title` | `string`, indexed | display name, 1 to 120 characters |
 | `summary?` | `Text<"MD">` | description, at most 4,000 characters |
 | `colorModel` | `Enum<"oklch">` | color model of the notated values |
 | `derivation` | `Enum<"srgb">` | target space of the derived values |
 | `format` | `Int` | version of the data format, currently 1 (see [operation](../operator/README.md#upgrades)) |
 | `builtin` | `boolean`, indexed | built in and read-only |
-| `edition` | `Int` | edition of a built-in scheme, 1 or higher (`colors.value_range` otherwise); 0 for own schemes |
+| `edition` | `Int` | edition of a built-in scheme, 1 or higher (`colors.value_range` otherwise); 0 for custom schemes |
 | `origin?` | `Ref<Scheme, "clones">` | the scheme this one was cloned from |
 | `supersedes?` | `Ref<Scheme, "supersededBy", "0..1">` | the previous edition of the same built-in scheme |
 
@@ -182,16 +182,26 @@ too, although only a base scheme evaluates the list.
 
 ## `colors:Logo`
 
-A logo belongs to a base scheme (see [decision 0012](../decisions/0012-logo-as-png-part-of-the-scheme.md)).
+A logo belongs to a base scheme (see [decision 0012](../decisions/0012-logo-as-png-part-of-the-scheme.md);
+the allowed formats are those of [decision 0019](../decisions/0019-logos-may-also-be-checked-svg.md)).
 
 | Attribute | Type | Meaning |
 |---|---|---|
 | content | file (`@hasContent`) | the image |
 | `scheme` | `Ref<BaseScheme, "logo", "0..1">`, part of the scheme | the scheme it belongs to; at most one logo per scheme |
 
-- Only `image/png` up to 256 KiB is allowed. The content must start with the PNG signature; a declared media type alone is not enough.
-- SVG is not allowed, because a script inside an SVG could run when the file is opened directly.
-- The logo takes its rights from its scheme.
+- A logo is a PNG image, or an SVG image that passes the module's SVG check; at most 256 KiB
+  either way. Media type and content must match: a PNG starts with the PNG signature, a declared
+  media type alone is not enough.
+- An SVG is accepted only if it contains nothing active: no scripts, no event attributes, no
+  references to anything outside the file, no `foreignObject`, and only elements from a fixed
+  list. Two more lines stand behind the check: the kernel serves stored content with `nosniff`
+  and a sandbox policy, and the user interface shows a logo only as an image.
+- **Status:** the PNG check is implemented in the logic crate. The SVG check and the hook that
+  runs both checks on upload are not built yet; the type itself does not restrict the content.
+- The logo takes its rights from its scheme (`@partOf` with `@inheritsRights`): whoever may read,
+  change or delete the scheme may do so with its logo; creating a logo needs create on
+  `colors:Logo`.
 - Built-in schemes carry no logo.
 - The logo that is shown is that of the effective base scheme; if it has none, that of the
   tenant's default scheme; else none ([`resolve`](operations.md#resolve) names it).
@@ -229,14 +239,60 @@ tenant's choice is described under [effective choice](../tenant-admin/README.md#
 ## View
 
 The view `schemes` (entry `colors:Scheme`, grouped by `builtin`) shows the schemes in the
-object tree and in the file system that agents use.
+object tree and in the file system that agents use. It is declared in `i3cm/aspects/colors.ts`.
+
+- The two groups are named after the value of `builtin`: `true` holds the built-in schemes,
+  `false` the custom ones. This is a known limitation: the kernel offers display texts for group
+  keys only for the empty group (`_none`), so the folders cannot yet be labelled "Built in" and
+  "Custom".
+- A scheme is named by its `title`; where two titles in one folder collide, the name adds the
+  `key` (`Standard (standard-1)`).
+- A scheme shows `key`, `family`, `title`, `edition`, `builtin` and the `key` of the scheme it was
+  cloned from (`origin`); a base scheme also its `length`.
+- A base scheme has its logo as a sub node `logo`; the logo node is its file, under its own file
+  name.
 
 ## Rooms
 
 | Room | Contents |
 |---|---|
-| `colors` | own schemes, logos, the tenant's configuration |
+| `colors` | custom schemes, logos, the tenant's configuration |
 | `colors-builtin` | built-in schemes, frozen |
+
+## Manifest
+
+The manifest `i3cm/module.ts` declares:
+
+| Entry | Value |
+|---|---|
+| `module` | `{ name: "colors", requires: ["base"], mandatory: true }` |
+| `color` | `{ start: 22 }`, the module's [start number](color-rules.md#start-numbers) |
+| `rooms` | `colors` and `colors-builtin` ([rooms](#rooms)) |
+| `profiles` | `colors:reader`, `colors:designer`, `colors:admin` (assigned to persons) and `colors:keeper` (for the module's own account only); see [profiles](../tenant-admin/README.md#profiles) |
+| `carriers` | `system`, the module's own account, with the profile `colors:keeper` |
+| `pages` | `main`, `choice` and `tenant` (below) |
+
+A right in the kernel covers only the part of a type it names. The profiles therefore name the
+abstract `colors:Scheme` beside `colors:BaseScheme` and `colors:SignalScheme`, and
+`base:ModuleConfig` beside `colors:Config`, whose `colorScheme` belongs to that part.
+
+| Page | Level | Shown to |
+|---|---|---|
+| `main` | `work` | everyone who sees the module: the schemes with their checks |
+| `choice` | `self` | whoever may read base schemes in `colors-builtin` (`colors:reader`): a person's own scheme, mode and high contrast |
+| `tenant` | `moduleadmin` | whoever may write `colors:Config` in `colors` (`colors:admin`): the tenant's choice |
+
+The templates of the pages are in `i3cm/ui/colors.html`; their content comes with the module's
+browser code and is not built yet.
+
+## Texts
+
+The texts are in `i3cm/i18n/en.ftl` and `de.ftl`. Besides the names of the types, the view and
+the pages they carry the display names of the built-in schemes (`scheme-<family>-title`,
+`scheme-<family>-summary`), of the signal classes (`signal-<class>`, `signal-<class>-meaning`), of
+the [checks](checks.md) (`check-<check>`, with `.` written as `-`, e.g. `check-text-contrast`) and
+of the [errors](operations.md#validate-errors) (`error-<error>` and `error-<error>-hint` for
+`colors.<error>`, with `_` written as `-`, e.g. `error-in-use`). German texts address the reader with *du*, as the frame and the kernel do.
 
 ## Built-in schemes
 

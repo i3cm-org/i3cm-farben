@@ -1,8 +1,9 @@
 # Architecture
 
-This page describes the target design. Implemented so far is the logic crate with all color
-rules, checks and the built-in schemes; the runtime component, the types as kernel objects and
-the pages follow ([status](README.md)). The sections below say where this matters.
+This page describes the target design. Implemented so far are the logic crate with all color
+rules, checks and the built-in schemes, and the declarative part (types, manifest, view, texts,
+page declarations); the runtime component and the content of the pages follow
+([status](README.md)). The sections below say where this matters.
 
 ## Parts and who does what
 
@@ -31,8 +32,11 @@ every module; this module evaluates it only for itself, as the tenant's default 
 
 ```
 i3cm/                 declarative part, compiled by typecat
+  module.ts           manifest: name, start number, rooms, profiles, carrier, pages
   index.ts            entry, re-exports the types
   types/colors.ts     types (see developer/types.md)
+  aspects/colors.ts   the view schemes
+  ui/colors.html      templates of the pages main, choice and tenant
   ui/colors.ts        browser code: calls resolve, hands the result to the frame
   ui/resolved.ts      TypeScript types of the resolve and check results
   i18n/de.ftl, en.ftl texts
@@ -49,15 +53,17 @@ The [`logic`](../ops/logic) crate (`colors-logic`) holds every rule and check. I
 calls, so it can be tested on its own. The `component` crate connects it to the kernel:
 [operations](developer/operations.md), hooks and lifecycle.
 
-**Built so far:** `ops/logic/` with the built-in schemes and the reference values, and
-`i3cm/ui/resolved.ts` with its type check in `test/ui/`. The rest of `i3cm/` and
-`ops/component/` follow.
+**Built so far:** `ops/logic/` with the built-in schemes and the reference values,
+`i3cm/ui/resolved.ts` with its type check in `test/ui/`, and the declarative part of `i3cm/`
+(manifest, types, view, texts, page templates without content), checked by `typecat` in CI.
+`i3cm/ui/colors.ts`, the content of the pages and `ops/component/` follow.
 
 ## Data flow
 
 Of this flow, the computations behind steps 1 to 5 (definitions of the built-in schemes,
-validation, cloning, resolution, checks) are implemented in the logic crate. Creating and
-freezing objects, the operations over HTTP, the frame and the pages are not built yet.
+validation, cloning, resolution, checks) are implemented in the logic crate, and the types the
+objects are stored as are declared. Creating and freezing objects, the operations over HTTP, the
+frame and the content of the pages are not built yet.
 
 1. On activation, the module creates the seven [built-in schemes](developer/types.md#built-in-schemes)
    in every tenant and freezes them. It also creates the tenant's configuration with defaults

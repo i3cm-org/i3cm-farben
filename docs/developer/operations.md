@@ -203,7 +203,8 @@ Check results never block a save ([decision 0008](../decisions/0008-checks-are-l
 | `colors.lock` | `darkLock` without the three dark values, or dark values without the lock |
 | `colors.signal_classes` | not exactly the 16 class keys |
 | `colors.signal_icon_duplicate` | two classes with the same icon |
-| `colors.logo_type`, `colors.logo_size` | logo not PNG (by its media type, and by the PNG signature of its first eight bytes, whatever the media type says), or larger than 256 KiB |
+| `colors.logo_type`, `colors.logo_size` | logo neither PNG nor SVG, or media type and content do not match (a PNG is recognized by the signature of its first eight bytes, whatever the media type says); or larger than 256 KiB |
+| `colors.logo_svg` | an SVG logo fails the module's SVG check ([logo](types.md#colorslogo)), or its content cannot be read in the hook; `field` names the first finding. *Not built yet* |
 | `colors.in_use` | deleting a scheme the tenant's configuration refers to (`colorScheme`, `allowed`, `signal`, `contrastScheme`) |
 
 `checkChoice` rejects:
@@ -225,13 +226,13 @@ In addition the kernel's own errors apply: `config.exists` (a second `colors:Con
 `settings.exists` and `object.frozen` (a frozen built-in scheme). Every error carries a `hint`
 with the next step.
 
-A person's reference to a scheme may end: if a chosen own scheme is deleted or taken out of
+A person's reference to a scheme may end: if a chosen custom scheme is deleted or taken out of
 `allowed`, the tenant default applies to that person again
 ([effective choice](../tenant-admin/README.md#effective-choice)). Nothing is rewritten.
 
 ## `setup`
 
-`setup` runs on activation and on every upgrade. Running it twice has the same effect as running it once. It looks for built-in schemes only in the room `colors-builtin` and only among objects with `builtin: true`, by the key `<family>-<edition>`; an own scheme in the room `colors` that happens to carry the same key or family never counts. It does the following:
+`setup` runs on activation and on every upgrade. Running it twice has the same effect as running it once. It looks for built-in schemes only in the room `colors-builtin` and only among objects with `builtin: true`, by the key `<family>-<edition>`; a custom scheme in the room `colors` that happens to carry the same key or family never counts. It does the following:
 
 - **Fresh tenant:** for each [built-in family](types.md#built-in-schemes) it creates only the newest edition the package carries, with an empty `supersedes`, and freezes it. Earlier editions are not created there. A fresh tenant thus holds seven built-in objects.
 - **New edition of a built-in scheme in an existing tenant:** creates the newest edition of the package as a new object. Its `key` names the new edition, it shares the `family`, and `supersedes` points to the newest edition the tenant had. The previous edition stays; editions in between are not created ([decision 0018](../decisions/0018-families-and-editions.md)).

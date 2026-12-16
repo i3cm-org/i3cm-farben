@@ -11,7 +11,7 @@ The tenant's choice is the object [`colors:Config`](../developer/types.md#colors
 | allowed alternatives (`allowed`) | base schemes people may choose | families `office` and `contrast` |
 | signal scheme (`signal`) | signal scheme of the tenant, for everyone | family `signal-standard` |
 | contrast scheme (`contrastScheme`) | base scheme used when a person asks for high contrast | family `contrast` |
-| logo | a PNG logo attached to an own base scheme ([logo](../developer/types.md#colorslogo)) | none |
+| logo | a logo (PNG or checked SVG) attached to a custom base scheme ([logo](../developer/types.md#colorslogo)) | none |
 
 Seven schemes are [built in](../developer/types.md#built-in-schemes): the base schemes
 `standard`, `office`, `contrast`, `duet`, `vivid` and `rubric`, and the signal scheme
@@ -30,8 +30,8 @@ choosing a scheme. A scheme the configuration refers to cannot be deleted.
 
 | Profile | Assigned to | Rights |
 |---|---|---|
-| `colors:reader` | persons | read all schemes |
-| `colors:designer` | persons | `reader`, and create, change and delete own schemes and logos |
+| `colors:reader` | persons | read all schemes, logos and the tenant's configuration |
+| `colors:designer` | persons | `reader`, and create, change and delete custom schemes and logos |
 | `colors:admin` | persons | `designer`, and change the tenant's choice |
 | `colors:keeper` | accounts; only the module's own system account | `admin`, and create and freeze the built-in schemes and create the tenant's configuration |
 
@@ -44,12 +44,9 @@ Every account of the tenant needs the values of the chosen scheme. Until the ker
 every account a profile of a mandatory module automatically,
 [`resolve`](../developer/operations.md#resolve) reads the tenant's chosen schemes on behalf of
 the caller. The color values of the chosen schemes are not secret within
-the tenant. This covers only the resolved values: which other actions (choosing among the
-alternatives, seeing the logo) a person without `colors:reader` may take is still open.
-
-**Open question:** until that is settled, choosing a scheme on the page `choice` requires
-`colors:reader`, and a person without it sees no logo. Mode and high contrast can be set by
-every person. See [decision 0011](../decisions/0011-rights-and-reading-on-behalf.md).
+the tenant. This covers only the resolved values: choosing a scheme on the page `choice`
+requires `colors:reader`, and a person without it sees no logo. Mode and high contrast can be
+set by every person. See [decision 0011](../decisions/0011-rights-and-reading-on-behalf.md).
 
 ## What a person decides
 
