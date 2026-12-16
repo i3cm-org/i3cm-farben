@@ -103,7 +103,9 @@ values, not for the last bit of intermediate results. A difference of one unit a
 boundary on another platform is unlikely but not excluded.
 
 Each result carries `calc`, the version of the color rules. When a module release changes a
-rule, `calc` goes up and the release notes name the affected roles.
+rule, `calc` goes up and the release notes name the affected roles. A release that only adds
+values (such as the red–yellow–green scale) leaves every existing value and `calc` unchanged; the
+release notes name the new fields.
 
 ## Multiple tenants
 

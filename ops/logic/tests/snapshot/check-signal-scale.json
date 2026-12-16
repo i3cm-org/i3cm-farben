@@ -1,0 +1,1013 @@
+{
+  "calc": 1,
+  "findings": [
+    {
+      "check": "signal.color",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "approved color/paper",
+      "value": 2.3,
+      "limit": 3.0
+    },
+    {
+      "check": "signal.color",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "info color/paper",
+      "value": 2.29,
+      "limit": 3.0
+    },
+    {
+      "check": "signal.color",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "new color/paper",
+      "value": 2.29,
+      "limit": 3.0
+    },
+    {
+      "check": "signal.color",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "warning color/paper",
+      "value": 2.75,
+      "limit": 3.0
+    },
+    {
+      "check": "signal.color",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "hint color/paper",
+      "value": 2.27,
+      "limit": 3.0
+    },
+    {
+      "check": "signal.color",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "overdue color/paper",
+      "value": 2.28,
+      "limit": 3.0
+    },
+    {
+      "check": "signal.color",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "error color/paper",
+      "value": 2.82,
+      "limit": 3.0
+    },
+    {
+      "check": "signal.color",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "rejected color/paper",
+      "value": 2.28,
+      "limit": 3.0
+    },
+    {
+      "check": "signal.color",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "draft color/paper",
+      "value": 2.93,
+      "limit": 3.0
+    },
+    {
+      "check": "signal.color",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "locked color/paper",
+      "value": 2.29,
+      "limit": 3.0
+    },
+    {
+      "check": "signal.color",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "neutral color/paper",
+      "value": 2.4,
+      "limit": 3.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "deut",
+      "where": "ok/done",
+      "value": 0.4,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.distance",
+      "level": "warning",
+      "mode": "dark",
+      "view": "normal",
+      "where": "ok/critical",
+      "value": 4.9,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "deut",
+      "where": "ok/critical",
+      "value": 1.6,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "trit",
+      "where": "done/progress",
+      "value": 2.1,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "prot",
+      "where": "done/overdue",
+      "value": 3.5,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "deut",
+      "where": "done/critical",
+      "value": 2.0,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "light",
+      "view": "prot",
+      "where": "done/rejected",
+      "value": 5.7,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "prot",
+      "where": "done/neutral",
+      "value": 5.0,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "light",
+      "view": "trit",
+      "where": "approved/info",
+      "value": 6.8,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "trit",
+      "where": "approved/new",
+      "value": 3.8,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "light",
+      "view": "prot",
+      "where": "approved/hint",
+      "value": 5.7,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "deut",
+      "where": "approved/overdue",
+      "value": 4.2,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "trit",
+      "where": "approved/error",
+      "value": 6.8,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "deut",
+      "where": "approved/rejected",
+      "value": 6.1,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "light",
+      "view": "trit",
+      "where": "approved/locked",
+      "value": 5.9,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "trit",
+      "where": "approved/neutral",
+      "value": 5.5,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "prot",
+      "where": "info/new",
+      "value": 1.1,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "deut",
+      "where": "info/draft",
+      "value": 4.5,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "trit",
+      "where": "info/locked",
+      "value": 1.6,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "deut",
+      "where": "new/draft",
+      "value": 5.3,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "light",
+      "view": "trit",
+      "where": "new/locked",
+      "value": 4.8,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "trit",
+      "where": "new/neutral",
+      "value": 5.9,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "light",
+      "view": "prot",
+      "where": "progress/warning",
+      "value": 0.8,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "light",
+      "view": "prot",
+      "where": "progress/rejected",
+      "value": 4.8,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "prot",
+      "where": "progress/draft",
+      "value": 2.0,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "deut",
+      "where": "progress/waiting",
+      "value": 5.5,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "trit",
+      "where": "warning/overdue",
+      "value": 2.8,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.distance",
+      "level": "warning",
+      "mode": "dark",
+      "view": "normal",
+      "where": "warning/rejected",
+      "value": 5.9,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "trit",
+      "where": "warning/rejected",
+      "value": 3.3,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.distance",
+      "level": "warning",
+      "mode": "dark",
+      "view": "normal",
+      "where": "warning/draft",
+      "value": 6.8,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "prot",
+      "where": "warning/draft",
+      "value": 4.7,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "light",
+      "view": "deut",
+      "where": "warning/locked",
+      "value": 2.0,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "deut",
+      "where": "warning/neutral",
+      "value": 2.6,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "light",
+      "view": "deut",
+      "where": "hint/overdue",
+      "value": 4.5,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "light",
+      "view": "prot",
+      "where": "hint/error",
+      "value": 4.4,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "trit",
+      "where": "hint/draft",
+      "value": 6.9,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "light",
+      "view": "trit",
+      "where": "hint/neutral",
+      "value": 6.0,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "light",
+      "view": "prot",
+      "where": "overdue/error",
+      "value": 5.7,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "trit",
+      "where": "overdue/rejected",
+      "value": 1.8,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "prot",
+      "where": "overdue/neutral",
+      "value": 6.4,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "trit",
+      "where": "error/waiting",
+      "value": 6.7,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "light",
+      "view": "trit",
+      "where": "error/neutral",
+      "value": 5.0,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "prot",
+      "where": "rejected/locked",
+      "value": 6.0,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "prot",
+      "where": "rejected/neutral",
+      "value": 2.7,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "prot",
+      "where": "draft/waiting",
+      "value": 4.6,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "dark",
+      "view": "deut",
+      "where": "draft/locked",
+      "value": 4.2,
+      "limit": 7.0
+    },
+    {
+      "check": "signal.cvd",
+      "level": "note",
+      "mode": "light",
+      "view": "deut",
+      "where": "locked/neutral",
+      "value": 4.6,
+      "limit": 7.0
+    },
+    {
+      "check": "scale.color",
+      "level": "violation",
+      "mode": "light",
+      "view": "normal",
+      "where": "scale 4 color/surface",
+      "value": 2.95,
+      "limit": 3.0
+    },
+    {
+      "check": "scale.step",
+      "level": "warning",
+      "mode": "light",
+      "view": "prot",
+      "where": "scale 0-1",
+      "value": 0.7,
+      "limit": 3.0
+    },
+    {
+      "check": "scale.order",
+      "level": "warning",
+      "mode": "light",
+      "view": "prot",
+      "where": "scale 1",
+      "value": 1.0
+    },
+    {
+      "check": "scale.step",
+      "level": "warning",
+      "mode": "dark",
+      "view": "prot",
+      "where": "scale 0-1",
+      "value": 2.9,
+      "limit": 3.0
+    },
+    {
+      "check": "clip.signal",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "done light signal",
+      "value": 0.03783,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.signal",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "info light signal",
+      "value": 0.0057,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.signal",
+      "level": "warning",
+      "mode": "dark",
+      "view": "normal",
+      "where": "info dark signal",
+      "value": 0.00453,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.signal",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "new light signal",
+      "value": 0.01548,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.signal",
+      "level": "warning",
+      "mode": "dark",
+      "view": "normal",
+      "where": "new dark signal",
+      "value": 0.06565,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.signal",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "progress light signal",
+      "value": 0.05589,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.signal",
+      "level": "warning",
+      "mode": "dark",
+      "view": "normal",
+      "where": "progress dark signal",
+      "value": 0.01461,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.signal",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "hint light signal",
+      "value": 0.04044,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.signal",
+      "level": "warning",
+      "mode": "dark",
+      "view": "normal",
+      "where": "overdue dark signal",
+      "value": 0.00292,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.signal",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "error light signal",
+      "value": 0.00689,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.signal",
+      "level": "warning",
+      "mode": "dark",
+      "view": "normal",
+      "where": "rejected dark signal",
+      "value": 0.01899,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.signal",
+      "level": "warning",
+      "mode": "light",
+      "view": "normal",
+      "where": "locked light signal",
+      "value": 0.02972,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.scale",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "scale light 0",
+      "value": 0.05028,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.scale",
+      "level": "note",
+      "mode": "light",
+      "view": "normal",
+      "where": "scale light 1",
+      "value": 0.03121,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.scale",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "scale dark 3",
+      "value": 0.01787,
+      "limit": 0.002
+    },
+    {
+      "check": "clip.scale",
+      "level": "note",
+      "mode": "dark",
+      "view": "normal",
+      "where": "scale dark 4",
+      "value": 0.06618,
+      "limit": 0.002
+    }
+  ],
+  "summary": {
+    "clip.scale": {
+      "violation": 0,
+      "warning": 0,
+      "note": 4,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "normal",
+          "value": 0.05028
+        },
+        {
+          "mode": "dark",
+          "view": "normal",
+          "value": 0.06618
+        }
+      ]
+    },
+    "clip.signal": {
+      "violation": 0,
+      "warning": 12,
+      "note": 0,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "normal",
+          "value": 0.05589
+        },
+        {
+          "mode": "dark",
+          "view": "normal",
+          "value": 0.06565
+        }
+      ]
+    },
+    "scale.color": {
+      "violation": 1,
+      "warning": 0,
+      "note": 0,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "normal",
+          "value": 2.95
+        },
+        {
+          "mode": "dark",
+          "view": "normal",
+          "value": 4.34
+        }
+      ]
+    },
+    "scale.order": {
+      "violation": 0,
+      "warning": 1,
+      "note": 0
+    },
+    "scale.step": {
+      "violation": 0,
+      "warning": 2,
+      "note": 0,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "normal",
+          "value": 4.9
+        },
+        {
+          "mode": "light",
+          "view": "deut",
+          "value": 5.1
+        },
+        {
+          "mode": "light",
+          "view": "prot",
+          "value": 0.7
+        },
+        {
+          "mode": "light",
+          "view": "trit",
+          "value": 4.7
+        },
+        {
+          "mode": "dark",
+          "view": "normal",
+          "value": 6.6
+        },
+        {
+          "mode": "dark",
+          "view": "deut",
+          "value": 5.9
+        },
+        {
+          "mode": "dark",
+          "view": "prot",
+          "value": 2.9
+        },
+        {
+          "mode": "dark",
+          "view": "trit",
+          "value": 5.2
+        }
+      ]
+    },
+    "signal.color": {
+      "violation": 11,
+      "warning": 0,
+      "note": 0,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "normal",
+          "value": 2.27
+        },
+        {
+          "mode": "dark",
+          "view": "normal",
+          "value": 5.73
+        }
+      ]
+    },
+    "signal.cvd": {
+      "violation": 0,
+      "warning": 0,
+      "note": 44,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "deut",
+          "value": 1.7
+        },
+        {
+          "mode": "light",
+          "view": "prot",
+          "value": 0.8
+        },
+        {
+          "mode": "light",
+          "view": "trit",
+          "value": 2.0
+        },
+        {
+          "mode": "dark",
+          "view": "deut",
+          "value": 0.4
+        },
+        {
+          "mode": "dark",
+          "view": "prot",
+          "value": 1.1
+        },
+        {
+          "mode": "dark",
+          "view": "trit",
+          "value": 1.6
+        }
+      ]
+    },
+    "signal.distance": {
+      "violation": 0,
+      "warning": 3,
+      "note": 0,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "normal",
+          "value": 5.5
+        },
+        {
+          "mode": "dark",
+          "view": "normal",
+          "value": 4.9
+        }
+      ]
+    },
+    "signal.text": {
+      "violation": 0,
+      "warning": 0,
+      "note": 0,
+      "worst": [
+        {
+          "mode": "light",
+          "view": "normal",
+          "value": 4.55
+        },
+        {
+          "mode": "dark",
+          "view": "normal",
+          "value": 4.59
+        }
+      ]
+    }
+  },
+  "views": {
+    "dark": {
+      "deut": [
+        "#9c9a93",
+        "#9c9a96",
+        "#c0b68c",
+        "#8fb1fe",
+        "#99b7fd",
+        "#7493d7",
+        "#abb0c0",
+        "#d3bd25",
+        "#cfc183",
+        "#b9a84e",
+        "#a09b89",
+        "#c2c1bb",
+        "#92a8df",
+        "#699cfc",
+        "#a5b1d4",
+        "#b4b4b4"
+      ],
+      "prot": [
+        "#828796",
+        "#aea892",
+        "#c8bb85",
+        "#a5c1ff",
+        "#9fbeff",
+        "#8da4da",
+        "#92a0c5",
+        "#cdb400",
+        "#b9ae82",
+        "#bba83b",
+        "#7a7f8d",
+        "#aaafbe",
+        "#84a2e4",
+        "#6ca3ff",
+        "#bcc2d4",
+        "#b4b4b4"
+      ],
+      "trit": [
+        "#e96b7f",
+        "#00b7ab",
+        "#8fc1b5",
+        "#00d2d7",
+        "#91c4d0",
+        "#00b5b7",
+        "#f88a9f",
+        "#e1ab9e",
+        "#ff939a",
+        "#a3a89a",
+        "#ff4e70",
+        "#ff97a8",
+        "#ca9aae",
+        "#7ba9bd",
+        "#00d4ce",
+        "#b4b4b4"
+      ]
+    },
+    "light": {
+      "deut": [
+        "#6d6b62",
+        "#787774",
+        "#9b9163",
+        "#618bdd",
+        "#448efc",
+        "#576fa3",
+        "#858b9c",
+        "#a99716",
+        "#aa9c55",
+        "#938318",
+        "#706b57",
+        "#9e9c94",
+        "#6982bd",
+        "#2777dd",
+        "#828daa",
+        "#8f8f8f"
+      ],
+      "prot": [
+        "#4f5566",
+        "#878271",
+        "#a3965a",
+        "#7c9ce1",
+        "#5298ff",
+        "#6a7ca6",
+        "#6a7aa1",
+        "#a49000",
+        "#918654",
+        "#968300",
+        "#444b5c",
+        "#7e8598",
+        "#577cc2",
+        "#2d7ee4",
+        "#969baa",
+        "#8f8f8f"
+      ],
+      "trit": [
+        "#b72e4b",
+        "#008e84",
+        "#659c90",
+        "#00adb3",
+        "#43a2b7",
+        "#00898b",
+        "#d36079",
+        "#b5887d",
+        "#f1656f",
+        "#7f8476",
+        "#cd0035",
+        "#f4627b",
+        "#a6738a",
+        "#51849b",
+        "#00aaa5",
+        "#8f8f8f"
+      ]
+    }
+  }
+}

@@ -1026,7 +1026,8 @@
         }
       }
     ],
-    "signals": []
+    "signals": [],
+    "scale": []
   },
   "dark": {
     "paper": "#151619",
@@ -2049,7 +2050,8 @@
         }
       }
     ],
-    "signals": []
+    "signals": [],
+    "scale": []
   },
   "clipped": [
     {

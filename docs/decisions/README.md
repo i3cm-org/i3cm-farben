@@ -28,6 +28,7 @@ New records start from [the template](0000-template.md).
 | [0017](0017-icon-colors-only-through-variables.md) | Icons use colors only through the scheme's variables | accepted |
 | [0018](0018-families-and-editions.md) | Built-in schemes form families of editions | proposed |
 | [0019](0019-logos-may-also-be-checked-svg.md) | A logo may also be an SVG image that passes a check | accepted |
+| [0020](0020-red-yellow-green-scale.md) | A red–yellow–green scale of five steps with a fixed lightness ramp | accepted |
 
 Records with open points list them under *Open questions*. A record that was completed after its date carries an *Updated* line naming what was added.
 

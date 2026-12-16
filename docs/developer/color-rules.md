@@ -31,7 +31,7 @@ How far the results are the same on every platform is described under
 If a color lies outside sRGB:
 
 - L and h stay fixed, and C is reduced by bisection (40 steps).
-- Every reduction larger than 0.002 is reported with its place, the target C and the actual C. This covers every color computed from notated values: base colors, shades and `rowHover` (checks [`clip.base` and `clip.shade`](checks.md#list-of-checks)), the paper and the text colors (`clip.text`), and the signal colors, light and dark (`clip.signal`). Two values are not reported: the candidates tried while searching for the signal text (steps of a search), and the signal surface (a mix of 8-bit values, which is never clipped).
+- Every reduction larger than 0.002 is reported with its place, the target C and the actual C. This covers every color computed from notated values: base colors, shades and `rowHover` (checks [`clip.base` and `clip.shade`](checks.md#list-of-checks)), the paper and the text colors (`clip.text`), the signal colors, light and dark (`clip.signal`), and the steps of the [red–yellow–green scale](#red-yellow-green-scale) (`clip.scale`). Two values are not reported: the candidates tried while searching for the signal text (steps of a search), and the signal surface (a mix of 8-bit values, which is never clipped).
 - L is limited to 0 … 1. This also holds for the dark base color before its shades are computed.
 - A hue that would round to 360.00 is given as 0; h is always below 360.
 
@@ -161,6 +161,56 @@ the one named in the call, or else the tenant's default.
 whether the light classes `warning`, `hint` and `overdue` additionally get a minimum lightness,
 is not yet decided. Until then 3.0:1 is the threshold of the check
 [`signal.color`](checks.md#list-of-checks); a minimum lightness is not part of the module's rules.
+
+## Red-yellow-green scale
+
+A scale for traffic lights, progress and value scales: a value from 0 to 1 gets one of **five
+steps**. Step 0 is red (bad, empty), step 4 green (good, full); the traffic light is steps 0, 2
+and 4. Each step gives three values per mode, computed on the server like every other color and
+delivered in the [`resolve`](operations.md#resolve) result as `scale`:
+
+| Value | Use | Rule |
+|---|---|---|
+| `color` | bar, dot, border, filled cell | see below |
+| `on` | text on `color` | `black` or `white`, whichever has more contrast on `color` (black on a tie); at least 4.58:1 |
+| `surface` | tinted cell | `color` mixed over the paper in linear light with the signal scheme's surface share (`surfaceLight`, `surfaceDark`), as the signal surface; the base scheme's text color `text` stands on it |
+
+The scale is derived by rule from three classes of the signal scheme; there is no attribute for
+it. For step i = 0 … 4, with t = i / 4:
+
+- **Anchors:** the classes `error` (red), `warning` (yellow) and `ok` (green). Only their chroma and hue enter: in light mode the notated `c` and `h`, in dark mode `cf` · `c` and `h` after the dark rule of the signal scheme, or `darkC` and `darkH` of a locked class. The lightness of the anchors does not enter.
+- **Chroma and hue:** piecewise linear in OKLCH through the anchors, from `error` to `warning` for t ≤ 0.5 (share 2t) and from `warning` to `ok` after that (share 2t − 1). The hue takes the shorter arc in each half (at exactly 180° apart, downwards). The target chroma of the anchors is interpolated, not the clipped one.
+- **Lightness:** a fixed ramp of the module, linear in t: in light mode from L 0.42 (step 0) to 0.60 (step 4), in dark mode from 0.64 to 0.88. Step 4 is the lightest in both modes. The ramp holds the scale in order of lightness in all views, also where hue no longer tells red from green (`deut`, `prot`). The dark ramp lies outside the bounds of the signal scheme's dark rule on purpose: within them, the steps would lie much closer together under color vision deficiencies.
+- **Clipping:** each step is [clipped](#clipping) at fixed L and h; a reduction above 0.002 is reported as `clip.scale` with the place `scale <mode> <i>`.
+
+Ramp, number of steps and anchors are fixed values of the module, not attributes, so a custom
+signal scheme changes exactly chroma and hue of the three anchors. Whether the hues still run red,
+yellow, green is the choice of the scheme: a `warning` whose hue makes the two halves run against
+each other (for example `error` 27°, `warning` 300°, `ok` 135°) keeps the lightness order but is
+no longer a red–yellow–green scale. The contrast of the scale against paper depends on the paper
+of the base scheme, not on the signal scheme.
+
+For the built-in `signal-standard` on the paper of the built-in base schemes (light `#ffffff`,
+dark `#151619`):
+
+| Step | Light `color` | `on` | `surface` | Dark `color` | `on` | `surface` |
+|---|---|---|---|---|---|---|
+| 0 | `#94000c` | white | `#f7f3f3` | `#de5c52` | black | `#401f20` |
+| 1 | `#903d00` | white | `#f7f4f3` | `#f1772e` | black | `#45251b` |
+| 2 | `#905700` | white | `#f7f5f3` | `#f69900` | black | `#472d18` |
+| 3 | `#827400` | white | `#f6f6f3` | `#d9c648` | black | `#3e391e` |
+| 4 | `#5f903f` | black | `#f5f7f4` | `#b9e89d` | black | `#354330` |
+
+In light mode the middle step is an ochre rather than a bright yellow: on white paper no yellow
+reaches 3:1. In dark mode it is an amber.
+
+**Where the scale may stand:** only on paper and on its own `surface`, like the signals; never on a
+module header or a module surface. On the role `surface` of the built-in base schemes its contrast
+drops to about 2.8:1 in light mode (step 4), below the 3:1 that [`scale.color`](checks.md#list-of-checks)
+asks on paper.
+
+The scale steps have the hue, not the lightness, of the signal colors of their classes. Where a
+state is meant (an error, "in order"), use the signal class with its icon; the scale is for values.
 
 ## Start numbers
 

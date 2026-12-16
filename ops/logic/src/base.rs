@@ -71,6 +71,8 @@ pub enum ClipKind {
     Text { by_rule: bool },
     /// a signal color, light or dark (derived or locked)
     Signal,
+    /// a step of the red–yellow–green scale
+    Scale,
 }
 
 /// A reported clipping.

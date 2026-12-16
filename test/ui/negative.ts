@@ -85,6 +85,29 @@ export const ruleFailedText = {
   },
 } satisfies ResolvedValues;
 
+// a step of the scale with a text color other than black or white
+export const scaleOnText = {
+  ...standard,
+  light: {
+    ...standard.light,
+    scale: [
+      {
+        ...standard.light.scale[0],
+        // @ts-expect-error `on` is black or white
+        on: "text",
+      },
+    ],
+  },
+} satisfies ResolvedValues;
+
+// a mode without the scale
+const { scale: _scale, ...lightWithoutScale } = standard.light;
+export const modeWithoutScale = {
+  ...standard,
+  // @ts-expect-error `scale` is required in every mode
+  light: lightWithoutScale,
+} satisfies ResolvedValues;
+
 // the answer of the operation without its etag (a missing field is reported at `satisfies`)
 export const schemeWithoutEtag = {
   ...standard,

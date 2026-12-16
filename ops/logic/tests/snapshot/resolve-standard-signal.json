@@ -1159,6 +1159,33 @@
         "surface": "#f7f7f7",
         "textFound": true
       }
+    ],
+    "scale": [
+      {
+        "color": "#94000c",
+        "on": "white",
+        "surface": "#f7f3f3"
+      },
+      {
+        "color": "#903d00",
+        "on": "white",
+        "surface": "#f7f4f3"
+      },
+      {
+        "color": "#905700",
+        "on": "white",
+        "surface": "#f7f5f3"
+      },
+      {
+        "color": "#827400",
+        "on": "white",
+        "surface": "#f6f6f3"
+      },
+      {
+        "color": "#5f903f",
+        "on": "black",
+        "surface": "#f5f7f4"
+      }
     ]
   },
   "dark": {
@@ -2311,6 +2338,33 @@
         "surface": "#343436",
         "textFound": true
       }
+    ],
+    "scale": [
+      {
+        "color": "#de5c52",
+        "on": "black",
+        "surface": "#401f20"
+      },
+      {
+        "color": "#f1772e",
+        "on": "black",
+        "surface": "#45251b"
+      },
+      {
+        "color": "#f69900",
+        "on": "black",
+        "surface": "#472d18"
+      },
+      {
+        "color": "#d9c648",
+        "on": "black",
+        "surface": "#3e391e"
+      },
+      {
+        "color": "#b9e89d",
+        "on": "black",
+        "surface": "#354330"
+      }
     ]
   },
   "clipped": [
@@ -2888,6 +2942,31 @@
       "where": "locked light signal",
       "cTarget": 0.14,
       "cActual": 0.11028
+    },
+    {
+      "where": "scale light 0",
+      "cTarget": 0.1834,
+      "cActual": 0.17119
+    },
+    {
+      "where": "scale light 1",
+      "cTarget": 0.1902,
+      "cActual": 0.12828
+    },
+    {
+      "where": "scale light 2",
+      "cTarget": 0.19699,
+      "cActual": 0.11248
+    },
+    {
+      "where": "scale light 3",
+      "cTarget": 0.16024,
+      "cActual": 0.11574
+    },
+    {
+      "where": "scale dark 2",
+      "cTarget": 0.17729,
+      "cActual": 0.16761
     }
   ]
 }

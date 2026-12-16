@@ -37,8 +37,8 @@ look, until the kernel can give every account a profile of a mandatory module
 | with `person: false` | ignores the person's settings and uses the tenant default (`person` defaults to `true`) |
 | with `etag` | if the caller's last result is still valid, answers only `{ "etag": "…", "unchanged": true }` without computing |
 
-Result (shortened: `colors` has `length` entries, `signals` has 16; the values are those of the
-built-in `standard` scheme, color 0, and of the class `ok`):
+Result (shortened: `colors` has `length` entries, `signals` has 16, `scale` has 5; the values are
+those of the built-in `standard` scheme, color 0, of the class `ok` and of step 0 of the scale):
 
 ```json
 {
@@ -66,6 +66,9 @@ built-in `standard` scheme, color 0, and of the class `ok`):
     "signals": [
       { "key": "ok", "icon": "checkmark", "color": "#487726", "text": "#487726", "surface": "#f4f6f4",
         "textFound": true }
+    ],
+    "scale": [
+      { "color": "#94000c", "on": "white", "surface": "#f7f3f3" }
     ]
   },
   "dark": { "…": "same shape as light" },
@@ -80,10 +83,11 @@ What the result contains:
 - **`mutedOn`:** whether muted text may be used on that role. The check `text.muted` measures exactly the roles marked `true` here.
 - **`ruleFailed`:** the text roles (`muted`, `disabled`) whose rule found no value; such a role then carries the color of `text` (see [text colors](color-rules.md#text-colors)). Empty for all built-in schemes.
 - **Signals:** each signal class gives three values: signal color, signal text and signal surface. `textFound` is `false` if the [search for the signal text](color-rules.md#signal-scheme) found no candidate; `text` is then the last candidate.
+- **`scale`:** the five steps of the [red–yellow–green scale](color-rules.md#red-yellow-green-scale), step 0 (red) to 4 (green), each with `color`, `on` (`black` or `white`, the text on `color`) and `surface`. Empty when no signal scheme is resolved. Use it only on paper or on its own surface ([user interface](ui.md#red-yellow-green-scale)).
 - **`logo`:** `{ "id": "…", "version": 1 }` for the [logo that applies](types.md#colorslogo), or `null`. The frame loads the image through the kernel's content path with the person's own read right; for a caller without `colors:reader` the value is therefore `null`.
-- **`clipped`:** lists every value whose chroma was [clipped](color-rules.md#clipping) to sRGB by more than 0.002, with its place (`where`), the target C (`cTarget`) and the actual C (`cActual`), in the order of computation: base colors, shades and `rowHover` per number, then per mode the paper and the text colors, then the signal colors per class, light before dark (only when a signal scheme is resolved). The places have the mode as second word: `0 light muchLighter`, `3 dark base`, `paper light`, `text dark muted`, `new dark signal`. Smaller reductions are not listed. The size of the reduction is not a field here; it is the `value` of the finding `clip.base`, `clip.shade`, `clip.text` or `clip.signal` in the [`check`](#check) result.
+- **`clipped`:** lists every value whose chroma was [clipped](color-rules.md#clipping) to sRGB by more than 0.002, with its place (`where`), the target C (`cTarget`) and the actual C (`cActual`), in the order of computation: base colors, shades and `rowHover` per number, then per mode the paper and the text colors, then the signal colors per class, light before dark, then the steps of the scale, light before dark, each from step 0 to 4 (both only when a signal scheme is resolved). The places have the mode as second word: `0 light muchLighter`, `3 dark base`, `paper light`, `text dark muted`, `new dark signal`, `scale light 2`. Smaller reductions are not listed. The size of the reduction is not a field here; it is the `value` of the finding `clip.base`, `clip.shade`, `clip.text`, `clip.signal` or `clip.scale` in the [`check`](#check) result.
 - **`calc`:** the version of the color rules ([architecture](../architecture.md#determinism)).
-- **`etag`:** changes exactly when one of the two scheme versions, the choice (tenant configuration, the person's settings), the logo or `calc` changes. A conditional HTTP request (`If-None-Match`) does not exist for operations; pass the `etag` as a parameter instead.
+- **`etag`:** changes exactly when one of the two scheme versions, the choice (tenant configuration, the person's settings), the logo, `calc` or the version of the module changes. The module version is part of it because a new version may add fields to the result (such as `scale`) without changing `calc`. A conditional HTTP request (`If-None-Match`) does not exist for operations; pass the `etag` as a parameter instead.
 
 ## `check`
 
@@ -145,15 +149,19 @@ taken from the reference values of the tests. `scheme`, `version` and `link` nam
   | `signal.text` | class and `text/paper` or `text/surface` | `ok text/surface` |
   | `signal.text` when the search found no candidate | class and `rule` | `ok rule` |
   | `signal.distance`, `signal.cvd` | the two classes | `ok/done` |
+  | `scale.color` | `scale`, the step and `color/paper` or `color/surface` | `scale 4 color/surface` |
+  | `scale.step` | `scale` and the two steps of the smallest step | `scale 0-1` |
+  | `scale.order` | `scale` and the first step that is not lighter than the one before | `scale 3` |
+  | `clip.scale` | `scale`, mode and step | `scale light 3` |
 
-- **`value`, `limit`:** the measured value and the threshold it missed. A finding of a text check also names the applying text color in `text`.
+- **`value`, `limit`:** the measured value and the threshold it missed; `scale.order` gives the number of the step and no `limit`. A finding of a text check also names the applying text color in `text`.
 - **How many findings:**
   - Checks per number or class report one finding per number or class, role, ground and mode.
-  - `neighbor.step` reports at most one finding per mode and view: the largest step with its place.
+  - `neighbor.step` reports at most one finding per mode and view: the largest step with its place. Likewise `scale.step` (the smallest step between neighbors) and `scale.order`.
   - Checks per pair (`start.distance`, `cvd.start`, `signal.distance`, `signal.cvd`) report **at most one finding per pair and check**: the smallest value over the modes and views of that check, with the `mode` and `view` in which it occurs. If several are equally small, light comes before dark, then `deut`, `prot`, `trit`. With eight modules that is at most 28 findings per check.
   - If two modules have the same start number, only `start.same` reports for that pair.
   - The four start-number checks list at most 100 findings each, the worst ones, in the order of the pairs ([details](checks.md#how-findings-are-counted)).
-- **`summary`:** for each check that was computed, the number of findings per level and `worst`, a list with the worst value per mode and view (for `start.near`, which has no mode, one entry with the view `normal`). The values are named even where no finding is reported. The counts include findings that are not listed; `omitted`, present only when it is not 0, says how many of them a start-number check left out of `findings`.
+- **`summary`:** for each check that was computed, the number of findings per level and `worst`, a list with the worst value per mode and view (for `start.near`, which has no mode, one entry with the view `normal`). The values are named even where no finding is reported; `scale.order` has no value and no `worst`. The counts include findings that are not listed; `omitted`, present only when it is not 0, says how many of them a start-number check left out of `findings`.
 - **`neighbor`:** for a base scheme, per mode and view the mean step, the largest step and the two numbers between which it lies.
 - **`modulesWithoutStart`:** the number of modules that name no start number.
 - **`remark`:** present with more than six active modules: color alone may no longer tell them apart; icon and name do.

@@ -31,6 +31,8 @@ use.
 | `--i3cm-module-near-1`, `--i3cm-module-near-2` | `colors[s − 1].base`, `colors[s + 1].base`: gentle variants of the module color |
 | `--i3cm-text`, `--i3cm-text-muted`, `--i3cm-text-inverse`, `--i3cm-text-disabled` | `text` |
 | `--i3cm-signal-<key>`, `--i3cm-signal-<key>-text`, `--i3cm-signal-<key>-surface` | `signals` |
+| `--i3cm-scale-<i>`, `--i3cm-scale-<i>-surface` for i = 0 … 4 (with the browser code) | `scale[i].color`, `scale[i].surface` |
+| `--i3cm-scale-<i>-on` (with the browser code) | `text.black` or `text.white` of the mode, as named in `scale[i].on` |
 
 The [roles](color-rules.md#roles) are the same for every scheme. `mutedOn` in the result says on
 which roles muted text may be used (on `rowHover` of the built-in `standard` scheme, for
@@ -58,7 +60,7 @@ SVG icons carry no fixed color values ([decision 0017](../decisions/0017-icon-co
 
 - `currentColor`,
 - `none`,
-- `var(--i3cm-…)` with a name from the table above, where `<n>` is at most 47 and `<key>` is one of the 16 [signal class keys](types.md#colorssignalscheme-signal-scheme).
+- `var(--i3cm-…)` with a name from the table above, where `<n>` is at most 47 and `<key>` is one of the 16 [signal class keys](types.md#colorssignalscheme-signal-scheme); the names of the scale (`--i3cm-scale-…`) are not for icons.
 
 An icon that names `--i3cm-c<n>` with n at or above the `length` of the effective scheme gets
 the value modulo `length`.
@@ -79,6 +81,37 @@ the value modulo `length`.
   ([decision 0007](../decisions/0007-signal-scheme-with-two-values-and-icons.md)).
 - Signals are never placed on a module header.
 
+## Red-yellow-green scale
+
+The [scale](color-rules.md#red-yellow-green-scale) gives five steps per mode for traffic lights,
+progress and value scales: step 0 is red (bad, empty), step 4 green (good, full); the traffic
+light is steps 0, 2 and 4.
+
+- **Use the scale only on paper or on its own `surface`**, like the signals. Never place it on a
+  module header or a module surface: even on the lightest module surface (role `surface`) its
+  contrast drops to about 2.8:1, on `rowHover` and `selected` to below 2:1.
+- The properties `--i3cm-scale-…` will be set by the browser code, which is not built yet; until
+  then read the values from `scale` in the `resolve` result.
+- Text on a step's `color` uses `--i3cm-scale-<i>-on`; text on its `surface` uses the scheme's
+  `--i3cm-text`.
+- The steps 0, 2 and 4 have the hue of the signal classes `error`, `warning` and `ok`, but not
+  their lightness. Where a state is meant, use the signal class with its icon; the scale is for
+  values.
+- Without a signal scheme in the result, `scale` is empty.
+
+Mapping a value to a step needs no color computation. The browser code will offer it as
+`scaleStep(value, { invert, steps })` (it comes with the browser code, which is not built yet):
+
+- Not a number (`null`, `undefined`, `NaN`, another type): the result is `null`; show the signal
+  class `neutral`.
+- Otherwise the value is limited to 0 … 1 (also `-Infinity` and `Infinity`), and with n = `steps`
+  (5 or 3, default 5) k = min(n − 1, ⌊n · value + 10⁻⁹⌋). The small addition catches rounding at
+  the borders (`0.1 * 6`, `1 - 0.8`).
+- With `invert: true`, k = n − 1 − k: the way for "high is bad"; do not compute `1 - value`
+  yourself.
+- With n = 5 the step is k (ranges of 0.2 each, the top one includes 1); with n = 3 the step is
+  2k, that is 0, 2 or 4, with ranges of a third each.
+
 ## TypeScript types
 
 [`i3cm/ui/resolved.ts`](../../i3cm/ui/resolved.ts) declares the shape of the
@@ -91,10 +124,11 @@ The frame and other modules can import these types.
 | `ResolvedScheme` | what `resolve` answers: `ResolvedValues` with `etag`, `mode`, `logo` and `id` and `version` of both schemes |
 | `ResolveUnchanged` | the answer `{ etag, unchanged: true }` to a call whose `etag` still holds |
 | `ResolveResult` | `ResolvedScheme` or `ResolveUnchanged`; tell them apart by the field `unchanged` |
-| `CheckResult` | what `check` answers; `check` in a finding is one of the 19 names of `CheckName` |
+| `CheckResult` | what `check` answers; `check` in a finding is one of the 23 names of `CheckName` |
 
 The parts are exported too (`Finding`, `CheckSummary`, `CheckName`, `ResolvedMode`,
-`ResolvedColor`, `ResolvedSignal`, `ResolvedText`, `ClipEntry`, `ModeSetting` and others). Some
+`ResolvedColor`, `ResolvedSignal`, `ResolvedScaleStep`, `ScaleText`, `ResolvedText`, `ClipEntry`,
+`ModeSetting` and others). Some
 names are short and general (`Mode`, `View`, `Level`, `Hex`); importing the file as a namespace
 (`import type * as colors from …`) keeps them apart from your own.
 

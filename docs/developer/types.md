@@ -149,6 +149,10 @@ The fields are filled as follows:
 
 A signal scheme has no paper of its own. It is always resolved and checked together with a base scheme.
 
+The classes `error`, `warning` and `ok` also give chroma and hue to the
+[red–yellow–green scale](color-rules.md#red-yellow-green-scale); its lightness is fixed by the
+module, so the scale needs no attribute of its own.
+
 ## Value ranges and sizes
 
 [`validate`](operations.md#validate-errors) rejects values outside these ranges with
@@ -290,7 +294,9 @@ browser code and is not built yet.
 The texts are in `i3cm/i18n/en.ftl` and `de.ftl`. Besides the names of the types, the view and
 the pages they carry the display names of the built-in schemes (`scheme-<family>-title`,
 `scheme-<family>-summary`), of the signal classes (`signal-<class>`, `signal-<class>-meaning`), of
-the [checks](checks.md) (`check-<check>`, with `.` written as `-`, e.g. `check-text-contrast`) and
+the [checks](checks.md) (`check-<check>`, with `.` written as `-`, e.g. `check-text-contrast`,
+and `check-<check>-hint` where a finding can be fixed in one way only, so far
+`check-scale-color-hint`; the page that shows it comes with the browser code) and
 of the [errors](operations.md#validate-errors) (`error-<error>` and `error-<error>-hint` for
 `colors.<error>`, with `_` written as `-`, e.g. `error-in-use`). German texts address the reader with *du*, as the frame and the kernel do.
 

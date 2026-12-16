@@ -174,3 +174,32 @@ fn resolve_with_failed_rules_and_signal_text() {
     assert!(r.light.signals.iter().any(|k| !k.text_found));
     snapshot("resolve-mid-paper-signal", &pretty(&r));
 }
+
+/// The four checks of the red–yellow–green scale with findings: an own signal scheme whose anchors
+/// run against the lightness ramp in a deficiency view (`scale.step`, `scale.order` without
+/// limit), on an own base scheme with a grey light paper (L 0.90, `#dedede`) on which the lightest
+/// step misses 3:1 on its own surface (`scale.color`), and clipped steps (`clip.scale`). The
+/// contrasts differ from those of the built-in signal scheme on the same paper because the anchors
+/// give step 4 another chroma and hue.
+#[test]
+fn check_of_the_scale_with_findings() {
+    let mut g = signal();
+    (g.key, g.family, g.builtin, g.edition) = ("sig".into(), "sig".into(), false, 0);
+    for (key, h) in [("error", 120.0), ("warning", 345.0), ("ok", 0.0)] {
+        let k = g.classes.iter_mut().find(|k| k.key == key).expect("class");
+        (k.c, k.h) = (0.15, h);
+    }
+    let mut b = base("standard");
+    (b.key, b.family, b.builtin, b.edition) = ("own".into(), "own".into(), false, 0);
+    b.paper_light.l = 0.90;
+    let r = check(&Scheme::Signal(g), Some(&b), None).expect("check");
+    for check in ["scale.color", "scale.step", "scale.order", "clip.scale"] {
+        assert!(r.findings.iter().any(|f| f.check == check), "{check}");
+    }
+    assert!(
+        r.findings
+            .iter()
+            .any(|f| f.check == "scale.order" && f.limit.is_none())
+    );
+    snapshot("check-signal-scale", &pretty(&r));
+}

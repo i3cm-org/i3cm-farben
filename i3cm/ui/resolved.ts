@@ -67,6 +67,22 @@ export interface ResolvedSignal {
   textFound: boolean;
 }
 
+/** The text on a step of the red–yellow–green scale: the mode's `text.black` or `text.white`. */
+export type ScaleText = "black" | "white";
+
+/**
+ * One step of the red–yellow–green scale. Use it on paper or on its own `surface` only, never on
+ * a module's header or surfaces.
+ */
+export interface ResolvedScaleStep {
+  /** bar, dot, border, filled cell */
+  color: Hex;
+  /** the text on `color`: the mode's `text.black` or `text.white` */
+  on: ScaleText;
+  /** tinted cell; the mode's `text.text` stands on it */
+  surface: Hex;
+}
+
 export interface ResolvedMode {
   paper: Hex;
   text: ResolvedText;
@@ -74,11 +90,16 @@ export interface ResolvedMode {
   colors: ResolvedColor[];
   /** 16 entries; [] when no signal scheme is resolved */
   signals: ResolvedSignal[];
+  /** 5 entries, step 0 (red, bad, empty) to 4 (green, good, full); [] without a signal scheme */
+  scale: ResolvedScaleStep[];
 }
 
 /** A color whose chroma was reduced by more than 0.002 to fit into sRGB. */
 export interface ClipEntry {
-  /** for display, e.g. "0 light muchLighter", "paper light", "text dark muted", "new dark signal" */
+  /**
+   * for display, e.g. "0 light muchLighter", "paper light", "text dark muted", "new dark signal",
+   * "scale light 2"
+   */
   where: string;
   cTarget: number;
   cActual: number;
@@ -118,14 +139,15 @@ export type ResolveResult = ResolvedScheme | ResolveUnchanged;
 // ------------------------------------------------------------------ check
 
 /**
- * The checks of a base scheme (14) and of a signal scheme (5). A new check is a new name here:
- * code that switches over the names needs a default branch.
+ * The checks of a base scheme (14) and of a signal scheme with its scale (9). A new check is a new
+ * name here: code that switches over the names needs a default branch.
  */
 export type CheckName =
   | "border.contrast" | "clip.base" | "clip.shade" | "clip.text" | "cvd.start"
   | "neighbor.step" | "start.distance" | "start.near" | "start.same"
   | "surface.paper" | "surface.selected" | "text.contrast" | "text.disabled" | "text.muted"
-  | "clip.signal" | "signal.color" | "signal.cvd" | "signal.distance" | "signal.text";
+  | "clip.signal" | "signal.color" | "signal.cvd" | "signal.distance" | "signal.text"
+  | "clip.scale" | "scale.color" | "scale.order" | "scale.step";
 
 export interface Finding {
   check: CheckName;
@@ -134,11 +156,11 @@ export interface Finding {
   mode?: Mode;
   /** "normal" where the check has no view */
   view: View;
-  /** the place, e.g. "7 hover", "files(22)/mail(23)", "ok text/surface" */
+  /** the place, e.g. "7 hover", "files(22)/mail(23)", "ok text/surface", "scale 4 color/paper" */
   where: string;
   /** rounded to the output decimals of the check */
   value: number;
-  /** absent where no threshold applies */
+  /** absent where no threshold applies (scale.order, rule failures) */
   limit?: number;
   /** text.contrast on a filled role: the text color that applies */
   text?: TextChoice;
@@ -148,7 +170,7 @@ export interface CheckSummary {
   violation: number;
   warning: number;
   note: number;
-  /** the worst value per mode and view in which the check measures */
+  /** the worst value per mode and view in which the check measures; none for scale.order */
   worst?: { mode?: Mode; view: View; value: number }[];
   /** findings counted here but not listed (start-number checks, more than 100 findings) */
   omitted?: number;

@@ -1,7 +1,7 @@
 //! Color rules, resolution and checks of the colors module, free of host bindings.
 //!
-//! - [`resolve`] computes the final values of a base scheme and, optionally, a signal scheme for
-//!   light and dark mode, in the form of the operation `resolve`.
+//! - [`resolve`] computes the final values of a base scheme and, optionally, a signal scheme with
+//!   its red–yellow–green scale for light and dark mode, in the form of the operation `resolve`.
 //! - [`check_base`] and [`check_signal`] give the findings of the operation `check`.
 //! - [`rules`] holds structural validation, cloning and the effective choice.
 //!
@@ -19,6 +19,7 @@ pub mod color;
 pub mod model;
 pub mod num;
 pub mod rules;
+pub mod scale;
 pub mod signal;
 
 use serde::Serialize;
@@ -27,10 +28,12 @@ pub use base::{BaseResult, Clip, ClipKind, Mode, resolve_base};
 pub use checks::{CheckResult, Finding, Level, Module};
 pub use model::{BaseScheme, CALC, FORMAT, Scheme, SignalScheme, builtin, builtin_family};
 pub use rules::{Error, validate};
+pub use scale::{ScaleResult, resolve_scale};
 pub use signal::{SignalResult, resolve_signal};
 
 use base::{FILLED, ModeResult, TextChoice, resolve_base_unchecked};
 use color::Rgb;
+use scale::{resolve_scale_unchecked, scale_clips};
 use signal::{resolve_signal_unchecked, signal_clips};
 
 #[derive(Serialize)]
@@ -58,6 +61,8 @@ pub struct ModeOut {
     pub text: TextOut,
     pub colors: Vec<ColorOut>,
     pub signals: Vec<SignalOut>,
+    /// the red–yellow–green scale, step 0 (red) to 4 (green); empty without a signal scheme
+    pub scale: Vec<ScaleOut>,
 }
 
 #[derive(Serialize)]
@@ -141,6 +146,14 @@ pub struct SignalOut {
 }
 
 #[derive(Serialize)]
+pub struct ScaleOut {
+    pub color: Rgb,
+    /// `black` or `white`: the text on `color`
+    pub on: &'static str,
+    pub surface: Rgb,
+}
+
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipOut {
     #[serde(rename = "where")]
@@ -149,7 +162,11 @@ pub struct ClipOut {
     pub c_actual: f64,
 }
 
-fn mode_out(m: &ModeResult, signals: Option<&[SignalResult]>) -> ModeOut {
+fn mode_out(
+    m: &ModeResult,
+    signals: Option<&[SignalResult]>,
+    scale: Option<&ScaleResult>,
+) -> ModeOut {
     let t = &m.texts;
     let colors = m
         .colors
@@ -214,6 +231,16 @@ fn mode_out(m: &ModeResult, signals: Option<&[SignalResult]>) -> ModeOut {
             }
         })
         .collect();
+    let scale = scale
+        .map(|s| s.mode(m.mode))
+        .unwrap_or_default()
+        .iter()
+        .map(|x| ScaleOut {
+            color: x.color,
+            on: x.on.name(),
+            surface: x.surface,
+        })
+        .collect();
     ModeOut {
         paper: m.paper,
         text: TextOut {
@@ -227,6 +254,7 @@ fn mode_out(m: &ModeResult, signals: Option<&[SignalResult]>) -> ModeOut {
         },
         colors,
         signals,
+        scale,
     }
 }
 
@@ -239,8 +267,11 @@ pub fn resolve(base: &BaseScheme, signal: Option<&SignalScheme>) -> Result<Resol
     }
     let b = resolve_base_unchecked(base);
     let sig = signal.map(|s| resolve_signal_unchecked(s, b.light.paper, b.dark.paper));
-    // in the order of computation: the base scheme, then the signal colors per class
-    let sig_clips = sig.as_deref().map(signal_clips).unwrap_or_default();
+    let scale = signal.map(|s| resolve_scale_unchecked(s, b.light.paper, b.dark.paper));
+    // in the order of computation: the base scheme, then the signal colors per class, then the
+    // steps of the scale
+    let mut sig_clips = sig.as_deref().map(signal_clips).unwrap_or_default();
+    sig_clips.extend(scale.as_ref().map(scale_clips).unwrap_or_default());
     Ok(Resolved {
         calc: CALC,
         base: SchemeInfo {
@@ -253,8 +284,8 @@ pub fn resolve(base: &BaseScheme, signal: Option<&SignalScheme>) -> Result<Resol
             title: s.title.clone(),
             length: None,
         }),
-        light: mode_out(&b.light, sig.as_deref()),
-        dark: mode_out(&b.dark, sig.as_deref()),
+        light: mode_out(&b.light, sig.as_deref(), scale.as_ref()),
+        dark: mode_out(&b.dark, sig.as_deref(), scale.as_ref()),
         clipped: b
             .clipped
             .iter()
@@ -285,16 +316,16 @@ pub fn check_base(base: &BaseScheme, modules: Option<&[Module]>) -> Result<Check
     Ok(checks::check_base(&resolve_base_unchecked(base), modules))
 }
 
-/// Findings of a signal scheme on the paper of a base scheme.
+/// Findings of a signal scheme and its scale on the paper of a base scheme.
 pub fn check_signal(signal: &SignalScheme, base: &BaseScheme) -> Result<CheckResult, Error> {
     rules::validate_base(base)?;
     rules::validate_signal(signal)?;
     let b = resolve_base_unchecked(base);
-    Ok(checks::check_signal(&resolve_signal_unchecked(
-        signal,
-        b.light.paper,
-        b.dark.paper,
-    )))
+    let (light, dark) = (b.light.paper, b.dark.paper);
+    Ok(checks::check_signal(
+        &resolve_signal_unchecked(signal, light, dark),
+        &resolve_scale_unchecked(signal, light, dark),
+    ))
 }
 
 /// Findings of either kind; a signal scheme needs a base scheme for its paper.

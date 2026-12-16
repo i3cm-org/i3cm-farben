@@ -29,7 +29,7 @@ It provides:
 - the **color scheme** type, either a *base scheme* or a *signal scheme*; both are objects, can be cloned and are checked the same way;
 - a **base scheme** is an ordered color wheel (24 colors in every built-in scheme) in which neighboring numbers are similar; a module is told apart by its [start number](docs/developer/color-rules.md#start-numbers), a place on the wheel far from those of other modules; colors are declared in OKLCH, sRGB is derived;
 - six **shade rules** per base scheme (much lighter to much darker, in OKLCH), fixed [roles](docs/developer/color-rules.md#roles) built from them (surface, selection, header, hover, pressed, border, text in module color, row hover, focus), four **text colors** with a rule for which applies on which surface, and a **light and a dark variant** derived by rule, with a per-color lock;
-- a **signal scheme** with 16 classes, the same for all modules, each with its own color and icon;
+- a **signal scheme** with 16 classes, the same for all modules, each with its own color and icon, and a [red–yellow–green scale](docs/developer/color-rules.md#red-yellow-green-scale) of five steps derived from three of them, for traffic lights, progress and value scales;
 - seven [built-in schemes](docs/developer/types.md#built-in-schemes) (read-only) that can be cloned and adapted: the base schemes `standard`, `office`, `contrast`, `duet`, `vivid` and `rubric`, and the signal scheme `signal-standard`;
 - [**checks shown as live views**](docs/developer/checks.md): text contrast, distance between module start numbers, surfaces that are hard to tell apart, appearance under color vision deficiencies, and values that had to be clipped to the sRGB gamut.
 

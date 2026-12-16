@@ -120,6 +120,11 @@ check-signal-color = Signalfarbe gegen Papier
 check-signal-text = Kontrast des Signaltexts
 check-signal-distance = Abstand der Signalfarben
 check-signal-cvd = Signalfarben bei Farbsehschwäche
+check-clip-scale = Gekappte Stufe des Farbverlaufs
+check-scale-color = Farbverlauf gegen Papier und eigene Fläche
+check-scale-color-hint = Das lässt sich nur am Papier des Grundschemas beheben: Mach es in Hell heller oder in Dunkel dunkler. Das Signalschema kann die Helligkeit des Farbverlaufs nicht ändern.
+check-scale-step = Abstand benachbarter Stufen des Farbverlaufs
+check-scale-order = Helligkeitsfolge des Farbverlaufs
 
 ## Errors
 

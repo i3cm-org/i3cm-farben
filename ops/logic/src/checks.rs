@@ -6,7 +6,9 @@
 //! reported as 4.5 and is no finding. Checks per number or class report one finding per
 //! number or class, role, ground and mode. Checks per pair (`start.distance`, `cvd.start`,
 //! `signal.distance`, `signal.cvd`) report at most one finding per pair and check: the smallest
-//! value over the modes and views of the check, with the mode and view where it occurs.
+//! value over the modes and views of the check, with the mode and view where it occurs. The
+//! checks of the scale's order (`scale.step`, `scale.order`) report at most one finding per mode
+//! and view.
 //!
 //! The four start-number checks list at most [`START_LISTED`] findings each, the worst ones; the
 //! summary still counts all of them and names the rest as `omitted`.
@@ -20,6 +22,7 @@ use crate::base::{
 };
 use crate::color::{Rgb, contrast, delta_e};
 use crate::num::{round_to, sum};
+use crate::scale::{SCALE_COLOR_MIN, SCALE_STEP_MIN, ScaleResult, scale_clips};
 use crate::signal::{
     SIGNAL_COLOR_MIN, SIGNAL_DISTANCE_MIN, SIGNAL_TEXT_SEARCH, SignalResult, signal_clips,
 };
@@ -52,7 +55,8 @@ pub const VIEWS: [&str; 4] = ["normal", "deut", "prot", "trit"];
 /// Level and limit of a finding for the value of a check in a view; `None`: no finding.
 ///
 /// This is the threshold table of the module, the same for every scheme. The cases without a
-/// value (a rule found nothing, two modules share a start number) are decided where they occur.
+/// value (a rule found nothing, two modules share a start number, the scale is not ordered in
+/// lightness) are decided where they occur.
 pub fn classify(check: &str, view: &str, value: f64) -> Option<(Level, f64)> {
     let below = |limit: f64, level: Level| (value < limit).then_some((level, limit));
     let above = |limit: f64, level: Level| (value > limit).then_some((level, limit));
@@ -70,10 +74,13 @@ pub fn classify(check: &str, view: &str, value: f64) -> Option<(Level, f64)> {
         }
         // clip.text gives a note instead where the rule found the value (see clip_level)
         "clip.base" | "clip.text" | "clip.signal" => above(CLIP_REPORT, Level::Warning),
-        "clip.shade" => above(CLIP_REPORT, Level::Note),
+        "clip.shade" | "clip.scale" => above(CLIP_REPORT, Level::Note),
         "signal.color" => below(SIGNAL_COLOR_MIN, Level::Violation),
         "signal.distance" => below(SIGNAL_DISTANCE_MIN, Level::Warning),
         "signal.cvd" => below(SIGNAL_DISTANCE_MIN, Level::Note),
+        "scale.color" => below(SCALE_COLOR_MIN, Level::Violation),
+        // also in the deficiency views: unlike the signal classes, no icon tells the steps apart
+        "scale.step" => below(SCALE_STEP_MIN, Level::Warning),
         _ => None,
     }
 }
@@ -88,7 +95,7 @@ pub fn level(check: &str, view: &str, value: f64) -> Option<(Level, f64)> {
 fn higher_is_worse(check: &str) -> bool {
     matches!(
         check,
-        "neighbor.step" | "clip.base" | "clip.shade" | "clip.text" | "clip.signal"
+        "neighbor.step" | "clip.base" | "clip.shade" | "clip.text" | "clip.signal" | "clip.scale"
     )
 }
 
@@ -99,11 +106,13 @@ pub fn clip_check(kind: ClipKind) -> &'static str {
         ClipKind::Shade => "clip.shade",
         ClipKind::Paper | ClipKind::Text { .. } => "clip.text",
         ClipKind::Signal => "clip.signal",
+        ClipKind::Scale => "clip.scale",
     }
 }
 
 /// Check, level and limit of a finding for a clipping of `cut`; `None`: no finding. Notated
-/// colors give a warning; a shade, the row hover and a text color the rule found give a note.
+/// colors give a warning; a shade, the row hover, a text color the rule found and a step of the
+/// scale give a note.
 pub fn clip_level(kind: ClipKind, cut: f64) -> Option<(&'static str, Level, f64)> {
     let check = clip_check(kind);
     let (level, limit) = level(check, "normal", cut)?;
@@ -313,13 +322,14 @@ impl CheckResult {
     }
 }
 
-/// Output decimals of a check's value: contrast 2, ΔE 1, clipping 5, start distance 0.
+/// Output decimals of a check's value: contrast 2, ΔE 1, clipping 5, start distance and step
+/// number 0.
 fn digits(check: &str) -> u32 {
     match check {
         "surface.paper" | "surface.selected" | "neighbor.step" | "start.distance" | "cvd.start"
-        | "signal.distance" | "signal.cvd" => 1,
-        "clip.base" | "clip.shade" | "clip.text" | "clip.signal" => 5,
-        "start.near" | "start.same" => 0,
+        | "signal.distance" | "signal.cvd" | "scale.step" => 1,
+        "clip.base" | "clip.shade" | "clip.text" | "clip.signal" | "clip.scale" => 5,
+        "start.near" | "start.same" | "scale.order" => 0,
         _ => 2,
     }
 }
@@ -733,11 +743,12 @@ fn signal_view(k: &SignalResult, mode: Mode, view: usize) -> Rgb {
     if view == 0 { v.color } else { v.sim[view - 1] }
 }
 
-/// Checks a resolved signal scheme (on the paper of its base scheme).
-pub fn check_signal(classes: &[SignalResult]) -> CheckResult {
+/// Checks a resolved signal scheme and its scale (on the paper of its base scheme).
+pub fn check_signal(classes: &[SignalResult], scale: &ScaleResult) -> CheckResult {
     let mut r = CheckResult::new();
     for check in [
         "clip.signal",
+        "clip.scale",
         "signal.color",
         "signal.text",
         "signal.distance",
@@ -815,6 +826,71 @@ pub fn check_signal(classes: &[SignalResult]) -> CheckResult {
             pair_finding(&mut r, "signal.cvd", place, cvd);
         }
     }
-    clip_findings(&mut r, &signal_clips(classes));
+    scale_checks(&mut r, scale);
+    // the signal colors per class, then the steps of the scale; light before dark in each
+    let mut clips = signal_clips(classes);
+    clips.extend(scale_clips(scale));
+    clip_findings(&mut r, &clips);
     r.finish()
+}
+
+/// The checks of the scale per mode: the color of each step against paper and against its own
+/// surface; per view the smallest ΔE between neighboring steps, and whether the lightness of the
+/// shown color (OKLab L of the 8-bit value, in a deficiency view of the simulated one) rises
+/// strictly from step 0 to the last.
+fn scale_checks(r: &mut CheckResult, scale: &ScaleResult) {
+    for check in ["scale.color", "scale.step", "scale.order"] {
+        r.touch(check);
+    }
+    for mode in Mode::BOTH {
+        let mode_s = Some(mode);
+        let steps = scale.mode(mode);
+        for (i, x) in steps.iter().enumerate() {
+            for (ground, v) in [("paper", x.color_on_paper), ("surface", x.color_on_surface)] {
+                r.measure(
+                    "scale.color",
+                    mode_s,
+                    "normal",
+                    || format!("scale {i} color/{ground}"),
+                    v,
+                    None,
+                );
+            }
+        }
+        for (vi, view) in VIEWS.into_iter().enumerate() {
+            let shown: Vec<Rgb> = steps.iter().map(|x| x.view(vi)).collect();
+            // the smallest step between neighbors, the first on a tie
+            let mut least: Option<(usize, f64)> = None;
+            for i in 1..shown.len() {
+                let d = delta_e(shown[i - 1], shown[i]);
+                if least.is_none_or(|(_, m)| d < m) {
+                    least = Some((i - 1, d));
+                }
+            }
+            if let Some((i, d)) = least {
+                r.measure(
+                    "scale.step",
+                    mode_s,
+                    view,
+                    || format!("scale {i}-{}", i + 1),
+                    d,
+                    None,
+                );
+            }
+            // the first step that is not lighter than the one before; no limit and no worst value
+            let l: Vec<f64> = shown.iter().map(|c| c.oklab()[0]).collect();
+            if let Some(i) = (1..l.len()).find(|&i| l[i] <= l[i - 1]) {
+                r.add(finding(
+                    "scale.order",
+                    Level::Warning,
+                    mode_s,
+                    view,
+                    format!("scale {i}"),
+                    i as f64,
+                    None,
+                    None,
+                ));
+            }
+        }
+    }
 }

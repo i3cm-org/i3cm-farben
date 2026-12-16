@@ -15,7 +15,8 @@ use colors_logic::checks::{self, Module};
 use colors_logic::color::{Rgb, contrast, delta_e};
 use colors_logic::model::{Scheme, builtin_family};
 use colors_logic::num::{round_to, sum};
-use colors_logic::{Level, resolve_base, resolve_signal};
+use colors_logic::scale::ScaleResult;
+use colors_logic::{Level, resolve_base, resolve_scale, resolve_signal};
 use serde_json::Value;
 
 const BASE_FAMILIES: [&str; 6] = ["standard", "office", "contrast", "duet", "vivid", "rubric"];
@@ -809,6 +810,7 @@ fn signal_scheme_matches_reference() {
             "nearest",
             "belowWarning",
             "clipped",
+            "scale",
         ],
     );
     d.eq("key", s.key.as_str(), r["key"].as_str().unwrap_or("?"));
@@ -877,7 +879,9 @@ fn signal_scheme_matches_reference() {
         &mut d,
     );
     // the views of the check result are the deficiency views of the reference
-    let chk = checks::check_signal(&res);
+    let scale = resolve_scale(&s, paper("light"), paper("dark")).expect("valid");
+    compare_scale(&scale, &r["scale"], &mut d);
+    let chk = checks::check_signal(&res, &scale);
     for mode in Mode::BOTH {
         for (i, view) in VIEWS.iter().enumerate() {
             let want: Vec<Rgb> = res.iter().map(|k| k.mode(mode).sim[i]).collect();
@@ -956,6 +960,149 @@ fn signal_scheme_matches_reference() {
         );
     }
     d.report("signal-standard");
+}
+
+/// The red–yellow–green scale: every step of both modes, its clippings, the steps between
+/// neighbors and the lightness per mode and view.
+fn compare_scale(sc: &ScaleResult, r: &Value, d: &mut Diff) {
+    d.keys("scale", r, &["steps", "clipped", "neighbor", "lightness"]);
+    for key in ["steps", "neighbor", "lightness"] {
+        d.keys(&format!("scale {key}"), &r[key], &["light", "dark"]);
+    }
+    for mode in Mode::BOTH {
+        let mn = mode.name();
+        let steps = sc.mode(mode);
+        let want = &r["steps"][mn];
+        d.len(&format!("scale {mn}"), want, steps.len());
+        for (i, (x, w)) in steps
+            .iter()
+            .zip(want.as_array().into_iter().flatten())
+            .enumerate()
+        {
+            let p = |s: &str| format!("scale {mn} {i} {s}");
+            d.keys(
+                &p("step"),
+                w,
+                &[
+                    "oklch",
+                    "oklchTarget",
+                    "color",
+                    "on",
+                    "onContrast",
+                    "surface",
+                    "colorOnPaper",
+                    "colorOnSurface",
+                    "clip",
+                    "sim",
+                ],
+            );
+            d.lch(&p("oklch"), x.oklch, &w["oklch"]);
+            d.lch(&p("oklchTarget"), x.target, &w["oklchTarget"]);
+            d.hex(&p("color"), x.color, &w["color"]);
+            d.eq(&p("on"), x.on.name(), w["on"].as_str().unwrap_or("?"));
+            d.num(&p("onContrast"), x.on_contrast, &w["onContrast"], 2);
+            d.hex(&p("surface"), x.surface, &w["surface"]);
+            d.num(&p("colorOnPaper"), x.color_on_paper, &w["colorOnPaper"], 2);
+            d.num(
+                &p("colorOnSurface"),
+                x.color_on_surface,
+                &w["colorOnSurface"],
+                2,
+            );
+            let clip = x.clip.as_ref().map_or(0.0, |c| c.cut);
+            d.num(&p("clip"), clip, &w["clip"], 5);
+            d.keys(&p("sim"), &w["sim"], &VIEWS);
+            for (k, view) in VIEWS.iter().enumerate() {
+                d.hex(&p(&format!("sim.{view}")), x.sim[k], &w["sim"][*view]);
+            }
+        }
+        let all_views = ["normal", "deut", "prot", "trit"];
+        d.keys(
+            &format!("scale neighbor {mn}"),
+            &r["neighbor"][mn],
+            &all_views,
+        );
+        d.keys(
+            &format!("scale lightness {mn}"),
+            &r["lightness"][mn],
+            &all_views,
+        );
+        for (vi, view) in all_views.into_iter().enumerate() {
+            let shown: Vec<Rgb> = steps.iter().map(|x| x.view(vi)).collect();
+            let wn = &r["neighbor"][mn][view];
+            d.len(&format!("scale neighbor {mn} {view}"), wn, shown.len() - 1);
+            for i in 1..shown.len() {
+                d.num(
+                    &format!("scale neighbor {mn} {view} {i}"),
+                    delta_e(shown[i - 1], shown[i]),
+                    &wn[i - 1],
+                    1,
+                );
+            }
+            let wl = &r["lightness"][mn][view];
+            d.len(&format!("scale lightness {mn} {view}"), wl, shown.len());
+            for (i, c) in shown.iter().enumerate() {
+                d.num(
+                    &format!("scale lightness {mn} {view} {i}"),
+                    c.oklab()[0],
+                    &wl[i],
+                    5,
+                );
+            }
+        }
+    }
+    // light before dark, each from step 0 to 4
+    compare_clips(&colors_logic::scale::scale_clips(sc), &r["clipped"], d);
+}
+
+/// The checks of the scale for the built-in signal scheme on the built-in papers: no finding but
+/// five clippings as notes; the smallest values as in the reference.
+#[test]
+fn scale_checks_of_the_builtin_scheme() {
+    let Some(Scheme::Signal(s)) = builtin_family("signal-standard") else {
+        panic!("signal-standard")
+    };
+    let r = reference("signal-standard");
+    for family in BASE_FAMILIES {
+        let chk = colors_logic::check_signal(&s, &base(family)).expect("valid");
+        for check in ["scale.color", "scale.step", "scale.order"] {
+            let f: Vec<_> = chk.findings.iter().filter(|f| f.check == check).collect();
+            assert!(f.is_empty(), "{family} {check}: {f:?}");
+            assert!(chk.summary.contains_key(check), "{family} {check}");
+        }
+        let clips: Vec<_> = chk
+            .findings
+            .iter()
+            .filter(|f| f.check == "clip.scale")
+            .map(|f| (f.place.as_str(), f.level, f.value))
+            .collect();
+        let want: Vec<_> = r["scale"]["clipped"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| {
+                (
+                    c["where"].as_str().unwrap(),
+                    Level::Note,
+                    c["clip"].as_f64().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(clips, want, "{family}");
+        // the smallest step per mode and view is the smallest of the reference
+        let worst = &chk.summary["scale.step"].worst;
+        assert_eq!(worst.len(), 8, "{family}");
+        for w in worst {
+            let m = w.mode.unwrap();
+            let least = r["scale"]["neighbor"][m][w.view]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_f64().unwrap())
+                .fold(f64::INFINITY, f64::min);
+            assert_eq!(w.value, least, "{family} {m} {}", w.view);
+        }
+    }
 }
 
 #[test]

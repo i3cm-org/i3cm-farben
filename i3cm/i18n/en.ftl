@@ -6,6 +6,7 @@
 #   scheme-<family>-title, -summary          built-in schemes
 #   signal-<class>, signal-<class>-meaning   signal classes
 #   check-<check>                            checks, with "." written as "-" (check-text-contrast)
+#   check-<check>-hint                       how to fix a finding of the check, where only one way exists
 #   error-<error>, error-<error>-hint        errors colors.<error>, with "_" written as "-"
 # German texts address the reader with "du", as the frame and the kernel do.
 
@@ -129,6 +130,11 @@ check-signal-color = Signal color against paper
 check-signal-text = Signal text contrast
 check-signal-distance = Distance between signal colors
 check-signal-cvd = Signal colors under color vision deficiencies
+check-clip-scale = Clipped step of the red–yellow–green scale
+check-scale-color = Red–yellow–green scale against paper and its own surface
+check-scale-color-hint = Only the paper of the base scheme can fix this: make it lighter in light mode or darker in dark mode. The signal scheme cannot change the lightness of the red–yellow–green scale.
+check-scale-step = Distance between neighboring steps of the red–yellow–green scale
+check-scale-order = Lightness order of the red–yellow–green scale
 
 ## Errors
 

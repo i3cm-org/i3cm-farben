@@ -34,7 +34,9 @@ check results. There are two kinds of scheme:
 - A **base scheme** is a color wheel ordered by similarity. A module is told apart from other
   modules by its [*start number*](developer/color-rules.md#start-numbers), a place on the wheel.
 - A **signal scheme** gives 16 signal classes, such as *ok*, *warning* and *error*, a color, a
-  text color and an icon each.
+  text color and an icon each. From *error*, *warning* and *ok* the module derives a
+  [red–yellow–green scale](developer/color-rules.md#red-yellow-green-scale) of five steps for
+  traffic lights, progress and value scales.
 
 Seven schemes are [built in](developer/types.md#built-in-schemes): six base schemes with 24
 colors each and one signal scheme. They are read-only; to change one,

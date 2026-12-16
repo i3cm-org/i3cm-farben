@@ -373,6 +373,7 @@ fn signal_text_not_found() {
     // the margin of the search
     let p = resolve_base(&standard()).unwrap();
     let mut classes = resolve_signal(&signal(), p.light.paper, p.dark.paper).unwrap();
+    let scale = resolve_scale(&signal(), p.light.paper, p.dark.paper).unwrap();
     for (paper_c, surface_c, level) in [
         (4.49, 4.8, Level::Violation),
         (4.8, 4.49, Level::Violation),
@@ -380,7 +381,7 @@ fn signal_text_not_found() {
     ] {
         let v = &mut classes[3].light;
         (v.text_found, v.text_on_paper, v.text_on_surface) = (false, paper_c, surface_c);
-        let res = checks::check_signal(&classes);
+        let res = checks::check_signal(&classes, &scale);
         let f = findings(&res, "signal.text");
         assert_eq!(f.len(), 1, "{f:?}");
         assert_eq!(
@@ -1097,7 +1098,7 @@ fn threshold_table() {
     use Level::*;
     let e = 1e-9;
     // (check, view, limit, level below the limit, level above the limit)
-    let rows: [Row; 18] = [
+    let rows: [Row; 22] = [
         ("text.contrast", "normal", 4.5, Some(Violation), None),
         ("text.muted", "normal", 4.5, Some(Violation), None),
         ("text.disabled", "normal", 3.0, Some(Note), None),
@@ -1116,6 +1117,10 @@ fn threshold_table() {
         ("signal.color", "normal", 3.0, Some(Violation), None),
         ("signal.text", "normal", 4.5, Some(Violation), None),
         ("signal.distance", "normal", 7.0, Some(Warning), None),
+        ("scale.color", "normal", 3.0, Some(Violation), None),
+        ("scale.step", "normal", 3.0, Some(Warning), None),
+        ("scale.step", "trit", 3.0, Some(Warning), None),
+        ("clip.scale", "normal", 0.002, None, Some(Note)),
     ];
     for (check, view, limit, below, above) in rows {
         let at = |v: f64| classify(check, view, v).map(|x| x.0);
@@ -1526,6 +1531,7 @@ fn clip_levels_by_kind() {
         (Text { by_rule: false }, "clip.text", Warning),
         (Text { by_rule: true }, "clip.text", Note),
         (Signal, "clip.signal", Warning),
+        (Scale, "clip.scale", Note),
     ];
     for (kind, check, level) in rows {
         assert_eq!(checks::clip_check(kind), check);
@@ -1570,29 +1576,43 @@ fn clipping_of_signal_colors() {
         .find(|c| c.place == "done dark signal")
         .expect("done dark");
     assert_eq!(done.c_target, 0.4);
-    // base clippings first, then the signal colors per class, light before dark
+    // base clippings first, then the signal colors per class, light before dark, then the steps
+    // of the scale
     let first_signal = r
         .clipped
         .iter()
         .position(|c| c.place.ends_with(" signal"))
         .unwrap();
+    let first_scale = r
+        .clipped
+        .iter()
+        .position(|c| c.place.starts_with("scale "))
+        .unwrap();
     assert!(
-        r.clipped[first_signal..]
+        r.clipped[first_signal..first_scale]
             .iter()
             .all(|c| c.place.ends_with(" signal"))
+    );
+    assert!(
+        r.clipped[first_scale..]
+            .iter()
+            .all(|c| c.place.starts_with("scale "))
     );
     assert!(
         r.clipped[..first_signal]
             .iter()
             .all(|c| !c.place.ends_with(" signal"))
     );
-    // without a signal scheme, no signal entries
+    // without a signal scheme, no signal entries and no scale
     let plain = resolve(&standard(), None).unwrap();
     assert_eq!(plain.clipped.len(), first_signal);
 
     let chk = check_signal(&g, &standard()).unwrap();
     let f = findings(&chk, "clip.signal");
-    let signal_clips: Vec<_> = r.clipped[first_signal..].iter().map(place).collect();
+    let signal_clips: Vec<_> = r.clipped[first_signal..first_scale]
+        .iter()
+        .map(place)
+        .collect();
     // one finding per entry, nothing for the candidates of the signal text and the surface
     assert_eq!(
         f.iter().map(|f| f.place.clone()).collect::<Vec<_>>(),
@@ -2020,4 +2040,498 @@ fn listed_findings_are_the_worst() {
     assert_eq!(near, [("a(0)/b(1)", 1.0), ("b(1)/c(2)", 1.0)]);
     assert_eq!(r.summary["start.near"].omitted, 1);
     assert_eq!(r.summary["start.near"].warning, 3);
+}
+
+// ------------------------------------------------------------------ red–yellow–green scale
+
+fn class_index(s: &SignalScheme, key: &str) -> usize {
+    s.classes.iter().position(|k| k.key == key).unwrap()
+}
+
+/// The scale of the built-in signal scheme on the paper of the standard scheme, and `resolve`
+/// without a signal scheme.
+#[test]
+fn scale_of_the_builtin_signal_scheme() {
+    let r = resolve(&standard(), Some(&signal())).unwrap();
+    let colors = |m: &ModeOut| m.scale.iter().map(|x| x.color.hex()).collect::<Vec<_>>();
+    let on = |m: &ModeOut| m.scale.iter().map(|x| x.on).collect::<Vec<_>>();
+    let surfaces = |m: &ModeOut| m.scale.iter().map(|x| x.surface.hex()).collect::<Vec<_>>();
+    assert_eq!(
+        colors(&r.light),
+        ["#94000c", "#903d00", "#905700", "#827400", "#5f903f"]
+    );
+    assert_eq!(on(&r.light), ["white", "white", "white", "white", "black"]);
+    assert_eq!(
+        surfaces(&r.light),
+        ["#f7f3f3", "#f7f4f3", "#f7f5f3", "#f6f6f3", "#f5f7f4"]
+    );
+    assert_eq!(
+        colors(&r.dark),
+        ["#de5c52", "#f1772e", "#f69900", "#d9c648", "#b9e89d"]
+    );
+    assert_eq!(on(&r.dark), ["black"; 5]);
+    assert_eq!(
+        surfaces(&r.dark),
+        ["#401f20", "#45251b", "#472d18", "#3e391e", "#354330"]
+    );
+    // the scale's clippings come last, light before dark
+    let places: Vec<_> = r
+        .clipped
+        .iter()
+        .filter(|c| c.place.starts_with("scale "))
+        .map(|c| (c.place.as_str(), c.c_target, c.c_actual))
+        .collect();
+    assert_eq!(
+        places,
+        [
+            ("scale light 0", 0.1834, 0.17119),
+            ("scale light 1", 0.1902, 0.12828),
+            ("scale light 2", 0.19699, 0.11248),
+            ("scale light 3", 0.16024, 0.11574),
+            ("scale dark 2", 0.17729, 0.16761),
+        ]
+    );
+    assert!(r.clipped.last().unwrap().place == "scale dark 2");
+    assert_eq!(r.calc, 1);
+
+    // L on the ramp, the hue of the anchors on steps 0, 2 and 4, the contrasts of the table
+    let g = signal();
+    let p = resolve_base(&standard()).unwrap();
+    let sc = resolve_scale(&g, p.light.paper, p.dark.paper).unwrap();
+    let l: Vec<f64> = sc.light.iter().map(|x| x.oklch[0]).collect();
+    assert_eq!(l, [0.42, 0.465, 0.51, 0.555, 0.6]);
+    let l: Vec<f64> = sc.dark.iter().map(|x| x.oklch[0]).collect();
+    assert_eq!(l, [0.64, 0.7, 0.76, 0.82, 0.88]);
+    for (step, key) in [(0, "error"), (2, "warning"), (4, "ok")] {
+        let k = &g.classes[class_index(&g, key)];
+        for m in [&sc.light, &sc.dark] {
+            assert_eq!(m[step].oklch[2], k.h, "{key}");
+        }
+        assert_eq!(sc.light[step].target[1], k.c, "{key}");
+        assert_eq!(
+            sc.dark[step].target[1],
+            num::round_to(k.c * g.dark_rule.cf, 5),
+            "{key}"
+        );
+    }
+    let r2 = |v: f64| num::round_to(v, 2);
+    let table = |m: &[scale::ScaleStep]| {
+        m.iter()
+            .map(|x| {
+                (
+                    r2(x.color_on_paper),
+                    r2(x.color_on_surface),
+                    r2(x.on_contrast),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        table(&sc.light),
+        [
+            (9.27, 8.42, 9.27),
+            (7.36, 6.73, 7.36),
+            (5.92, 5.44, 5.92),
+            (4.72, 4.36, 4.72),
+            (3.79, 3.51, 5.55)
+        ]
+    );
+    assert_eq!(
+        table(&sc.dark),
+        [
+            (4.96, 4.01, 5.76),
+            (6.39, 4.84, 7.42),
+            (8.16, 5.72, 9.48),
+            (10.44, 6.7, 12.12),
+            (13.0, 7.56, 15.09)
+        ]
+    );
+
+    // the JSON form: three fields per step; without a signal scheme an empty list
+    let json = serde_json::to_value(&r).unwrap();
+    let step = json["light"]["scale"][0].as_object().unwrap();
+    assert_eq!(
+        step.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["color", "on", "surface"]
+    );
+    let plain = serde_json::to_value(resolve(&standard(), None).unwrap()).unwrap();
+    for m in ["light", "dark"] {
+        assert_eq!(plain[m]["scale"], serde_json::json!([]));
+    }
+}
+
+/// The checks of the scale for the built-in signal scheme: five clippings as notes, nothing else.
+#[test]
+fn scale_checks_of_the_builtin_signal_scheme() {
+    let chk = check_signal(&signal(), &standard()).unwrap();
+    let got: Vec<_> = findings(&chk, "clip.scale")
+        .into_iter()
+        .map(|f| (f.place.as_str(), f.level, f.mode, f.value))
+        .collect();
+    use Level::Note;
+    assert_eq!(
+        got,
+        [
+            ("scale light 0", Note, Some("light"), 0.01221),
+            ("scale light 1", Note, Some("light"), 0.06191),
+            ("scale light 2", Note, Some("light"), 0.08451),
+            ("scale light 3", Note, Some("light"), 0.04451),
+            ("scale dark 2", Note, Some("dark"), 0.00968),
+        ]
+    );
+    for check in ["scale.color", "scale.step", "scale.order"] {
+        assert!(findings(&chk, check).is_empty(), "{check}");
+        assert!(chk.summary.contains_key(check), "{check} ran");
+    }
+    // the smallest contrast per mode, on the own surface
+    let worst = |check: &str, mode: &str, view: &str| {
+        chk.summary[check]
+            .worst
+            .iter()
+            .find(|w| w.mode == Some(mode) && w.view == view)
+            .map(|w| w.value)
+    };
+    assert_eq!(worst("scale.color", "light", "normal"), Some(3.51));
+    assert_eq!(worst("scale.color", "dark", "normal"), Some(4.01));
+    // the smallest step between neighbors per mode and view
+    let steps: Vec<_> = ["normal", "deut", "prot", "trit"]
+        .into_iter()
+        .flat_map(|v| {
+            [
+                worst("scale.step", "light", v),
+                worst("scale.step", "dark", v),
+            ]
+        })
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            Some(6.3),
+            Some(8.4),
+            Some(4.4),
+            Some(5.7),
+            Some(6.8),
+            Some(8.4),
+            Some(4.1),
+            Some(5.0)
+        ]
+    );
+    // no threshold and no worst value for the order
+    assert!(chk.summary["scale.order"].worst.is_empty());
+    assert_eq!(chk.worst("clip.scale"), Some(0.08451));
+    assert_eq!(chk.count(Level::Violation), 0);
+}
+
+/// scale.color depends on the paper of the base scheme: grey papers in light mode.
+#[test]
+fn scale_color_on_darker_paper() {
+    let on_paper = |l: f64| {
+        let mut b = own(standard());
+        b.paper_light = model::Lch { l, c: 0.0, h: 0.0 };
+        assert_eq!(resolve_base(&b).unwrap().dark.paper.hex(), "#151619");
+        let chk = check_signal(&signal(), &b).unwrap();
+        let paper = resolve_base(&b).unwrap().light.paper.hex();
+        let f: Vec<_> = findings(&chk, "scale.color")
+            .into_iter()
+            .map(|f| (f.place.clone(), f.level, f.mode, f.value, f.limit))
+            .collect();
+        let s3: Vec<f64> = {
+            let p = resolve_base(&b).unwrap();
+            let sc = resolve_scale(&signal(), p.light.paper, p.dark.paper).unwrap();
+            let x = &sc.light[3];
+            vec![
+                num::round_to(x.color_on_paper, 2),
+                num::round_to(x.color_on_surface, 2),
+            ]
+        };
+        (paper, f, s3)
+    };
+    let v = |place: &str, value: f64| {
+        (
+            place.to_string(),
+            Level::Violation,
+            Some("light"),
+            value,
+            Some(3.0),
+        )
+    };
+    // L 0.90: step 4 against paper and its own surface; step 3 holds
+    let (paper, f, s3) = on_paper(0.90);
+    assert_eq!(paper, "#dedede");
+    assert_eq!(
+        f,
+        [
+            v("scale 4 color/paper", 2.81),
+            v("scale 4 color/surface", 2.63)
+        ]
+    );
+    assert_eq!(s3, [3.51, 3.25]);
+    // the limit: #ededed holds, #ececec loses the own surface, #e4e4e4 also the paper
+    let (paper, f, _) = on_paper(0.94611);
+    assert_eq!(paper, "#ededed");
+    assert!(f.is_empty(), "{f:?}");
+    let (paper, f, _) = on_paper(0.94309);
+    assert_eq!(paper, "#ececec");
+    assert_eq!(f, [v("scale 4 color/surface", 2.99)]);
+    let (paper, f, _) = on_paper(0.91887);
+    assert_eq!(paper, "#e4e4e4");
+    assert_eq!(
+        f.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(),
+        ["scale 4 color/paper", "scale 4 color/surface"]
+    );
+    assert_eq!(f[0].3, 2.98);
+}
+
+/// Anchors whose hues run against the ramp in a deficiency view: the order breaks in prot light.
+#[test]
+fn scale_order_in_a_deficiency_view() {
+    let mut g = own_signal();
+    for (key, h) in [("error", 120.0), ("warning", 345.0), ("ok", 0.0)] {
+        let i = class_index(&g, key);
+        (g.classes[i].c, g.classes[i].h) = (0.15, h);
+    }
+    let chk = check_signal(&g, &standard()).unwrap();
+    let order: Vec<_> = findings(&chk, "scale.order")
+        .into_iter()
+        .map(|f| (f.mode, f.view, f.place.as_str(), f.value, f.limit, f.level))
+        .collect();
+    assert_eq!(
+        order,
+        [(Some("light"), "prot", "scale 1", 1.0, None, Level::Warning)]
+    );
+    let step: Vec<_> = findings(&chk, "scale.step")
+        .into_iter()
+        .map(|f| (f.mode, f.view, f.place.as_str(), f.value, f.level))
+        .collect();
+    assert_eq!(
+        step,
+        [
+            (Some("light"), "prot", "scale 0-1", 0.7, Level::Warning),
+            (Some("dark"), "prot", "scale 0-1", 2.9, Level::Warning)
+        ]
+    );
+}
+
+/// The level of a value as reported, and findings from given values.
+#[test]
+fn scale_levels_from_given_values() {
+    use checks::level;
+    assert_eq!(
+        level("scale.step", "deut", 2.9),
+        Some((Level::Warning, 3.0))
+    );
+    assert_eq!(level("scale.step", "deut", 3.0), None);
+    assert_eq!(level("scale.step", "normal", 2.96), None, "reported as 3.0");
+    assert_eq!(
+        level("scale.color", "normal", 2.99),
+        Some((Level::Violation, 3.0))
+    );
+    assert_eq!(level("scale.color", "normal", 3.0), None);
+    assert_eq!(
+        level("scale.color", "normal", 2.996),
+        None,
+        "reported as 3.0"
+    );
+
+    let p = resolve_base(&standard()).unwrap();
+    let classes = resolve_signal(&signal(), p.light.paper, p.dark.paper).unwrap();
+    let mut sc = resolve_scale(&signal(), p.light.paper, p.dark.paper).unwrap();
+    sc.light[3].color_on_paper = 2.99;
+    sc.dark[1].color_on_surface = 3.0;
+    // step 2 in dark mode shown like step 1: no step between them, and not lighter
+    sc.dark[2].color = sc.dark[1].color;
+    sc.dark[2].sim = sc.dark[1].sim;
+    let chk = checks::check_signal(&classes, &sc);
+    let color: Vec<_> = findings(&chk, "scale.color")
+        .into_iter()
+        .map(|f| (f.place.as_str(), f.mode, f.value, f.level))
+        .collect();
+    assert_eq!(
+        color,
+        [("scale 3 color/paper", Some("light"), 2.99, Level::Violation)]
+    );
+    for check in ["scale.step", "scale.order"] {
+        let f = findings(&chk, check);
+        let views: Vec<_> = f.iter().map(|f| (f.mode, f.view)).collect();
+        assert_eq!(
+            views,
+            ["normal", "deut", "prot", "trit"].map(|v| (Some("dark"), v)),
+            "{check}"
+        );
+        for x in f {
+            assert_eq!(x.level, Level::Warning);
+            if check == "scale.step" {
+                assert_eq!(
+                    (x.place.as_str(), x.value, x.limit),
+                    ("scale 1-2", 0.0, Some(3.0))
+                );
+            } else {
+                assert_eq!((x.place.as_str(), x.value, x.limit), ("scale 2", 2.0, None));
+            }
+        }
+    }
+    let s = &chk.summary["scale.order"];
+    assert_eq!((s.violation, s.warning, s.note), (0, 4, 0));
+}
+
+/// A lock on `warning` gives step 2 in dark mode the locked chroma and hue; the lightness stays
+/// on the ramp.
+#[test]
+fn scale_follows_the_lock_of_an_anchor() {
+    let mut g = own_signal();
+    let i = class_index(&g, "warning");
+    lock_signal_at(&mut g, i, (0.5, 0.1, 80.0));
+    let sc = resolve_scale(&g, Rgb::WHITE, Rgb([0x15, 0x16, 0x19])).unwrap();
+    assert_eq!(sc.dark[2].target, [0.76, 0.1, 80.0]);
+    let plain = resolve_scale(&signal(), Rgb::WHITE, Rgb([0x15, 0x16, 0x19])).unwrap();
+    assert_eq!(sc.light, plain.light, "the lock touches dark mode only");
+    assert_eq!(sc.dark[0], plain.dark[0]);
+    assert_eq!(sc.dark[4], plain.dark[4]);
+    assert_ne!(sc.dark[1].target, plain.dark[1].target);
+}
+
+/// The hue takes the shorter arc in each half, downwards at exactly 180°.
+#[test]
+fn scale_hue_takes_the_shorter_arc() {
+    use scale::hue_lerp;
+    assert_eq!(hue_lerp(350.0, 10.0, 0.5), 0.0);
+    assert_eq!(hue_lerp(10.0, 350.0, 0.5), 0.0);
+    assert_eq!(hue_lerp(27.0, 135.0, 0.5), 81.0);
+    assert_eq!(hue_lerp(0.0, 180.0, 0.5), 270.0);
+    assert_eq!(hue_lerp(90.0, 270.0, 0.5), 0.0);
+    // exactly 180° apart goes downwards in both directions
+    assert_eq!(hue_lerp(180.0, 0.0, 0.5), 90.0);
+    assert_eq!(hue_lerp(270.0, 90.0, 0.5), 180.0);
+    // just below 180° apart the shorter arc goes up, just above it goes down
+    assert_eq!(num::round_to(hue_lerp(0.0, 179.999999, 0.5), 2), 90.0);
+    assert_eq!(num::round_to(hue_lerp(0.0, 180.000001, 0.5), 2), 270.0);
+    let r5 = |(l, c, h): (f64, f64, f64)| (num::round_to(l, 5), num::round_to(c, 5), h);
+    let anchors = [(0.1, 20.0), (0.2, 80.0), (0.3, 140.0)];
+    let at = |i| r5(scale::step_lch(anchors, i, (0.4, 0.6)));
+    assert_eq!(at(0), (0.4, 0.1, 20.0));
+    assert_eq!(at(1), (0.45, 0.15, 50.0));
+    assert_eq!(at(2), (0.5, 0.2, 80.0));
+    assert_eq!(at(3), (0.55, 0.25, 110.0));
+    assert_eq!(at(4), (0.6, 0.3, 140.0));
+}
+
+/// Invariants over a grid of anchors: lightness rises strictly in the normal view, the colors
+/// hold 3:1 on the built-in papers and their own surfaces, the text on a step holds 4.58:1; and
+/// over the grid of single steps the smallest contrasts.
+///
+/// The anchor sets use three chromas (0, 0.15 and 0.5, the same for all three anchors) with every
+/// hue 15° apart. That is enough: each invariant depends only on L, C and h of the single step,
+/// and the second grid covers every step with every hue 5° apart and every chroma from 0.05 to
+/// 0.5 in steps of 0.05.
+#[test]
+fn scale_invariants_over_a_grid() {
+    let papers = [(Rgb::WHITE, 0.10), (Rgb([0x15, 0x16, 0x19]), 0.06)];
+    let mut g = own_signal();
+    let idx = scale::SCALE_ANCHORS.map(|k| class_index(&g, k));
+    let mut sets = 0;
+    for c in [0.0, 0.15, 0.5] {
+        let hues: Vec<f64> = if c == 0.0 {
+            vec![0.0]
+        } else {
+            (0..24).map(|i| i as f64 * 15.0).collect()
+        };
+        for &h0 in &hues {
+            for &h1 in &hues {
+                for &h2 in &hues {
+                    for (k, h) in idx.iter().zip([h0, h1, h2]) {
+                        (g.classes[*k].c, g.classes[*k].h) = (c, h);
+                    }
+                    let sc = scale::resolve_scale_unchecked(&g, papers[0].0, papers[1].0);
+                    sets += 1;
+                    for steps in [&sc.light, &sc.dark] {
+                        let l: Vec<f64> = steps.iter().map(|x| x.color.oklab()[0]).collect();
+                        assert!(
+                            l.windows(2).all(|w| w[1] > w[0]),
+                            "c {c} h {h0} {h1} {h2}: {l:?}"
+                        );
+                        for x in steps.iter() {
+                            assert!(num::round_to(x.color_on_paper, 2) >= 3.0);
+                            assert!(num::round_to(x.color_on_surface, 2) >= 3.0);
+                            assert!(x.on_contrast >= 4.58, "{}", x.on_contrast);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(sets, 1 + 2 * 24 * 24 * 24);
+    // every step with every hue (5° apart) and chroma 0.05 … 0.5: the smallest contrasts
+    for (mode, (paper, share), want) in [
+        (Mode::Light, papers[0], (3.66, 3.39)),
+        (Mode::Dark, papers[1], (4.55, 3.75)),
+    ] {
+        let (mut on_paper, mut on_surface) = (f64::INFINITY, f64::INFINITY);
+        for i in 0..scale::SCALE_STEPS {
+            let (l0, l1) = scale::ramp(mode);
+            let l = l0 + (l1 - l0) * (i as f64 / 4.0);
+            for h in (0..72).map(|k| k as f64 * 5.0) {
+                for c in (1..=10).map(|k| k as f64 * 0.05) {
+                    let col = color::oklch_to_rgb(l, c, h).rgb;
+                    let surface = color::mix(col, paper, share);
+                    on_paper = on_paper.min(color::contrast(col, paper));
+                    on_surface = on_surface.min(color::contrast(col, surface));
+                }
+            }
+        }
+        assert_eq!(
+            (num::round_to(on_paper, 2), num::round_to(on_surface, 2)),
+            want,
+            "{mode:?}"
+        );
+    }
+}
+
+/// Two runs give the same JSON, with the scale.
+#[test]
+fn scale_is_deterministic() {
+    let a = resolve_json(&standard(), Some(&signal())).unwrap();
+    let b = resolve_json(&standard(), Some(&signal())).unwrap();
+    assert_eq!(a, b);
+    assert!(a.contains("\"scale\":[{\"color\":\"#94000c\",\"on\":\"white\""));
+}
+
+/// On equal smallest steps, scale.step names the first; the order breaks at the first step that
+/// is not lighter.
+#[test]
+fn scale_step_names_the_first_of_equal_steps() {
+    let p = resolve_base(&standard()).unwrap();
+    let classes = resolve_signal(&signal(), p.light.paper, p.dark.paper).unwrap();
+    let mut sc = resolve_scale(&signal(), p.light.paper, p.dark.paper).unwrap();
+    // steps 1 and 3 shown like steps 0 and 2: two steps of ΔE 0
+    for (to, from) in [(1, 0), (3, 2)] {
+        sc.light[to].color = sc.light[from].color;
+        sc.light[to].sim = sc.light[from].sim;
+    }
+    let chk = checks::check_signal(&classes, &sc);
+    for (check, place) in [("scale.step", "scale 0-1"), ("scale.order", "scale 1")] {
+        let f = findings(&chk, check);
+        assert_eq!(f.len(), 4, "{check}: one per view, light only");
+        assert!(
+            f.iter()
+                .all(|f| f.place == place && f.mode == Some("light")),
+            "{f:?}"
+        );
+    }
+}
+
+/// A locked anchor always has its dark values: a lock without them is rejected before the scale
+/// is computed, so the scale never falls back to the light chroma and hue.
+#[test]
+fn scale_of_a_lock_without_dark_values_is_rejected() {
+    let mut g = own_signal();
+    let i = class_index(&g, "ok");
+    g.classes[i].dark_lock = true;
+    let e = resolve_scale(&g, Rgb::WHITE, Rgb::BLACK).unwrap_err();
+    assert_eq!(e.error, "colors.lock");
+    g.classes[i].dark_l = Some(0.7);
+    g.classes[i].dark_c = Some(0.1);
+    assert_eq!(
+        resolve_scale(&g, Rgb::WHITE, Rgb::BLACK).unwrap_err().error,
+        "colors.lock"
+    );
 }
