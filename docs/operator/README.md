@@ -75,7 +75,8 @@ The usual causes:
   it is frozen, nothing in the tenant can fix it: report it to the maintainers of the module with
   the key from the error.
 - **`colors.builtin_conflict`:** frozen built-in schemes contradict each other (a key or an
-  edition twice), which only a frozen hand-made object can cause. Nothing in the tenant can fix
+  edition twice), which only a hand-made object frozen in the room `colors-builtin` can cause
+  (one in `colors` never counts as built in). Nothing in the tenant can fix
   it: report it to the maintainers of the module with the key and id from the error.
 - **`colors.kernel_answer`:** a kernel older than the module requires, or a built-in scheme
   without its key, family or edition. Remedy: check the kernel version against `minKernel`,
