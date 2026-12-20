@@ -80,6 +80,7 @@ the value modulo `length`.
 - A signal always shows its icon together with its color. Color never carries a meaning alone
   ([decision 0007](../decisions/0007-signal-scheme-with-two-values-and-icons.md)).
 - Signals are never placed on a module header.
+- Which class fits which state: [choosing a signal class for a state](signal-classes.md).
 
 ## Red-yellow-green scale
 

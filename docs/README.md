@@ -22,6 +22,7 @@ component, the operations over HTTP, the hooks and the content of the pages foll
 | Know exactly how colors are computed | [developer/color-rules.md](developer/color-rules.md) |
 | Read the results of the checks | [developer/checks.md](developer/checks.md) |
 | Apply a scheme in a user interface or write an icon | [developer/ui.md](developer/ui.md) |
+| Choose the signal class for a state of your module | [developer/signal-classes.md](developer/signal-classes.md) |
 | Run an instance with the module | [operator/README.md](operator/README.md) |
 | Choose the schemes of a tenant, grant rights | [tenant-admin/README.md](tenant-admin/README.md) |
 
