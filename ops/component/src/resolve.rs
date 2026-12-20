@@ -9,20 +9,24 @@
 //!    (`settings.not_person`: an agent, a drone, a carrier) or code outside a request of the person
 //!    (`settings.not_requested`) has no settings, and step 3 of the effective choice applies.
 //!    `person: false` skips this step. The settings are read before the carrier is taken: the
-//!    carrier does not reach the person's room.
+//!    carrier does not reach the person's room. A settings object `get` refuses counts as no
+//!    choice; so does a chosen scheme the person may no longer read, which the view leaves out.
 //! 2. Schemes named in `base` and `signal`, with the caller's access: what the caller may not read
 //!    comes back as the kernel's `object.not_found`, an object of the other kind as
 //!    `colors.params`. A named scheme is used as it is, also an older built-in edition.
 //! 3. As the module's carrier (`impersonate("system")`; in a data source its handle only reads):
 //!    the tenant's configuration and the schemes it and the person chose. A reference whose target
 //!    the carrier cannot read (deleted, moved out of the module's rooms, hidden) counts as ended.
-//!    The base scheme follows the effective choice: high contrast and the contrast scheme, the
-//!    person's scheme when it is the default or allowed, the tenant's default, and without a
+//!    The base scheme follows the effective choice: high contrast and a readable contrast scheme,
+//!    the person's scheme when it is the default or allowed, the tenant's default, and without a
 //!    configuration (or without a readable default) the newest built-in `standard`. The signal
 //!    scheme is the tenant's, without one the newest built-in `signal-standard`. A built-in
-//!    edition counts as the newest edition of its family, told as `setup` tells editions.
+//!    edition counts as the newest edition of its family, told as `setup` tells editions, also
+//!    when the person's choice is compared with the default and `allowed`. The built-in editions
+//!    are asked for once per call.
 //! 4. The logo, with the caller's access: the logo of the base scheme, else that of the tenant's
-//!    default; `null` when there is none or the caller may not read it.
+//!    default; `null` when there is none or the caller may not read it. Reading the default only
+//!    for its logo never fails the call.
 //!
 //! The `etag` is a hash of what the result depends on: the version of the module, `calc`, id and
 //! version of both schemes, of the configuration, of the person's settings and of the logo. When
@@ -30,7 +34,7 @@
 //! computed.
 
 use colors_logic::CALC;
-use colors_logic::rules::{self, PersonChoice, TenantChoice};
+use colors_logic::rules::TenantChoice;
 use serde_json::{Map, Value, json};
 
 use crate::error::{error, from_logic, kernel_answer};
@@ -48,10 +52,13 @@ pub const SIGNAL_FAMILY: &str = "signal-standard";
 /// The values of `mode` in `colors:Settings`; absent means the first.
 pub const MODES: [&str; 3] = ["system", "light", "dark"];
 
-/// Targets per call when the configuration's `allowed` has more than the kernel names in a view.
-pub const ENDS_PAGE: u32 = 500;
-/// The most pages of `allowed` read.
-pub const ENDS_PAGES: u32 = 100;
+/// The end at a base scheme that names the configurations allowing it.
+pub const ALLOWED_IN: &str = "allowedIn";
+
+/// Whether the kernel refused to read an object (`object.not_found`, `object.bad_id`, …).
+fn refused(e: &str) -> bool {
+    error_id(e).starts_with("object.")
+}
 
 /// The `error_id` of an error of the kernel, `""` for any other text.
 pub fn error_id(e: &str) -> String {
@@ -114,12 +121,17 @@ pub fn settings<H: Host>(conn: &H) -> Result<Settings, String> {
         Some(Value::String(id)) => Some((id.clone(), version)),
         Some(_) => return Err(bad()),
     };
-    // the reference `scheme`: named in the view of the settings when the person may read it
+    // the reference `scheme`: named in the view of the settings when the person may read it; a
+    // settings object the kernel refuses to show holds no choice
     let scheme = match &object {
-        Some((id, _)) => parse(&conn.get(id)?, "get")?
-            .pointer("/references/scheme/0")
-            .and_then(Value::as_str)
-            .map(str::to_string),
+        Some((id, _)) => match conn.get(id) {
+            Ok(t) => parse(&t, "get")?
+                .pointer("/references/scheme/0")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            Err(e) if refused(&e) => None,
+            Err(e) => return Err(e),
+        },
         None => None,
     };
     Ok(Settings {
@@ -131,12 +143,13 @@ pub fn settings<H: Host>(conn: &H) -> Result<Settings, String> {
 }
 
 /// The tenant's configuration as the carrier reads it: id, version and the ids of the schemes it
-/// names that the carrier can read.
+/// names that the carrier can read; `truncated` when `allowed` has more than the view names.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     pub id: String,
     pub version: u64,
     pub choice: TenantChoice,
+    pub truncated: bool,
 }
 
 /// The tenant's configuration, `None` when none lives (or the carrier cannot see it).
@@ -172,86 +185,63 @@ pub fn config<H: Host>(sys: &H) -> Result<Option<Config>, String> {
         .get("referencesTruncated")
         .and_then(Value::as_array)
         .is_some_and(|t| t.iter().any(|e| e.as_str() == Some("allowed")));
-    let allowed = if truncated {
-        all_ends(sys, id, "allowed")?
-    } else {
-        ids("allowed")
-    };
     Ok(Some(Config {
         id: id.to_string(),
         version,
         choice: TenantChoice {
             color_scheme: first("colorScheme"),
-            allowed,
+            allowed: ids("allowed"),
             signal: first("signal"),
             contrast_scheme: first("contrastScheme"),
         },
+        truncated,
     }))
 }
 
-/// Every readable target at an end, page by page with `ends`. The kernel pages the end before it
-/// leaves out what the identity cannot read, so only an empty page ends the list.
-fn all_ends<H: Host>(conn: &H, id: &str, end: &str) -> Result<Vec<String>, String> {
-    let mut out = Vec::new();
-    for page in 0..ENDS_PAGES {
-        let ids = parse(&conn.ends(id, end, page * ENDS_PAGE, ENDS_PAGE)?, "ends")?;
-        let ids = ids.as_array().ok_or_else(|| kernel_answer("ends"))?;
-        if ids.is_empty() {
-            break;
-        }
-        for t in ids {
-            out.push(t.as_str().ok_or_else(|| kernel_answer("ends"))?.to_string());
-        }
-    }
-    Ok(out)
-}
-
-/// The scheme `id` that applies, as `conn` reads it: the newest edition for a built-in one.
-/// `None` for an ended reference (an object the identity cannot read) and for an object that is
-/// not of the kind wanted (`base`: a base scheme, else a signal scheme).
-fn current<H: Host>(conn: &H, room: &str, id: &str, base: bool) -> Result<Option<Stored>, String> {
-    let found = match read::scheme_view(conn, id) {
-        Ok(f) => f,
-        Err(e) if error_id(&e) == "object.not_found" => None,
-        Err(e) => return Err(e),
-    };
-    let Some((view, s)) = found.filter(|(_, s)| s.base().is_some() == base) else {
-        return Ok(None);
-    };
-    read::newest_of(conn, room, &view, s).map(Some)
-}
-
-/// The newest built-in edition of `family`, as `conn` reads it.
-fn newest<H: Host>(
-    conn: &H,
-    room: &str,
-    family: &str,
-    base: bool,
-) -> Result<Option<Stored>, String> {
-    let Some(e) = read::newest_edition(conn, room, family)? else {
-        return Ok(None);
-    };
-    Ok(read::scheme_view(conn, &e.id)?
-        .map(|(_, s)| s)
-        .filter(|s| s.base().is_some() == base))
-}
-
-/// No base or no signal scheme can be read at all: the tenant has none of the built-in ones.
+/// No base or no signal scheme can be read at all: the module's account reads none of the
+/// built-in ones.
 fn no_access() -> String {
     error("colors.no_access", None, None, Map::new())
 }
 
-/// The tenant's choice as the carrier reads it; the default is read once, when needed.
+/// The tenant's choice as the carrier reads it; the editions and the default are read once.
 struct Tenant<'a, H: Host> {
     sys: &'a H,
-    room: String,
+    editions: read::Editions<'a, H>,
     config: Option<Config>,
     default: Option<Stored>,
 }
 
 impl<H: Host> Tenant<'_, H> {
+    /// The scheme `id` that applies: the newest edition for a built-in one. `None` for an ended
+    /// reference (an object the kernel refuses to show) and for an object that is not of the kind
+    /// wanted (`base`: a base scheme, else a signal scheme).
+    fn current(&self, id: &str, base: bool) -> Result<Option<Stored>, String> {
+        let found = match self.editions.scheme(id) {
+            Ok(f) => f,
+            Err(e) if refused(&e) => None,
+            Err(e) => return Err(e),
+        };
+        let Some((view, s)) = found.filter(|(_, s)| s.base().is_some() == base) else {
+            return Ok(None);
+        };
+        self.editions.newest_of(&view, s).map(Some)
+    }
+
+    /// The newest built-in edition of `family` of the kind wanted.
+    fn newest(&self, family: &str, base: bool) -> Result<Option<Stored>, String> {
+        let Some(e) = self.editions.newest(family)? else {
+            return Ok(None);
+        };
+        Ok(self
+            .editions
+            .scheme(&e.id)?
+            .map(|(_, s)| s)
+            .filter(|s| s.base().is_some() == base))
+    }
+
     /// The tenant's default base scheme (step 3), or the newest `standard` without a
-    /// configuration or without a readable default (step 4).
+    /// configuration or without a default the carrier can read (step 4).
     fn default(&mut self) -> Result<Stored, String> {
         if let Some(d) = &self.default {
             return Ok(d.clone());
@@ -261,48 +251,102 @@ impl<H: Host> Tenant<'_, H> {
             .as_ref()
             .and_then(|c| c.choice.color_scheme.clone())
         {
-            Some(id) => current(self.sys, &self.room, &id, true)?,
+            Some(id) => self.current(&id, true)?,
             None => None,
         };
         let d = match configured {
             Some(d) => d,
-            None => newest(self.sys, &self.room, DEFAULT_FAMILY, true)?.ok_or_else(no_access)?,
+            None => self.newest(DEFAULT_FAMILY, true)?.ok_or_else(no_access)?,
         };
         self.default = Some(d.clone());
         Ok(d)
     }
 
+    /// The ids that stand for the same scheme as `id`: every edition of its family for a
+    /// built-in edition, else `id` alone.
+    fn same(&self, id: &str) -> Result<Vec<String>, String> {
+        let found = self
+            .editions
+            .candidates_of(id)?
+            .map(|view| self.editions.edition(&view))
+            .transpose()?
+            .flatten();
+        match found {
+            Some(e) => self.editions.family(&e.family),
+            None => Ok(vec![id.to_string()]),
+        }
+    }
+
+    /// Whether the person's choice `ids` (see [`Tenant::same`]) is in `allowed`. When the view
+    /// named only part of `allowed`, the chosen schemes are asked from their side, at the end
+    /// `allowedIn`: the configurations naming them, one at most.
+    fn allowed(&self, c: &Config, ids: &[String]) -> Result<bool, String> {
+        if c.choice.allowed.iter().any(|a| ids.contains(a)) {
+            return Ok(true);
+        }
+        if !c.truncated {
+            return Ok(false);
+        }
+        for id in ids {
+            let view = match self.sys.get(id) {
+                Ok(t) => parse(&t, "get")?,
+                Err(e) if refused(&e) => continue,
+                Err(e) => return Err(e),
+            };
+            let named = view
+                .pointer(&format!("/references/{ALLOWED_IN}"))
+                .and_then(Value::as_array)
+                .is_some_and(|cs| cs.iter().any(|x| x.as_str() == Some(c.id.as_str())));
+            if named {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// The effective base scheme for the person's settings `s`.
     fn effective(&mut self, s: &Settings) -> Result<Stored, String> {
         let default = self.default()?;
-        let Some(c) = &self.config else {
+        let Some(c) = self.config.clone() else {
             return Ok(default);
         };
-        let mut choice = c.choice.clone();
-        if choice.color_scheme.is_none() {
-            // the default reference ended: step 4 stands in for it
-            choice.color_scheme = Some(default.id.clone());
+        // 1. high contrast: a contrast scheme the carrier cannot read, or of the wrong kind,
+        //    counts as none, and the person's choice applies
+        if s.high_contrast
+            && let Some(id) = &c.choice.contrast_scheme
+            && let Some(k) = self.current(id, true)?
+        {
+            return Ok(k);
         }
-        let person = PersonChoice {
-            scheme: s.scheme.clone(),
-            high_contrast: s.high_contrast,
-        };
-        let id = rules::effective_base(Some(&choice), Some(&person), &default.id);
-        if choice.color_scheme.as_deref() == Some(id.as_str()) {
-            return Ok(default);
+        // 2. the person's scheme when it is the default or allowed, editions by their family
+        if let Some(p) = &s.scheme {
+            let ids = self.same(p)?;
+            let default_ids: Vec<&String> = [Some(&default.id), c.choice.color_scheme.as_ref()]
+                .into_iter()
+                .flatten()
+                .collect();
+            if default_ids.iter().any(|d| ids.contains(d)) {
+                return Ok(default);
+            }
+            if self.allowed(&c, &ids)?
+                && let Some(chosen) = self.current(p, true)?
+            {
+                return Ok(chosen);
+            }
         }
-        Ok(current(self.sys, &self.room, &id, true)?.unwrap_or(default))
+        // 3. and 4.
+        Ok(default)
     }
 
     /// The tenant's signal scheme, or the newest `signal-standard` without one.
     fn signal(&self) -> Result<Stored, String> {
         let configured = match self.config.as_ref().and_then(|c| c.choice.signal.clone()) {
-            Some(id) => current(self.sys, &self.room, &id, false)?,
+            Some(id) => self.current(&id, false)?,
             None => None,
         };
         match configured {
             Some(s) => Ok(s),
-            None => newest(self.sys, &self.room, SIGNAL_FAMILY, false)?.ok_or_else(no_access),
+            None => self.newest(SIGNAL_FAMILY, false)?.ok_or_else(no_access),
         }
     }
 }
@@ -406,7 +450,7 @@ pub fn resolve<H: Host>(conn: &H, params: &Value) -> Result<String, String> {
     let room = read::room(&sys, ROOM_BUILTIN)?;
     let mut tenant = Tenant {
         sys: &sys,
-        room,
+        editions: read::Editions::new(&sys, &room),
         config: config(&sys)?,
         default: None,
     };
@@ -418,17 +462,14 @@ pub fn resolve<H: Host>(conn: &H, params: &Value) -> Result<String, String> {
         Some(s) => s,
         None => tenant.signal()?,
     };
-    // 4. the logo, as the caller
+    // 4. the logo, as the caller; the default is only asked for its logo, which never fails the
+    //    call (with `base` named, the default is read here first)
     let logo = match logo(conn, &base.id)? {
         Some(l) => Some(l),
-        None => {
-            let default = tenant.default()?;
-            if default.id == base.id {
-                None
-            } else {
-                logo(conn, &default.id)?
-            }
-        }
+        None => match tenant.default() {
+            Ok(d) if d.id != base.id => logo(conn, &d.id).ok().flatten(),
+            _ => None,
+        },
     };
 
     let etag = Stamp {

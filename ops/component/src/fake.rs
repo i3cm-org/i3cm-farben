@@ -242,7 +242,9 @@ pub struct State {
     pub read_only: bool,
     /// what `modules()` answers
     pub modules: Value,
-    /// host functions that fail with the given error: `"modules"`
+    /// host functions that fail with the given error: `"modules"`, or `"get <id>"` for a `get`
+    /// of one object the kernel refuses although a list named it (a case the kernel's own checks
+    /// should never give; it stands for any refusal between listing and reading)
     pub failures: BTreeMap<String, String>,
     pub calls: Vec<Call>,
     pub may_impersonate: bool,
@@ -1447,6 +1449,9 @@ impl Host for Fake {
         self.log("get", id);
         let rights = self.rights();
         let s = self.state.borrow();
+        if let Some(e) = s.failures.get(&format!("get {id}")) {
+            return Err(e.clone());
+        }
         let store = s.open.as_ref().unwrap_or(&s.store);
         if store.can(&rights, "read", id) {
             Ok(store

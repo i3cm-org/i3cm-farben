@@ -2,9 +2,9 @@
 //! contrast, an allowed choice, the default, no configuration), callers without settings, schemes
 //! named in the parameters, the newest edition of a built-in scheme, references that ended, the
 //! logo rule, the `etag` and the answer `unchanged`, who reads what in which order, and the form
-//! of the whole result. Then the host functions the operation is the first to use, modelled after
-//! the kernel: `person_settings`, `ends`, both sides of `references`, and a logo that takes the
-//! rights of its scheme.
+//! of the whole result, and how often it asks the host. Then the host functions the operation is
+//! the first to use, modelled after the kernel: `person_settings`, `ends`, both sides of
+//! `references`, and a logo that takes the rights of its scheme.
 
 use std::fs;
 use std::path::PathBuf;
@@ -436,23 +436,250 @@ fn ended_references_fall_back() {
     );
 }
 
-/// More allowed schemes than the kernel names in a view: the rest is read with `ends`.
+/// A scheme in a room the carrier cannot read.
+fn hidden(f: &Fake, key: &str) -> String {
+    let (ty, mut attrs) = setup::attributes(&colors_logic::builtin_family("duet").unwrap());
+    attrs["key"] = json!(key);
+    attrs["family"] = json!(key);
+    attrs["builtin"] = json!(false);
+    attrs["edition"] = json!(0);
+    f.put(&ty, ROOM_OTHER, attrs, false)
+}
+
+/// More allowed schemes than the kernel names in a view: the chosen one is asked from its side,
+/// at the end `allowedIn`, so no number of entries before it, readable or not, hides it.
 #[test]
-fn many_allowed_schemes_are_read_to_the_end() {
+fn many_allowed_schemes_are_read_from_the_chosen_side() {
     let f = tenant();
-    let mut last = String::new();
-    for i in 0..=REFS_PER_END {
-        last = custom(&f, "office", &format!("own-{i}"));
-        allow(&f, &last);
+    for i in 0..500 {
+        allow(&f, &hidden(&f, &format!("hidden-{i}")));
     }
-    settings(&f, READER, json!({}), Some(&last));
+    let own = custom(&f, "office", "own");
+    allow(&f, &own);
+    let s = settings(&f, READER, json!({}), Some(&own));
     let signal = builtin_id(&f, "signal-standard-2");
-    names(&f, &ok(&f, READER, json!({})), &last, &signal);
+    names(&f, &ok(&f, READER, json!({})), &own, &signal);
+    let c = calls(&f);
+    assert!(!c.iter().any(|x| x.1 == "ends"));
     assert!(
-        calls(&f)
-            .iter()
-            .any(|c| c.0 == CARRIER && c.1 == "ends" && c.2.ends_with("allowed 0 500"))
+        c.iter()
+            .any(|x| x.0 == CARRIER && x.1 == "get" && x.2 == own)
     );
+    // not allowed, behind as many entries: the default
+    let other = custom(&f, "office", "other");
+    set_links(&f, &s, LINK_SCHEME, &[&other]);
+    names(
+        &f,
+        &ok(&f, READER, json!({})),
+        &builtin_id(&f, "standard-1"),
+        &signal,
+    );
+    // readable entries before it, beyond what a view names
+    for i in 0..=REFS_PER_END {
+        allow(&f, &custom(&f, "office", &format!("own-{i}")));
+    }
+    allow(&f, &other);
+    names(&f, &ok(&f, READER, json!({})), &other, &signal);
+}
+
+/// A contrast scheme that ended (deleted, out of the carrier's reach, refused by `get` although
+/// the view named it) or of the wrong kind counts as none: the person's allowed choice applies,
+/// without one the default.
+#[test]
+fn an_ended_contrast_scheme_gives_way_to_the_choice() {
+    let f = tenant();
+    let std1 = builtin_id(&f, "standard-1");
+    let signal = builtin_id(&f, "signal-standard-2");
+    let office = builtin_id(&f, "office-1");
+    let contrast = builtin_id(&f, "contrast-1");
+    let c = config(&f);
+    let s = settings(&f, READER, json!({ "highContrast": true }), Some(&office));
+    names(&f, &ok(&f, READER, json!({})), &contrast, &signal);
+
+    // refused by `get`
+    f.state.borrow_mut().failures.insert(
+        format!("get {contrast}"),
+        json!({ "error_id": "object.not_found", "status": 404 }).to_string(),
+    );
+    names(&f, &ok(&f, READER, json!({})), &office, &signal);
+    f.state.borrow_mut().failures.clear();
+    // of the wrong kind
+    set_links(&f, &c, LINK_CONTRAST, &[&signal]);
+    names(&f, &ok(&f, READER, json!({})), &office, &signal);
+    // out of the carrier's reach
+    let elsewhere = hidden(&f, "elsewhere");
+    set_links(&f, &c, LINK_CONTRAST, &[&elsewhere]);
+    names(&f, &ok(&f, READER, json!({})), &office, &signal);
+    // deleted
+    let own = custom(&f, "contrast", "own-contrast");
+    set_links(&f, &c, LINK_CONTRAST, &[&own]);
+    names(&f, &ok(&f, READER, json!({})), &own, &signal);
+    delete(&f, &own);
+    names(&f, &ok(&f, READER, json!({})), &office, &signal);
+    // without a choice of its own: the default
+    set_links(&f, &s, LINK_SCHEME, &[]);
+    names(&f, &ok(&f, READER, json!({})), &std1, &signal);
+}
+
+/// The choice is compared by family: a person who chose the newest edition while `allowed`
+/// names an older one, or the other way round, keeps the choice, also beyond what a view names.
+#[test]
+fn the_choice_is_compared_by_family() {
+    let f = tenant();
+    let std1 = builtin_id(&f, "standard-1");
+    let office = builtin_id(&f, "office-1");
+    f.state.borrow_mut().lifecycle = true;
+    let upgrade = json!({ "on": "upgrade", "module": "colors", "from": "0.9.0", "to": "0.10.0" });
+    let package = crate::with_second_standard(colors_logic::builtin());
+    f.end(setup::setup(&f, &upgrade, &package)).unwrap();
+    quiet(&f);
+    let std2 = builtin_id(&f, "standard-2");
+    let c = config(&f);
+    set_links(&f, &c, LINK_COLOR_SCHEME, &[&office]);
+    set_links(&f, &c, LINK_ALLOWED, &[&std1]);
+    let signal = builtin_id(&f, "signal-standard-2");
+    let s = settings(&f, READER, json!({}), Some(&std2));
+    names(&f, &ok(&f, READER, json!({})), &std2, &signal);
+    set_links(&f, &s, LINK_SCHEME, &[&std1]);
+    names(&f, &ok(&f, READER, json!({})), &std2, &signal);
+    // the newest edition allowed, the older one chosen
+    set_links(&f, &c, LINK_ALLOWED, &[&std2]);
+    names(&f, &ok(&f, READER, json!({})), &std2, &signal);
+    // beyond what a view names
+    set_links(&f, &c, LINK_ALLOWED, &[]);
+    for i in 0..=REFS_PER_END {
+        allow(&f, &custom(&f, "vivid", &format!("own-{i}")));
+    }
+    names(&f, &ok(&f, READER, json!({})), &office, &signal);
+    allow(&f, &std1);
+    set_links(&f, &s, LINK_SCHEME, &[&std2]);
+    names(&f, &ok(&f, READER, json!({})), &std2, &signal);
+    // a custom scheme of the family is not an edition of it
+    let own = custom(&f, "standard", "own");
+    set_links(&f, &s, LINK_SCHEME, &[&own]);
+    names(&f, &ok(&f, READER, json!({})), &office, &signal);
+}
+
+/// With `base` and `signal` named, the default is read only for its logo: an error there gives no
+/// logo, not a failed call.
+#[test]
+fn the_default_for_the_logo_never_fails_the_call() {
+    let f = tenant();
+    let office = builtin_id(&f, "office-1");
+    let signal = builtin_id(&f, "signal-standard-2");
+    let (ty, mut attrs) = setup::attributes(&colors_logic::builtin_family("standard").unwrap());
+    attrs["format"] = json!(99);
+    attrs["key"] = json!("future");
+    attrs["family"] = json!("future");
+    attrs["builtin"] = json!(false);
+    attrs["edition"] = json!(0);
+    let future = f.put_raw(&ty, ROOM_CUSTOM, attrs);
+    let c = config(&f);
+    set_links(&f, &c, LINK_COLOR_SCHEME, &[&future]);
+    let both = json!({ "base": office, "signal": signal });
+    let out = ok(&f, READER, both.clone());
+    names(&f, &out, &office, &signal);
+    assert_eq!(out["logo"], Value::Null);
+    assert_eq!(
+        run(&f, READER, json!({})).unwrap_err()["error_id"],
+        "colors.format"
+    );
+    // no default at all: the module's account reads no built-in standard
+    set_links(&f, &c, LINK_COLOR_SCHEME, &[]);
+    delete(&f, &builtin_id(&f, "standard-1"));
+    let out = ok(&f, READER, both);
+    assert_eq!(out["logo"], Value::Null);
+    assert_eq!(
+        run(&f, READER, json!({})).unwrap_err()["error_id"],
+        "colors.no_access"
+    );
+}
+
+/// A settings object `get` refuses holds no choice: the default applies, mode and high contrast
+/// still count.
+#[test]
+fn a_refused_settings_object_holds_no_choice() {
+    let f = tenant();
+    let office = builtin_id(&f, "office-1");
+    let s = settings(&f, READER, json!({ "mode": "dark" }), Some(&office));
+    f.state.borrow_mut().failures.insert(
+        format!("get {s}"),
+        json!({ "error_id": "object.not_found", "status": 404 }).to_string(),
+    );
+    let out = ok(&f, READER, json!({}));
+    names(
+        &f,
+        &out,
+        &builtin_id(&f, "standard-1"),
+        &builtin_id(&f, "signal-standard-2"),
+    );
+    assert_eq!(out["mode"], "dark");
+}
+
+/// A person who may not read the scheme chosen (the profile `colors:reader` lost) has no choice:
+/// the default, no logo.
+#[test]
+fn without_the_right_to_read_the_choice_the_default_applies() {
+    let f = tenant();
+    let own = custom(&f, "office", "own");
+    allow(&f, &own);
+    logo(&f, &own);
+    settings(&f, OUTSIDER, json!({ "mode": "dark" }), Some(&own));
+    let out = ok(&f, OUTSIDER, json!({}));
+    names(
+        &f,
+        &out,
+        &builtin_id(&f, "standard-1"),
+        &builtin_id(&f, "signal-standard-2"),
+    );
+    assert_eq!(out["logo"], Value::Null);
+    assert_eq!(out["mode"], "dark");
+}
+
+/// `person: false` with the `etag` of the same caller: unchanged only when the caller has no
+/// settings.
+#[test]
+fn person_false_and_the_etag() {
+    let f = tenant();
+    let with = ok(&f, READER, json!({}))["etag"].clone();
+    let out = ok(&f, READER, json!({ "person": false, "etag": with }));
+    assert_eq!(out["unchanged"], true);
+    settings(&f, READER, json!({ "mode": "dark" }), None);
+    let with = ok(&f, READER, json!({}))["etag"].clone();
+    let out = ok(&f, READER, json!({ "person": false, "etag": with }));
+    assert!(out.get("unchanged").is_none());
+}
+
+/// The host calls of a typical call: a person with a built-in choice and no logo. The built-in
+/// editions are asked for once; each object is read and its room told once.
+#[test]
+fn a_typical_call_asks_the_host_little() {
+    let f = tenant();
+    let office = builtin_id(&f, "office-1");
+    settings(&f, READER, json!({ "mode": "dark" }), Some(&office));
+    let out = ok(&f, READER, json!({}));
+    let c = calls(&f);
+    for x in &c {
+        eprintln!("call {} {} {}", x.0, x.1, x.2);
+    }
+    eprintln!("host calls: {}", c.len());
+    assert_eq!(
+        c.iter()
+            .filter(|x| x.1 == "query" && x.2.contains("builtin"))
+            .count(),
+        1
+    );
+    let mut seen = std::collections::BTreeSet::new();
+    for x in c
+        .iter()
+        .filter(|x| x.0 == CARRIER && (x.1 == "get" || x.1 == "may"))
+    {
+        assert!(seen.insert((x.1, x.2.clone())), "{} {} twice", x.1, x.2);
+    }
+    assert!(c.len() <= 14, "{}", c.len());
+    f.state.borrow_mut().calls.clear();
+    ok(&f, READER, json!({ "etag": out["etag"] }));
+    assert_eq!(calls(&f).len(), c.len());
 }
 
 // the logo
