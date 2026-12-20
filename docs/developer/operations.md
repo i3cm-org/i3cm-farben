@@ -11,8 +11,8 @@ that concerns a field names it in `field` (`colors[3].l`, `modules[2].name`); wh
 concerns another object, `target` carries its id, which a page turns into a link. Both are fields
 of their own, not only part of the hint; the module's texts use them as the variables `$field` and
 `$target` (a text shows `$field`; `$target` is the link). Only `colors.logo_type` and
-`colors.logo_size`, which concern the file as a whole, `colors.no_access`, and the component's
-own errors `colors.unknown_operation` and `colors.kernel_answer` have no `field`.
+`colors.logo_size`, which concern the file as a whole, `colors.no_access` of `resolve`, and the
+component's own errors `colors.unknown_operation` and `colors.kernel_answer` have no `field`.
 
 `field` names a place in two notations. Reading a [`preview`](#preview) definition names entries
 of a list by their index (`colors[3].l`, `classes[0].darkLock`, `shadeRules[1].chroma`), because
@@ -30,11 +30,18 @@ them on a read-only handle, also when another module calls them with `call-data`
 crate already.
 
 `check`, `preview` and `clone` work only as the caller: they read what the caller may read and
-`clone` writes with the caller's rights. None of them acts as the module's system account. Who
-may call them follows from the profiles: reading schemes needs `colors:reader`, creating the copy
-of `clone` needs `colors:designer` ([profiles](../tenant-admin/README.md#profiles)); without the
-right the kernel's own error comes back unchanged (`object.not_found` for a scheme the caller may
-not read, `rights.denied` for a create the caller may not make).
+`clone` writes with the caller's rights. None of them acts as the module's system account. What
+they need follows from what they read and write: `check` reads a stored scheme and needs
+`colors:reader`; `preview` of a signal scheme reads its base scheme and needs it too; `preview` of
+a base scheme reads nothing of the tenant (only the names of the active modules, which every
+account may read) and needs no profile; creating the copy of `clone` needs `colors:designer`
+([profiles](../tenant-admin/README.md#profiles)). Without the right the kernel's own error comes
+back unchanged (`object.not_found` for a scheme the caller may not read, `rights.denied` for a
+create the caller may not make). An id the kernel cannot read as an id at all gives its
+`object.bad_id`.
+
+Errors come in a fixed order in `check` and `preview`: first the scheme (reading it, its
+`format`, its values), then `modules`, then `base`.
 
 | Operation | Kind in the manifest | Works as | Parameters | Effect |
 |---|---|---|---|---|
@@ -125,20 +132,29 @@ read with the caller's access.
 - **Base scheme:** checked together with the modules active in the tenant. Without `modules` the
   operation reads them from the kernel (the host function `modules()`): every module with
   `active: true`, its start number from `color.start`, and `start: null` where the module declares
-  no start number. A module installed but switched off in the tenant does not count. Only if the
-  kernel cannot give the list are the start-number checks skipped (`skipped`). With `modules`
-  the given list is used as it is, without asking the kernel. `base` is not read.
+  no start number. A module installed but switched off in the tenant does not count, and neither
+  does the kernel's own entry `base`: it is the kernel, not a module with a place on the color
+  wheel. Only if the kernel cannot give the list are the start-number checks skipped
+  (`skipped`); a list from the kernel beyond the limits of `modules` (more than 200 active
+  modules, a name longer than 64 characters) is `colors.kernel_answer`. With `modules` the given
+  list is used as it is, without asking the kernel; an empty list is a given list. Of `base` only
+  the kind is checked (a string or absent); the object is not read.
 - **Signal scheme:** checked on the paper of a base scheme ([checks](checks.md)): the one named in `base` (its id), or
   else the tenant's default base scheme as the caller can read it, that is the `colorScheme` of
   the tenant's configuration, where a built-in edition counts as the newest edition of its
   family ([decision 0018](../decisions/0018-families-and-editions.md)); without a configuration
-  the newest edition of `standard`. A built-in edition is an object with `builtin: true` that is
-  frozen; the operation does not look at the rooms of an object, which the caller may not be
-  allowed to see. The result names that base scheme as
-  `base: { id, version }`. If the caller can read no base scheme, `colors.no_access`. `modules`
-  is checked against its limits but not evaluated, and `modules()` is not called.
+  the newest edition of `standard`. A default the caller may not read is not named to the caller,
+  so the newest `standard` takes its place; the result says which base scheme was used. A
+  built-in edition is told as `setup` tells it: an object with `builtin: true` that is frozen,
+  and, where the view names its room, in `colors-builtin`; the kernel names rooms only to a caller
+  who may read the room itself. A built-in scheme that is not frozen is no edition and counts as
+  a custom scheme. The result names that base scheme as `base: { id, version }`. If the caller
+  can read no base scheme, `colors.no_access` with `field: "base"`: naming a readable base
+  scheme in `base` helps. `modules` is checked against its limits but not evaluated, and
+  `modules()` is not called.
 - A `format` the module does not read is refused with `colors.format` before anything else of the
-  scheme is read.
+  scheme is read. A stored object whose attributes do not read as a scheme gives
+  `colors.kernel_answer` with its id in `target`.
 - A parameter of the wrong kind (`scheme` missing or not a string, `modules` not a list of
   `{ name, start }`), or an id that names no scheme (`scheme`) or no base scheme (`base`), gives
   `colors.params` with the parameter as `field`.
@@ -172,8 +188,9 @@ further checks in `summary`, further modes and views). Its values are those of t
 `vivid` scheme with the six
 [start numbers of the mandatory modules](color-rules.md#start-numbers-of-the-mandatory-modules),
 taken from the reference values of the tests. `scheme`, `version` and `link` name the checked
-object (`link` has the form `#a=_id&n=o:<id>`, the link a page opens); they come first in the
-answer and are absent in `preview`. A signal scheme's result also carries `base`.
+object (`link` has the form `#a=_id&n=o:<id>`, the link a page opens); they are absent in
+`preview`. A signal scheme's result also carries `base`. The order of the fields in the answer is
+not part of it: the kernel passes the answer on as JSON it has read.
 
 - **`level`:** `violation` (a fixed norm is missed), `warning` or `note` ([levels](checks.md#levels)).
 - **`mode`:** `light` or `dark`. It is absent for checks that do not depend on the mode (`start.same`, `start.near`).
@@ -230,7 +247,7 @@ example to show the derived dark value before a lock is set. It writes nothing a
 caller. The base scheme of a signal scheme and the modules of a base scheme are found as in
 [`check`](#check).
 
-- **`definition`:** a flat JSON object: `type` (`colors:BaseScheme` or `colors:SignalScheme`) and the attributes of the scheme, as the [types](types.md) name them, at most 64 KiB. The limit counts the bytes of the UTF-8 text, not characters; above it, `colors.too_large` with the field `definition`. A shortened example:
+- **`definition`:** a flat JSON object: `type` (`colors:BaseScheme` or `colors:SignalScheme`) and the attributes of the scheme, as the [types](types.md) name them, at most 64 KiB. The kernel reads the request and hands the parameters to the module as compact JSON; the limit counts the bytes of the UTF-8 text of the definition in that form (without the white space of the request), not characters; above it, `colors.too_large` with the field `definition`. A shortened example:
 
   ```json
   { "type": "colors:SignalScheme", "format": 1, "key": "my-signals", "family": "my-signals",
@@ -245,7 +262,7 @@ caller. The base scheme of a signal scheme and the modules of a base scheme are 
   It is not the object as `GET` returns it: system fields such as `id`, `room` or a version, and nested parts, are unknown fields and refused. `origin` and `supersedes` are optional ids (strings) and do not change the computation; `null` means absent for every optional field.
 - **Reading:** the definition is read strictly. The first error wins, in this order:
   1. Size, as above.
-  2. It must be a JSON object, each key at most once in an object; otherwise `colors.definition` with the field `definition`. A number beyond the range of a double, or nesting deeper than the JSON reader allows, is the same error.
+  2. It must be a JSON object; otherwise `colors.definition` with the field `definition`. A number beyond the range of a double, or nesting deeper than the JSON reader allows, is the same error. A key given twice in the request never reaches the module: the kernel has read the request already, and the last value counts.
   3. `type` must be present as a string; a missing `type` gives `colors.definition` with the field `type`.
   4. `format` is read before any other field and before the value of `type` is judged: a format newer than the module gives `colors.format`, even if the definition has a type name or fields this version does not know.
   5. The value of `type`: another value than the two type names gives `colors.value_enum`.
@@ -253,9 +270,12 @@ caller. The base scheme of a signal scheme and the modules of a base scheme are 
   7. Unknown fields are checked once an object has been read, so an unknown field in an entry of a list (`colors[3].alpha`) is reported before one on the scheme itself. Of several unknown fields of one object, the first by name is reported (`alpha` before `zeta`).
 - **Rounding:** each number is rounded to the [precision of its type](types.md#numbers-and-precision) before it is validated or computed with: L, C, amounts, chroma factors and the factors of the dark rules to five decimals, hues and the shares of the signal surface to two (halves to even, on the exact binary value). A lightness of `0.671764321` gives the result of `0.67176`. A hue that rounds to 360.00 is out of range. A value that rounds to zero is 0, never -0.
 - **Validation:** the rounded definition is validated like a saved object and rejected with the same [errors](#validate-errors). An invalid enumeration value reaches the module here, because the definition does not pass through the kernel; it gives `colors.value_enum` with the name of the field.
-- **Parameters:** a missing `definition` (or `null`) gives `colors.params`; `base` and `modules`
-  as in `check`. The definition is read from the text of the request as sent, so a key given
-  twice in it is refused even though the rest of the request is ordinary JSON.
+- **Parameters:** a missing `definition` (or `null`) gives `colors.params`; any other value that is
+  not an object (a list, a number, a string) gives `colors.definition`. `base` and `modules` as in
+  `check`.
+- **Rights:** a base scheme definition is computed without reading anything of the tenant, so
+  every account may preview it. A signal scheme definition reads its base scheme as the caller:
+  `base`, or the tenant's default, needs `colors:reader` ([`check`](#check)).
 - **Result:** `{ "resolve": …, "check": … }`. `resolve` holds the values as the logic library
   computes them (`calc`, `base` and `signal` with `key` and `title`, `light`, `dark`, `clipped`;
   the shape `ResolvedValues`): a base scheme alone, without signals and scale; a signal scheme on
@@ -270,10 +290,11 @@ caller. The base scheme of a signal scheme and the modules of a base scheme are 
 
 - **Requires:** read access to the source and `create` in the room `colors` (`colors:designer`).
   Without them the kernel's error comes back unchanged and nothing is created.
-- **Errors:** a given `key` that violates the key pattern is rejected with `colors.key`. The copy is validated as a whole before it is created, so `clone` can answer with any of the [`validate` errors](#validate-errors) (a `title` longer than 120 characters gives `colors.text_length`). A missing `source` or `title`, a `key` that is not a string, or a `source` that is no scheme gives `colors.params`.
-- **What the copy takes over:** all notated values.
+- **Errors:** a given `key` that violates the key pattern is rejected with `colors.key`; so is a source whose family is too long for `<family>-copy` (60 characters or more), with a hint to pass a key. The copy is validated as a whole before it is created, so `clone` can answer with any of the [`validate` errors](#validate-errors) (a `title` longer than 120 characters gives `colors.text_length`). A missing `source` or `title`, a `key` that is not a string, or a `source` that is no scheme gives `colors.params`.
+- **What the copy takes over:** all notated values, also `format`. With data format 1, the only one so far, this has no effect.
 - **What changes:** `builtin` becomes `false` and `edition` becomes `0`. `origin` points to the source, `family` is set to the new key, and `supersedes` is cleared.
-- **`key`:** the given key, or `<family of the source>-copy`. If that key is taken in the room `colors`, the copy gets a running number (`-copy-2`, `-copy-3`, …): the kernel reports the taken key in the answer of the order, and the copy is renamed in the same request, at most 100 times. A given key is kept as it is: if it is taken, the kernel refuses the request with `integrity.not_unique` and nothing is created.
+- **Room:** the copy is created in the room named `colors`; the kernel takes the name of a room of the module in place of its id.
+- **`key`:** the given key, or `<family of the source>-copy`. If that key is taken in the room `colors`, the copy gets a running number (`-copy-2`, `-copy-3`, …): the kernel reports the taken key in the answer of the order, and the copy is renamed in the same request (an `update` of the part `colors:Scheme`, which declares `key` and `family`), at most 100 times, so the last key tried is `-copy-101`. If that is taken too, the kernel refuses the request with `integrity.not_unique` and nothing is created. A given key is kept as it is: if it is taken, the kernel refuses the request the same way.
 - **Logos:** a logo is not copied.
 - **Result:** `{ "id": "<id of the copy>", "key": "<its key>", "link": "#a=_id&n=o:<id>" }` (TypeScript `CloneResult`).
 
@@ -313,9 +334,9 @@ The data-source operations reject:
 | Error | Operation | When |
 |---|---|---|
 | `colors.format` | `resolve`, `check`, `preview` | a scheme whose `format` is newer than the module, or below 1; every format from 1 up to the module's current one is valid (see [upgrades](../operator/README.md#upgrades)). `check` reads `format` before any other attribute of the stored scheme |
-| `colors.definition` | `preview` | the definition cannot be read: not a JSON object, a key given twice, a missing `type` or other missing or unknown field, or a value of the wrong kind; `field` names the place ([`preview`](#preview)) |
-| `colors.too_large` | `check`, `preview` | `definition` above 64 KiB (bytes of the UTF-8 text), more than 200 entries in `modules`, or a module name in `modules` longer than 64 characters (Unicode characters, not bytes; the field names the entry) |
-| `colors.no_access` | `resolve`, `check`, `preview` | `resolve`: only if reading on behalf of the caller is not available (see the open question [above](#operations)): the caller may not read the chosen schemes. `check` and `preview` of a signal scheme without `base`: the caller can read no base scheme to check it on (neither the tenant's default nor a built-in `standard`) |
+| `colors.definition` | `preview` | the definition cannot be read: not a JSON object, a missing `type` or other missing or unknown field, or a value of the wrong kind; `field` names the place ([`preview`](#preview)) |
+| `colors.too_large` | `check`, `preview` | `definition` above 64 KiB (bytes of the UTF-8 text as the module receives it), more than 200 entries in a given `modules`, or a module name in it longer than 64 characters (Unicode characters, not bytes; the field names the entry) |
+| `colors.no_access` | `resolve`, `check`, `preview` | `resolve`: only if reading on behalf of the caller is not available (see the open question [above](#operations)): the caller may not read the chosen schemes. `check` and `preview` of a signal scheme without `base`: the caller can read no base scheme to check it on (neither the tenant's default nor a built-in `standard`); `field` is `base`, and the hint says that naming a readable base scheme there helps |
 | `colors.params` | `check`, `preview`, `clone` | a parameter is missing or of the wrong kind, or its id names an object of the wrong kind; `field` names the parameter (`scheme`, `base`, `modules`, `definition`, `source`, `title`, `key`) |
 
 The component itself rejects:
@@ -324,7 +345,7 @@ The component itself rejects:
 |---|---|
 | `colors.unknown_operation` | an operation name the module does not have (`params.op`; `params.operations` lists the operations a request may call: `check`, `preview` and `clone`). The kernel refuses an operation the manifest does not declare itself, so this error means the manifest and the component disagree |
 | `colors.lifecycle_event` | `setup` called for another event than `activate` or `upgrade` (`field: "on"`); the kernel runs it only as the lifecycle hook |
-| `colors.kernel_answer` | an answer of the kernel without the form the module expects (`params.function`: `rooms`, `query`, `get`, `modules` or `order`), also an object with `builtin: true` in `colors-builtin` without a readable `key`, `family` or `edition`, and a stored scheme whose attributes do not read as a scheme |
+| `colors.kernel_answer` | an answer of the kernel without the form the module expects (`params.function`: `rooms`, `query`, `get`, `modules` or `order`), also an object with `builtin: true` in `colors-builtin` without a readable `key`, `family` or `edition`, a stored scheme whose attributes do not read as a scheme (its id in `target`), and a list from `modules()` beyond the limits of a given `modules` |
 | `colors.builtin_conflict` | `setup` found built-in editions that contradict each other: two with the same key, two with the same family and edition, or one whose key is not `<family>-<edition>` (`params.key`, `params.id`). It writes nothing rather than create a second object ([`setup`](#setup)) |
 | `colors.builtin_missing` | `setup` would have to create the tenant's configuration, but for one of its references no built-in scheme of the family lives in `colors-builtin` (`field`: `colorScheme`, `allowed`, `signal` or `contrastScheme`; `params.family`), because another built-in object holds the key of the edition ([`setup`](#setup)) |
 
