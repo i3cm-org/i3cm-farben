@@ -5,12 +5,13 @@
 //!   frozen and lies in `colors-builtin` ([`edition_in`]). The kernel names an object's rooms in a
 //!   view only to a caller who may read the room itself, which the carrier and the module's
 //!   persons may not; then the room is told by the right `history`, which the module's profiles
-//!   grant on schemes in `colors-builtin` only (`may(id, "history")`). An object in `colors` never
-//!   counts, whatever its key, family, `builtin` or freezing. The search pages through all objects
-//!   with `builtin: true`. An edition without a readable `key`, `family` or `edition` stops the run with
-//!   `colors.kernel_answer`; two editions with the same key or the same family and edition, or one
-//!   whose key is not `<family>-<edition>`, stop it with `colors.builtin_conflict`. Contradictory
-//!   data never leads to a second object.
+//!   grant on schemes in `colors-builtin` only (`may(id, "history")`). As long as no other right
+//!   grants `history` on schemes in `colors` to such a caller, an object in `colors` never counts,
+//!   whatever its key, family, `builtin` or freezing. The search pages through all objects with
+//!   `builtin: true`. An edition without a readable `key`, `family` or `edition` stops the run
+//!   with `colors.kernel_answer`; two editions with the same key or the same family and edition,
+//!   or one whose key is not `<family>-<edition>`, stop it with `colors.builtin_conflict`.
+//!   Contradictory data never leads to a second object.
 //! - Per family the newest edition of the package is created when the tenant has no edition of
 //!   that family or only older ones. It supersedes the newest edition the tenant had (none in a
 //!   fresh tenant); editions in between are not created. Each new edition is frozen in the same
@@ -257,11 +258,7 @@ pub fn edition_in<H: Host>(conn: &H, view: &Value, room: &str) -> Result<Option<
         return Ok(None);
     }
     let frozen = view.get("frozen").and_then(Value::as_bool) == Some(true);
-    let edition = match attrs.get("edition") {
-        Some(Value::Number(n)) => n.as_u64(),
-        Some(Value::String(s)) => s.parse().ok(),
-        _ => None,
-    };
+    let edition = edition_number(&attrs);
     let text = |k: &str| attrs.get(k).and_then(Value::as_str).map(str::to_string);
     let id = view.get("id").and_then(Value::as_str).map(str::to_string);
     match (id, text("key"), text("family"), edition) {
@@ -273,6 +270,15 @@ pub fn edition_in<H: Host>(conn: &H, view: &Value, room: &str) -> Result<Option<
             frozen,
         })),
         _ => Err(kernel_answer("query")),
+    }
+}
+
+/// The attribute `edition` of a scheme, as a number or, as a fallback, a string of digits.
+pub fn edition_number(attrs: &Map<String, Value>) -> Option<u64> {
+    match attrs.get("edition") {
+        Some(Value::Number(n)) => n.as_u64(),
+        Some(Value::String(s)) => s.parse().ok(),
+        _ => None,
     }
 }
 

@@ -8,7 +8,9 @@ use serde_json::{Map, Value, json};
 
 use crate::error::{error, from_logic, kernel_answer};
 use crate::host::Host;
-use crate::setup::{CONFIG, Edition, PAGE, ROOM_BUILTIN, SCHEME, edition_in, object_attributes};
+use crate::setup::{
+    CONFIG, Edition, PAGE, ROOM_BUILTIN, SCHEME, edition_in, edition_number, object_attributes,
+};
 
 /// The kernel itself in the list of `modules()`: no module with a place on the color wheel.
 pub const KERNEL: &str = "base";
@@ -121,9 +123,11 @@ pub fn parse(text: &str, function: &str) -> Result<Value, String> {
 /// The built-in editions the caller may read, page by page; the newest of `family`. What counts
 /// as an edition is decided by [`edition_in`], the same rule `setup` follows: `builtin: true`,
 /// frozen and in `colors-builtin` (`room` is its id). Objects that are not frozen are passed over
-/// before anything else of them is read, so an incomplete one never stops the check.
+/// before anything else of them is read, so an incomplete one never stops the check. Family and
+/// edition are read from the attributes first; the room is asked for only then, newest first,
+/// until one lies in `colors-builtin`, so mostly once.
 fn newest_edition<H: Host>(conn: &H, room: &str, family: &str) -> Result<Option<Edition>, String> {
-    let mut newest: Option<Edition> = None;
+    let mut candidates: Vec<(u64, Value)> = Vec::new();
     let mut after: Option<String> = None;
     loop {
         let mut filter = json!({ "where": "builtin = true", "limit": PAGE });
@@ -136,21 +140,28 @@ fn newest_edition<H: Host>(conn: &H, room: &str, family: &str) -> Result<Option<
             .and_then(Value::as_array)
             .ok_or_else(|| kernel_answer("query"))?;
         for v in items.iter().filter(|v| frozen(v)) {
-            if let Some(e) = edition_in(conn, v, room)?
-                && e.family == family
-                && newest.as_ref().is_none_or(|n| e.edition > n.edition)
+            let attrs = object_attributes(v);
+            if attrs.get("family").and_then(Value::as_str) == Some(family)
+                && let Some(n) = edition_number(&attrs)
             {
-                newest = Some(e);
+                candidates.push((n, v.clone()));
             }
         }
         match page.get("next") {
-            None | Some(Value::Null) => return Ok(newest),
+            None | Some(Value::Null) => break,
             Some(Value::String(n)) if after.as_deref() != Some(n) && !items.is_empty() => {
                 after = Some(n.clone());
             }
             _ => return Err(kernel_answer("query")),
         }
     }
+    candidates.sort_by_key(|a| std::cmp::Reverse(a.0));
+    for (_, v) in &candidates {
+        if let Some(e) = edition_in(conn, v, room)? {
+            return Ok(Some(e));
+        }
+    }
+    Ok(None)
 }
 
 /// Whether an object view is frozen.

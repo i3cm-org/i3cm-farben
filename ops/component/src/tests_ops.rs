@@ -1188,3 +1188,78 @@ fn for_a_guardian_the_rooms_decide() {
     let out = run(&f, GUARDIAN, "check", json!({ "scheme": signal })).unwrap();
     assert_eq!(out["base"]["id"], json!(std1));
 }
+
+/// Known limit, documented in operations.md: an account that holds `history` on schemes in
+/// `colors` by a right beyond the module's profiles, and is told no rooms, counts a frozen scheme
+/// with `builtin: true` in `colors` as an edition. Both a named art and every art (`*`). A later
+/// safeguard at run time would turn this test round.
+#[test]
+fn known_limit_history_in_colors_makes_a_scheme_there_count() {
+    let f = tenant();
+    let signal = id(&f, ROOM_BUILTIN, "signal-standard-2");
+    let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+    let (ty, mut attrs) = setup::attributes(&builtin("standard"));
+    attrs["key"] = json!("standard-5");
+    attrs["edition"] = json!(5);
+    let forged = f.put(&ty, ROOM_CUSTOM, attrs, true);
+    let out = run(&f, READER, "check", json!({ "scheme": signal })).unwrap();
+    assert_eq!(out["base"]["id"], json!(std1));
+    for art in ["history", "*"] {
+        f.state.borrow_mut().extra_rights = vec![(
+            READER.into(),
+            Right::new(&[art], &["colors:BaseScheme"], "colors"),
+        )];
+        assert_eq!(f.as_(READER).view(&forged)["rooms"], json!([]));
+        let out = run(&f, READER, "check", json!({ "scheme": signal })).unwrap();
+        assert_eq!(out["base"]["id"], json!(forged), "known limit, art {art}");
+    }
+    f.state.borrow_mut().extra_rights.clear();
+}
+
+/// A view that names rooms names only those the caller may read; a non-empty list is taken as
+/// complete. An edition that is also placed in a room the caller reads, while `colors-builtin` is
+/// not named, does not count for that caller, and `may` is not asked (documented limit; it fails
+/// closed).
+#[test]
+fn a_partial_list_of_rooms_counts_as_complete() {
+    let f = tenant();
+    let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+    let r = f.as_(READER);
+    let mut view = r.view(&std1);
+    assert!(
+        setup::edition_in(&r, &view, ROOM_BUILTIN)
+            .unwrap()
+            .is_some()
+    );
+    view["rooms"] = json!([ROOM_OTHER]);
+    let before = f.calls().iter().filter(|c| c.function == "may").count();
+    assert!(!setup::lies_in(&r, &view, ROOM_BUILTIN).unwrap());
+    assert!(
+        setup::edition_in(&r, &view, ROOM_BUILTIN)
+            .unwrap()
+            .is_none()
+    );
+    let after = f.calls().iter().filter(|c| c.function == "may").count();
+    assert_eq!(before, after, "rooms named: may is not asked");
+}
+
+/// `check` without `base` asks the kernel for the room of one edition only: family and edition
+/// are read from the attributes first, the newest is asked first.
+#[test]
+fn the_newest_edition_is_asked_for_first() {
+    let f = tenant();
+    let signal = id(&f, ROOM_BUILTIN, "signal-standard-2");
+    let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+    let before = f.calls().iter().filter(|c| c.function == "may").count();
+    let out = run(&f, READER, "check", json!({ "scheme": signal })).unwrap();
+    assert_eq!(out["base"]["id"], json!(std1));
+    let asked: Vec<String> = f
+        .calls()
+        .iter()
+        .filter(|c| c.function == "may")
+        .skip(before)
+        .map(|c| c.arg.clone())
+        .collect();
+    assert!(!asked.is_empty());
+    assert!(asked.iter().all(|a| a.starts_with(&std1)), "{asked:?}");
+}

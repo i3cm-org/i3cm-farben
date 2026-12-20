@@ -37,7 +37,10 @@
 //!   pages by key).
 //!
 //! - **`may`** answers `read` and `history` from the same rights, at the object's room; an
-//!   object the identity cannot read gives `false`.
+//!   object the identity cannot read gives `false`. A right names an art or `*` (every art but
+//!   `backup`) and a type or `*`; a right on a supertype does not reach its subtypes here, so a
+//!   test names the explicit type. An object has one room: a second place, which the kernel
+//!   allows, is not modelled; a test that needs one writes the view's `rooms` itself.
 //! - **Modules.** `modules()` answers [`State::modules`] in the kernel's form
 //!   `[{"name", "active", "mandatory", "color"}]`, for every identity and also on a read-only
 //!   handle (it needs no right); [`State::failures`] lets it fail.
@@ -338,10 +341,13 @@ fn room_id(room: &str) -> String {
     }
 }
 
-/// Whether `rights` grant `art` on the explicit type `ty` in `room`.
+/// Whether `rights` grant `art` on the explicit type `ty` in `room`; the art `*` grants every art
+/// but `backup`, as in the kernel.
 fn may(rights: &[Right], art: &str, ty: &str, room: &str) -> bool {
     rights.iter().any(|r| {
-        r.arts.iter().any(|a| a == art)
+        r.arts
+            .iter()
+            .any(|a| a == art || (a == "*" && art != "backup"))
             && r.types.iter().any(|t| t == ty || t == "*")
             && (r.room == "root" || r.room == path_of(room))
     })

@@ -1127,9 +1127,11 @@ fn the_fake_knows_the_references_of_the_types() {
     assert!(REFERENCES.iter().any(|r| r.0 == LINK_SUPERSEDES));
 }
 
-/// The module tells that a scheme lies in `colors-builtin` by `may(id, "history")`, so no profile
-/// of the manifest may grant `history` on a scheme type (or `*`) anywhere else, directly or
-/// through `includes`; the keeper holds it in `colors-builtin`.
+/// The module tells that a scheme lies in `colors-builtin` by `may(id, "history")` when a view
+/// names no rooms. That holds only while no profile grants `history` (or every art, `*`) on a
+/// scheme type (or every type, `*`) anywhere else, directly or through `includes`, and while the
+/// module grants no right on `base:Room`. Do not loosen this test to give designers `history` on
+/// their own schemes in `colors`: change how the room is told first (`setup::lies_in`).
 #[test]
 fn history_on_schemes_only_in_colors_builtin() {
     let schemes = [
@@ -1150,8 +1152,8 @@ fn history_on_schemes_only_in_colors_builtin() {
                 r.room
             );
             assert!(
-                !(history && r.types.iter().any(|t| t == "*")),
-                "{name} grants history on *"
+                !r.types.iter().any(|t| t == "base:Room"),
+                "{name} grants a right on base:Room"
             );
         }
     }
