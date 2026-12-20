@@ -1,5 +1,6 @@
 /**
- * Shapes of the results of the operations `resolve` and `check` of the colors module.
+ * Shapes of the results of the operations `resolve`, `check`, `preview` and `clone` of the colors
+ * module.
  *
  * Pure types without imports: the frame and other modules can import them. Values are computed
  * on the server; the browser only applies them. See docs/developer/operations.md.
@@ -186,6 +187,12 @@ export interface NeighborSteps {
 /** The five steps of the red–yellow–green scale, step 0 (red) to 4 (green). */
 export type ScaleColors = [Hex, Hex, Hex, Hex, Hex];
 
+/** A stored object at a version. */
+export interface SchemeRef {
+  id: string;
+  version: number;
+}
+
 export interface CheckResult {
   /** id of the checked object; absent in preview */
   scheme?: string;
@@ -193,6 +200,11 @@ export interface CheckResult {
   version?: number;
   /** link to the checked scheme; absent in preview */
   link?: string;
+  /**
+   * signal schemes only: the base scheme whose paper the signal scheme was checked on, the one
+   * named in `base` or else the tenant's default; also in preview
+   */
+  base?: SchemeRef;
   calc: number;
   findings: Finding[];
   /** one entry per check that ran, also without findings */
@@ -213,4 +225,23 @@ export interface CheckResult {
   remark?: string;
   /** only when something was skipped; then the start-number checks are missing in summary */
   skipped?: "modules"[];
+}
+
+// ------------------------------------------------------------------ preview and clone
+
+/**
+ * What `preview` answers for a definition that is not saved: its values as the logic library
+ * computes them (a signal scheme on the paper of the base scheme it was checked on) and its
+ * findings, without `scheme`, `version` and `link`.
+ */
+export interface PreviewResult {
+  resolve: ResolvedValues;
+  check: CheckResult;
+}
+
+/** What `clone` answers: the copy, its key (with a running number where the plain one was taken) and a link to it. */
+export interface CloneResult {
+  id: string;
+  key: string;
+  link: string;
 }

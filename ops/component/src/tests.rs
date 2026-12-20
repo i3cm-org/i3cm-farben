@@ -39,7 +39,7 @@ fn run_setup(f: &Fake, on: &str, package: &[Scheme]) -> Result<Value, String> {
         "upgrade" => json!({ "on": on, "module": "colors", "from": "0.7.0", "to": "0.8.0" }),
         _ => json!({ "on": on, "module": "colors", "version": "0.8.0" }),
     };
-    setup::setup(f, &params, package).map(|s| {
+    f.end(setup::setup(f, &params, package)).map(|s| {
         let mut v: Value = serde_json::from_str(&s).unwrap();
         let flag = v.as_object_mut().unwrap().remove("testPackage");
         assert_eq!(flag, cfg!(feature = "test-package").then_some(json!(true)));
@@ -428,7 +428,7 @@ fn run_dispatches_and_refuses_unknown_operations() {
         serde_json::from_str(&crate::run(&f, "nothing", "not json").unwrap_err()).unwrap();
     assert_eq!(e["error_id"], "colors.unknown_operation");
     assert_eq!(e["params"]["op"], "nothing");
-    assert_eq!(e["params"]["operations"], json!([]));
+    assert_eq!(e["params"]["operations"], json!(crate::CALLABLE));
     assert_eq!(e["status"], 404);
     assert_eq!(
         e["description"],
@@ -492,7 +492,8 @@ fn every_error_has_an_english_text_hint_and_status() {
         "colors.definition"
         | "colors.too_large"
         | "colors.lifecycle_event"
-        | "colors.kernel_answer" => 400,
+        | "colors.kernel_answer"
+        | "colors.params" => 400,
         _ => 422,
     };
     for (id, status) in error::ERRORS {
@@ -731,7 +732,7 @@ fn the_answer_marks_a_test_package() {
 fn refused(f: &Fake, ops: Value) -> String {
     let before = versions(f);
     let count = f.store().objects.len();
-    let e: Value = serde_json::from_str(&f.order(&ops.to_string()).unwrap_err()).unwrap();
+    let e: Value = serde_json::from_str(&f.end(f.order(&ops.to_string())).unwrap_err()).unwrap();
     assert_eq!(versions(f), before, "the order is rolled back");
     assert_eq!(f.store().objects.len(), count);
     e["error_id"].as_str().unwrap().to_string()
@@ -817,7 +818,7 @@ fn the_fake_kernel_refuses_and_rolls_back_like_the_kernel() {
         json!([{ "op": "update", "id": std1, "types": { "colors:Scheme": { "title": "X" } } }]);
     assert_eq!(refused(&f, update.clone()), "object.frozen");
     f.state.borrow_mut().lifecycle = true;
-    f.order(&update.to_string()).unwrap();
+    f.end(f.order(&update.to_string())).unwrap();
     assert_eq!(f.store().frozen_skipped, 1);
     assert_ne!(obj(&f, &std1).attrs["title"], "X");
 }
@@ -851,7 +852,7 @@ fn the_fake_kernel_answers_only_what_the_identity_may_read() {
 #[test]
 #[should_panic(expected = "not modelled")]
 fn host_functions_the_flows_do_not_use_are_not_modelled() {
-    let _ = Fake::tenant(CARRIER).modules();
+    let _ = Fake::tenant(CARRIER).content("x");
 }
 
 /// The references of the fake are those of `i3cm/types/colors.ts`: name, holder, target, list,

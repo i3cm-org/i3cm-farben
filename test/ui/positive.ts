@@ -1,6 +1,14 @@
 // The fields the component adds around the values of the library: a ResolvedScheme from the
 // values of a snapshot, and the short answer to a call with an etag that still holds.
-import type { ResolvedScheme, ResolveResult, ResolveUnchanged } from "../../i3cm/ui/resolved";
+import type {
+  CheckResult,
+  CloneResult,
+  PreviewResult,
+  ResolvedScheme,
+  ResolveResult,
+  ResolveUnchanged,
+} from "../../i3cm/ui/resolved";
+import signalCheck from "./generated/check-signal-standard";
 import standard from "./generated/resolve-standard-signal";
 
 export const scheme = {
@@ -21,3 +29,20 @@ export function values(r: ResolveResult): ResolvedScheme | undefined {
   return "unchanged" in r ? undefined : r;
 }
 export const both: ResolveResult[] = [scheme, unchanged];
+
+// check of a stored signal scheme: the checked object and the base scheme it was checked on
+export const checked = {
+  scheme: "o2",
+  version: 1,
+  link: "#a=_id&n=o:o2",
+  base: { id: "o1", version: 3 },
+  ...signalCheck,
+} satisfies CheckResult;
+
+// preview of a signal scheme: the values and the findings, without the checked object
+export const preview = {
+  resolve: standard,
+  check: { base: { id: "o1", version: 3 }, ...signalCheck },
+} satisfies PreviewResult;
+
+export const copy = { id: "o4", key: "standard-copy-2", link: "#a=_id&n=o:o4" } satisfies CloneResult;

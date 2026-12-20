@@ -3,6 +3,8 @@
 // `tsc --noEmit` passes only if every falsified copy is rejected.
 import type {
   CheckResult,
+  CloneResult,
+  PreviewResult,
   ResolvedScheme,
   ResolvedValues,
   ResolveUnchanged,
@@ -135,3 +137,18 @@ export const scaleViewsWithFourColors = {
     },
   },
 } satisfies CheckResult;
+
+// the base scheme of a signal check without its version
+export const baseWithoutVersion = {
+  ...signal,
+  // @ts-expect-error `version` is required
+  base: { id: "o1" },
+} satisfies CheckResult;
+
+// a preview without its findings
+// @ts-expect-error `check` is required
+export const previewWithoutCheck = { resolve: standard } satisfies PreviewResult;
+
+// a copy without its key
+// @ts-expect-error `key` is required
+export const copyWithoutKey = { id: "o4", link: "#a=_id&n=o:o4" } satisfies CloneResult;

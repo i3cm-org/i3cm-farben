@@ -3,14 +3,20 @@
 //!
 //! - **Identities and rooms.** The carrier `colors:system` reads and writes `colors` and
 //!   `colors-builtin` and alone freezes in `colors-builtin` (the profile `colors:keeper`); a
-//!   person (`colors:designer`) reads both rooms and writes only in `colors`. Nobody of the module
-//!   reads the room [`ROOM_OTHER`] (a room of the tenant outside the module). `get` and `query`
-//!   answer only what the identity may read.
-//! - **Orders are all or nothing.** An order runs on a copy of the store and is kept only when it
-//!   succeeds: every refusal rolls back what the call did. At the end of the call the kernel's
-//!   checks run on the objects the call wrote: `@uniqueIn("room")` of `key`
-//!   (`integrity.not_unique`), one live `colors:Config` (`config.exists`), required references
-//!   and cardinalities (`integrity.violated`).
+//!   person (`colors:designer`) reads both rooms and writes only in `colors`; a [`READER`]
+//!   (`colors:reader`) only reads both; an [`OUTSIDER`] (no profile of the module) reads neither.
+//!   Nobody of the module reads the room [`ROOM_OTHER`] (a room of the tenant outside the module).
+//!   `get` and `query` answer only what the identity may read.
+//! - **The open order is all or nothing.** All `order` calls of one operation write into one open
+//!   order, which later calls and reads see. A refused call aborts the whole order: what every
+//!   call of the operation wrote is rolled back, and the operation fails with that error even if
+//!   the module goes on. [`Fake::end`] is the end of the operation: the kernel's checks run on the
+//!   objects the operation wrote, `@uniqueIn("room")` of `key` (`integrity.not_unique`), one live
+//!   `colors:Config` (`config.exists`), required references and cardinalities
+//!   (`integrity.violated`), and only then is the order kept. Each `order` call answers
+//!   `conflicts`: keys its objects share with another object in their room now.
+//! - **Data sources only read.** With [`State::read_only`] (an operation marked `dataSource`)
+//!   `order` is refused with `module.read_only`, which aborts the order.
 //! - **References** are checked against [`REFERENCES`], which a test compares with
 //!   `i3cm/types/colors.ts`: the name, the direction (holder type at `from`), the type of the
 //!   target, single or list, and the cardinality of the other end.
@@ -21,8 +27,14 @@
 //!   "limit"}` (a page `{"items", "next"}`, `next` set when the page is full, as the kernel
 //!   pages by key).
 //!
-//! Host functions that no flow uses yet (`ends`, `content`, `modules`, `person_settings`) are not
-//! modelled: they panic, so the step that first needs one has to model it against the kernel.
+//! - **Modules.** `modules()` answers [`State::modules`] in the kernel's form
+//!   `[{"name", "active", "mandatory", "color"}]`, for every identity and also on a read-only
+//!   handle (it needs no right); [`State::failures`] lets it fail.
+//! - **References.** `get` names the filled reference ends of the holder (`references`), readable
+//!   targets only; `query` names them only with `"references": true` in a paged filter.
+//!
+//! Host functions that no flow uses yet (`ends`, `content`, `person_settings`) are not modelled:
+//! they panic, so the step that first needs one has to model it against the kernel.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -34,6 +46,10 @@ use crate::host::Host;
 
 pub const CARRIER: &str = "colors:system";
 pub const PERSON: &str = "person:ada";
+/// A person with `colors:reader` only.
+pub const READER: &str = "person:ben";
+/// A person without any profile of the module.
+pub const OUTSIDER: &str = "person:cyd";
 pub const ROOM_CUSTOM: &str = "00000000-0000-4000-8000-00000000c010";
 pub const ROOM_BUILTIN: &str = "00000000-0000-4000-8000-00000000b111";
 /// A room of the tenant that no identity of the module can read.
@@ -160,7 +176,18 @@ pub struct Store {
 
 #[derive(Default)]
 pub struct State {
+    /// what is committed
     pub store: Store,
+    /// the open order of the running operation, once it has written
+    pub open: Option<Store>,
+    /// the error of a refused `order` call: the operation fails with it
+    pub aborted: Option<String>,
+    /// the operation is a data source: `order` is refused
+    pub read_only: bool,
+    /// what `modules()` answers
+    pub modules: Value,
+    /// host functions that fail with the given error: `"modules"`
+    pub failures: BTreeMap<String, String>,
     pub calls: Vec<Call>,
     pub may_impersonate: bool,
     pub lifecycle: bool,
@@ -182,7 +209,7 @@ pub fn is_a(ty: &str, of: &str) -> bool {
 }
 
 fn readable(me: &str, room: &str) -> bool {
-    (me == CARRIER || me == PERSON) && (room == ROOM_CUSTOM || room == ROOM_BUILTIN)
+    (me == CARRIER || me == PERSON || me == READER) && (room == ROOM_CUSTOM || room == ROOM_BUILTIN)
 }
 
 fn writable(me: &str, room: &str) -> bool {
@@ -222,8 +249,14 @@ impl Store {
             .map(|(id, _)| id.clone())
     }
 
-    /// The view of an object, as `get` and `query` answer it.
+    /// The view of an object, as `get` answers it (with `references`).
     pub fn view(&self, id: &str) -> Value {
+        self.view_as(id, None)
+    }
+
+    /// The view of an object; with `references` the filled ends of the holder whose targets `me`
+    /// may read (`None`: no `references`, as `query` without them).
+    pub fn view_as(&self, id: &str, references: Option<&str>) -> Value {
         let o = &self.objects[id];
         let mut parts = Vec::new();
         if is_a(&o.ty, "colors:Scheme") {
@@ -237,17 +270,58 @@ impl Store {
         } else {
             parts.push(json!({ "type": o.ty, "attributes": o.attrs }));
         }
-        let references: Map<String, Value> = o
-            .links
-            .iter()
-            .map(|(r, ts)| (r.rsplit('.').next().unwrap_or(r).to_string(), json!(ts)))
-            .collect();
-        json!({
+        let mut v = json!({
             "id": id, "room": o.room, "rooms": [o.room],
             "types": [{ "type": o.ty, "implied": false }],
             "parts": parts, "frozen": o.frozen, "_version": o.version,
-            "references": references,
-        })
+        });
+        if let Some(me) = references {
+            let references: Map<String, Value> = o
+                .links
+                .iter()
+                .map(|(r, ts)| {
+                    let seen: Vec<&String> = ts
+                        .iter()
+                        .filter(|t| self.objects.get(*t).is_some_and(|x| readable(me, &x.room)))
+                        .collect();
+                    (r.rsplit('.').next().unwrap_or(r).to_string(), json!(seen))
+                })
+                .filter(|(_, ts)| ts.as_array().is_some_and(|a| !a.is_empty()))
+                .collect();
+            v["references"] = Value::Object(references);
+        }
+        v
+    }
+
+    /// What the objects `written` share in `@uniqueIn("room")` (the `key` of a scheme) with
+    /// another object in their room, in the form of the kernel's `conflicts`.
+    fn conflicts(&self, written: &[String], me: &str) -> Vec<Value> {
+        let mut out = Vec::new();
+        for id in written {
+            let Some(o) = self.objects.get(id) else {
+                continue;
+            };
+            let Some(k) = o.attrs.get("key").and_then(Value::as_str) else {
+                continue;
+            };
+            for (other, p) in &self.objects {
+                if other != id
+                    && p.room == o.room
+                    && is_a(&p.ty, "colors:Scheme")
+                    && p.attrs.get("key").and_then(Value::as_str) == Some(k)
+                {
+                    let mut c = json!({
+                        "error_id": "integrity.not_unique", "object": id, "type": "colors:Scheme",
+                        "attribute": "key", "room": o.room,
+                    });
+                    if readable(me, &p.room) {
+                        c["id"] = json!(other);
+                    }
+                    out.push(c);
+                }
+            }
+        }
+        out
     }
 
     /// A write to `id` that touches a frozen object: `Ok(true)` when it is left out (lifecycle).
@@ -335,6 +409,11 @@ impl Fake {
             state: Rc::new(RefCell::new(State {
                 may_impersonate: true,
                 lifecycle: true,
+                modules: json!([
+                    { "name": "base", "active": true, "mandatory": true, "color": null },
+                    { "name": "tasks", "active": true, "mandatory": true, "color": { "start": 1 } },
+                    { "name": "colors", "active": true, "mandatory": true, "color": { "start": 22 } },
+                ]),
                 ..State::default()
             })),
             me: me.into(),
@@ -381,8 +460,51 @@ impl Fake {
         self.state.borrow().calls.clone()
     }
 
+    /// What is committed.
     pub fn store(&self) -> Store {
         self.state.borrow().store.clone()
+    }
+
+    /// A handle on the same tenant acting as `me`.
+    pub fn as_(&self, me: &str) -> Fake {
+        Fake {
+            state: self.state.clone(),
+            me: me.into(),
+        }
+    }
+
+    /// What an operation sees: the open order, else what is committed.
+    fn seen<R>(&self, f: impl FnOnce(&Store) -> R) -> R {
+        let s = self.state.borrow();
+        f(s.open.as_ref().unwrap_or(&s.store))
+    }
+
+    /// The end of an operation that answered `result`, as the kernel ends its order: an error
+    /// discards the open order; after a refused `order` call the operation fails with that
+    /// refusal; otherwise the checks at the end of the order run over everything the operation
+    /// wrote, and the order is kept only if they pass.
+    pub fn end(&self, result: Result<String, String>) -> Result<String, String> {
+        let (open, aborted) = {
+            let mut s = self.state.borrow_mut();
+            (s.open.take(), s.aborted.take())
+        };
+        let out = result?;
+        if let Some(e) = aborted {
+            return Err(e);
+        }
+        if let Some(store) = open {
+            store.check_end(store.txn)?;
+            self.state.borrow_mut().store = store;
+        }
+        Ok(out)
+    }
+
+    /// Ends an `order` call with an error: the whole open order is gone.
+    fn abort(&self, e: String) -> String {
+        let mut s = self.state.borrow_mut();
+        s.open = None;
+        s.aborted = Some(e.clone());
+        e
     }
 
     fn answer(&self, key: &str) -> Option<String> {
@@ -391,9 +513,19 @@ impl Fake {
 
     fn apply(&self, ops: &[Value]) -> Result<Value, String> {
         let lifecycle = self.state.borrow().lifecycle;
-        let mut s = self.state.borrow().store.clone();
-        s.txn += 1;
+        let mut s = {
+            let st = self.state.borrow();
+            match &st.open {
+                Some(open) => open.clone(),
+                None => {
+                    let mut s = st.store.clone();
+                    s.txn += 1;
+                    s
+                }
+            }
+        };
         let txn = s.txn;
+        let mut written: Vec<String> = Vec::new();
         let me = self.me.as_str();
         let mut local: BTreeMap<String, String> = BTreeMap::new();
         let mut freeze = Vec::new();
@@ -429,6 +561,7 @@ impl Fake {
                             version: txn,
                         },
                     );
+                    written.push(id.clone());
                     local.insert(op["ref"].as_str().unwrap_or_default().into(), id);
                 }
                 "link" => {
@@ -492,6 +625,7 @@ impl Fake {
                         }
                     }
                     o.version = txn;
+                    written.push(id);
                 }
                 "delete" => {
                     let id = resolve(&local, &op["id"]);
@@ -540,10 +674,10 @@ impl Fake {
                 o.version = txn;
             }
         }
-        s.check_end(txn)?;
-        self.state.borrow_mut().store = s;
+        let conflicts = s.conflicts(&written, me);
+        self.state.borrow_mut().open = Some(s);
         let mut out: Map<String, Value> = local.into_iter().map(|(k, v)| (k, json!(v))).collect();
-        out.insert("conflicts".into(), json!([]));
+        out.insert("conflicts".into(), json!(conflicts));
         Ok(Value::Object(out))
     }
 }
@@ -573,11 +707,12 @@ impl Host for Fake {
 
     fn get(&self, id: &str) -> Result<String, String> {
         self.log("get", id);
-        let s = self.state.borrow();
-        match s.store.objects.get(id) {
-            Some(o) if readable(&self.me, &o.room) => Ok(s.store.view(id).to_string()),
+        self.seen(|store| match store.objects.get(id) {
+            Some(o) if readable(&self.me, &o.room) => {
+                Ok(store.view_as(id, Some(&self.me)).to_string())
+            }
             _ => Err(kernel_error("object.not_found", 404, json!({ "id": id }))),
-        }
+        })
     }
 
     fn query(&self, ty: &str, filter: &str) -> Result<String, String> {
@@ -588,7 +723,7 @@ impl Host for Fake {
         let f: Value = serde_json::from_str(filter)
             .map_err(|_| kernel_error("query.bad_filter", 400, json!({})))?;
         let s = self.state.borrow();
-        let store = &s.store;
+        let store = s.open.as_ref().unwrap_or(&s.store);
         let visible: Vec<String> = store
             .ids_of(ty)
             .into_iter()
@@ -602,7 +737,7 @@ impl Host for Fake {
                         .all(|(k, v)| store.objects[*id].attrs.get(k) == Some(v))
                 })
                 .take(200)
-                .map(|id| store.view(id))
+                .map(|id| store.view_as(id, None))
                 .collect();
             return Ok(Value::Array(found).to_string());
         }
@@ -629,7 +764,9 @@ impl Host for Fake {
             Some(last) if page.len() == limit => json!(last),
             _ => Value::Null,
         };
-        let items: Vec<Value> = page.iter().map(|id| store.view(id)).collect();
+        let refs = (f.get("references").and_then(Value::as_bool) == Some(true))
+            .then_some(self.me.as_str());
+        let items: Vec<Value> = page.iter().map(|id| store.view_as(id, refs)).collect();
         Ok(json!({ "items": items, "next": next }).to_string())
     }
 
@@ -639,12 +776,19 @@ impl Host for Fake {
 
     fn order(&self, ops: &str) -> Result<String, String> {
         self.log("order", ops);
-        if let Some(e) = self.state.borrow_mut().fail_order.take() {
-            return Err(e);
+        let failed = self.state.borrow_mut().fail_order.take();
+        if let Some(e) = failed {
+            return Err(self.abort(e));
+        }
+        if self.state.borrow().read_only {
+            let e = kernel_error("module.read_only", 400, json!({ "reason": "data source" }));
+            return Err(self.abort(e));
         }
         let ops: Value = serde_json::from_str(ops).expect("ops are JSON");
         let ops = ops.as_array().cloned().unwrap_or_default();
-        self.apply(&ops).map(|v| v.to_string())
+        self.apply(&ops)
+            .map(|v| v.to_string())
+            .map_err(|e| self.abort(e))
     }
 
     fn impersonate(&self, carrier: &str) -> Result<Self, String> {
@@ -676,7 +820,12 @@ impl Host for Fake {
     }
 
     fn modules(&self) -> Result<String, String> {
-        unimplemented!("fake host: modules is not modelled yet")
+        self.log("modules", "");
+        let s = self.state.borrow();
+        if let Some(e) = s.failures.get("modules") {
+            return Err(e.clone());
+        }
+        Ok(s.modules.to_string())
     }
 
     fn person_settings(&self) -> Result<String, String> {
