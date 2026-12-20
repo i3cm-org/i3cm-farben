@@ -1,8 +1,9 @@
-import type { ProfileDef, CarrierDef, PageDef } from "@i3cm/lib";
+import type { ProfileDef, CarrierDef, PageDef, OperationDef, HookDef } from "@i3cm/lib";
 
-/** Mandatory module: active in every tenant, delivered with the module set of an image. Built and
- * checked against kernel 0.12.6; `version` is the version of the package and equals its tag. */
-export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.7.0", minKernel: "0.12.6" };
+/** Mandatory module: active in every tenant, delivered with the module set of an image. Its
+ * component is built against the module world 0.12.0, which kernel 0.12.7 introduced. `version` is
+ * the version of the package: equal to the version of the Cargo workspace in ops/ and to the tag. */
+export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.8.0", minKernel: "0.12.7" };
 
 /** The module's place on the color wheel (see docs/developer/color-rules.md, start numbers). */
 export const color = { start: 22 };
@@ -44,12 +45,26 @@ export const carriers: CarrierDef[] = [ { name: "system", profiles: ["keeper"] }
 
 /** Pages of the module, per level, in this order. Their bodies are the templates in ui/colors.html. */
 export const pages: PageDef[] = [
-  /** The schemes with their checks; for everyone who sees the module. */
-  { name: "main", level: "work", title: "Color schemes", titleKey: "colors-page-main" },
+  /** The schemes with their checks; for designers (and admins, whose profile includes it). */
+  { name: "main", level: "work", title: "Color schemes", titleKey: "colors-page-main",
+    requires: { profiles: ["designer"] } },
   /** A person's own choice: scheme, mode, high contrast. */
   { name: "choice", level: "self", title: "My colors", titleKey: "colors-page-choice",
     requires: { may: { art: "read", type: "colors:BaseScheme", room: "colors-builtin" } } },
   /** The tenant's choice: default scheme, allowed alternatives, signal scheme, contrast scheme. */
   { name: "tenant", level: "moduleadmin", title: "Color schemes of the tenant", titleKey: "colors-page-tenant",
     requires: { may: { art: "write", type: "colors:Config", room: "colors" } } },
+];
+
+/** Operations of the module code (ops/component). `setup` runs only as the lifecycle hook, as the
+ * module's own account. */
+export const operations: OperationDef[] = [
+  { name: "setup", hookOnly: true, impersonates: ["system"] },
+];
+
+/** Hooks. On activation and on every upgrade `setup` creates the built-in schemes the tenant lacks,
+ * freezes them, and creates the tenant's configuration if there is none. */
+export const hooks: HookDef[] = [
+  { on: "activate", op: "setup" },
+  { on: "upgrade", op: "setup" },
 ];

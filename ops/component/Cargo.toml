@@ -1,0 +1,24 @@
+[package]
+name = "colors-component"
+description = "WebAssembly component of the colors module: operations, hooks and lifecycle against the kernel's module world"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+# A test package for runtime tests of upgrades: the built-in schemes plus a second edition of
+# `standard` (key `standard-2`, the values of the first). Never part of a release.
+test-package = []
+
+[dependencies]
+colors-logic = { path = "../logic" }
+serde_json = "1"
+
+# The binding to the kernel exists only in the component; natively the crate builds and tests
+# its flows against the fake host in src/fake.rs.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wit-bindgen = "0.63"

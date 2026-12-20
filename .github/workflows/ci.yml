@@ -1,12 +1,12 @@
 # CI of the colors module, from the shared template of i3cm-org/.github. Checks every push:
-# typecat over the declarative part in i3cm/ (types, manifest, profiles, pages, view, texts)
-# against the kernel it is built against; cargo fmt, clippy, build and tests of the Rust workspace
-# in ops/ (today the crate colors-logic with the color rules, resolution and checks); and in the
-# job types the TypeScript result types in i3cm/ui against the snapshots of the library. On a
-# version tag v<x.y.z> the shared workflow also packs the module (unsigned) and the job release
-# signs and publishes that package. Until the WebAssembly component exists the package holds the
-# declarative part only (module-wasm: none) and its version is the tag's; `version` in
-# i3cm/module.ts and the Cargo workspace version are kept equal to it.
+# typecat over the declarative part in i3cm/ (types, manifest, profiles, pages, view, texts,
+# operations, hooks) against the kernel it is built against; cargo fmt, clippy, build and tests of
+# the Rust workspace in ops/ (the crate colors-logic with the color rules, resolution and checks,
+# and the crate colors-component, the WebAssembly component built for wasm32-wasip2); in the job
+# pins the pinned WIT of the kernel and the one version of the module; and in the job types the
+# TypeScript result types in i3cm/ui against the snapshots of the library. On a version tag
+# v<x.y.z> the shared workflow also packs the module with its component (unsigned), after checking
+# that the Cargo version equals the tag, and the job release signs and publishes that package.
 name: ci
 
 on:
@@ -28,15 +28,23 @@ jobs:
       tag-runner: github
       rust-toolchain: stable
       typecat: true
-      # The kernel the module is built against: the commit of the tag v0.12.6 of i3cm-org/i3cm-base
-      # (base:ModuleConfig, base:PersonSettings, color.start, pages per level). Move it on purpose,
+      # The kernel the module is built against: the commit of the tag v0.12.7 of i3cm-org/i3cm-base
+      # (module world 0.12.0 with modules(), base:ModuleConfig, base:PersonSettings, color.start,
+      # pages per level, freezing). The job pins checks the same commit. Move both on purpose,
       # never to a moving branch.
-      kernel-ref: 114a680486b83d58c07979291dc8bb4e724f5611        # v0.12.6
-      # the logic library must also build for the component target
+      kernel-ref: 4e234f9bddc0d2b6b7975790cfbe872b178411ca        # v0.12.7
       rust-targets: wasm32-wasip2
-      # no component yet: a tag packs types, manifest, view, texts and page templates without WASM
-      module-wasm: none
-      build-command: "cargo build --locked --workspace && cargo build --locked -p colors-logic --target wasm32-wasip2 --release"
+      # the component the package carries (module.wasm)
+      module-wasm: colors_component.wasm
+      # natively the whole workspace (the component's flows run against a fake host); then the
+      # component for the kernel, without local paths in it
+      build-command: >-
+        cargo build --locked --workspace &&
+        RUSTFLAGS="--remap-path-prefix=$HOME=/build --remap-path-prefix=$GITHUB_WORKSPACE=/src"
+        cargo build --locked --release --target wasm32-wasip2 -p colors-component
+      # also the flows with the test package (a second edition of standard), used for runtime
+      # tests of upgrades
+      test-command: "cargo test --locked --workspace && cargo test --locked -p colors-component --features test-package"
       # no internal register numbers anywhere in code, data, reference values, types, tests and
       # documentation
       lint-command: "! grep -rnIE --exclude-dir=target --exclude-dir=node_modules --exclude-dir=generated '\\b(DEC|SPEC|EA|KW|A|T|F|O|D)-[0-9]+' ops docs README.md i3cm test"
@@ -59,6 +67,47 @@ jobs:
     secrets:
       I3CM_SIGNING_KEY: ${{ secrets.I3CM_SIGNING_KEY }}
       I3CM_REGISTRY_TOKEN: ${{ secrets.I3CM_REGISTRY_TOKEN }}
+
+  # The WIT of the kernel lies in ops/wit/module.wit with its checksum: it must be the file of the
+  # kernel tag the component is built against (and of that release's WIT archive, once the release
+  # carries one). The version of the module is one value: the Cargo workspace and module.version in
+  # i3cm/module.ts (the job ci compares the Cargo version with a tag).
+  pins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      KERNEL_REPO: https://github.com/i3cm-org/i3cm-base
+      KERNEL_TAG: v0.12.7
+      KERNEL_COMMIT: 4e234f9bddc0d2b6b7975790cfbe872b178411ca
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pinned WIT is the kernel tag's
+        run: |
+          set -eu
+          (cd ops/wit && sha256sum -c module.wit.sha256)
+          k="$RUNNER_TEMP/kernel"
+          git init -q "$k"
+          git -C "$k" fetch -q --depth 1 "$KERNEL_REPO" "refs/tags/$KERNEL_TAG:refs/tags/$KERNEL_TAG"
+          commit=$(git -C "$k" rev-parse "$KERNEL_TAG^{commit}")
+          [ "$commit" = "$KERNEL_COMMIT" ] || { echo "::error::$KERNEL_TAG is $commit, not $KERNEL_COMMIT"; exit 1; }
+          git -C "$k" show "$KERNEL_TAG:wit/module.wit" | cmp - ops/wit/module.wit
+          url="$KERNEL_REPO/releases/download/$KERNEL_TAG/i3cm-wit-${KERNEL_TAG#v}.tar.gz"
+          if curl -fsSL --proto '=https' -o "$RUNNER_TEMP/wit.tar.gz" "$url"; then
+            curl -fsSL --proto '=https' -o "$RUNNER_TEMP/wit.sha256" "$url.sha256"
+            echo "$(cut -d' ' -f1 "$RUNNER_TEMP/wit.sha256")  $RUNNER_TEMP/wit.tar.gz" | sha256sum -c -
+            tar -xzOf "$RUNNER_TEMP/wit.tar.gz" --wildcards '*wit/module.wit' | cmp - ops/wit/module.wit
+          else
+            echo "::notice::release $KERNEL_TAG carries no WIT archive; compared with wit/module.wit of the tag"
+          fi
+      - name: One version
+        run: |
+          set -eu
+          cargo=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' ops/Cargo.toml)
+          module=$(sed -n 's/.*name: "colors".* version: "\([^"]*\)".*/\1/p' i3cm/module.ts)
+          [ -n "$cargo" ] && [ "$cargo" = "$module" ] || { echo "::error::version $cargo in ops/Cargo.toml, $module in i3cm/module.ts"; exit 1; }
+          echo "version $cargo"
 
   # the result types (i3cm/ui/resolved.ts): every snapshot of check and resolve fits its type,
   # every falsified copy in test/ui/negative.ts is rejected
