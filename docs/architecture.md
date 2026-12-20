@@ -68,8 +68,9 @@ component the WIT binding implements it and does nothing else; natively the unit
 flows against a fake kernel that records every call and the account that made it, and that
 fails where the kernel fails (all `order` calls of an operation in one open order, all or
 nothing; the checks at the end of the operation's order, with the keys an `order` call shares
-with other objects reported as `conflicts`; links checked against the types; reads limited to
-what the account may read; no writes in a data source; the module list of `modules()`)
+with other objects reported as `conflicts`; links checked against the types; rights taken from
+the manifest's profiles; reads limited to what the account may read; rooms in views only for an
+account that may read the room; no writes in a data source; the module list of `modules()`)
 ([decision 0023](decisions/0023-pinned-wit-file-and-fake-host.md)). The version of the module is
 one value: the Cargo workspace, `version` in `i3cm/module.ts` and the release tag, compared in
 CI.

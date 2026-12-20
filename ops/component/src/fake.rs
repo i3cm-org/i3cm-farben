@@ -1,12 +1,15 @@
 //! A fake kernel for the unit tests of the component's flows. It fails where the kernel fails, so
 //! that a test that passes here does not hide a refusal of the kernel:
 //!
-//! - **Identities and rooms.** The carrier `colors:system` reads and writes `colors` and
-//!   `colors-builtin` and alone freezes in `colors-builtin` (the profile `colors:keeper`); a
-//!   person (`colors:designer`) reads both rooms and writes only in `colors`; a [`READER`]
-//!   (`colors:reader`) only reads both; an [`OUTSIDER`] (no profile of the module) reads neither.
-//!   Nobody of the module reads the room [`ROOM_OTHER`] (a room of the tenant outside the module).
-//!   `get` and `query` answer only what the identity may read.
+//! - **Identities, rights and rooms.** The rights come from the profiles of `i3cm/module.ts`
+//!   (with their `includes`): the carrier `colors:system` holds `colors:keeper`, the person
+//!   `colors:designer`. A right acts at its room (`colors`, `colors-builtin`, or `root` for all);
+//!   nobody of the module reads the room [`ROOM_OTHER`]. `get`, `query` and every operation of an
+//!   order check them. As in the kernel, a view names the object's room in `rooms` only when the
+//!   identity may read the room itself (`read` on `base:Room` at the root, for the module's rooms
+//!   under the root); otherwise `rooms` is empty and `room` null. Further rights of an identity can
+//!   be added for a test (`extra_rights`).
+//!   The [`READER`] holds `colors:reader`, the [`OUTSIDER`] no profile of the module.
 //! - **The open order is all or nothing.** All `order` calls of one operation write into one open
 //!   order, which later calls and reads see. A refused call aborts the whole order: what every
 //!   call of the operation wrote is rolled back, and the operation fails with that error even if
@@ -17,6 +20,10 @@
 //!   `conflicts`: keys its objects share with another object in their room now.
 //! - **Data sources only read.** With [`State::read_only`] (an operation marked `dataSource`)
 //!   `order` is refused with `module.read_only`, which aborts the order.
+//! - **Writes name what the object has.** `create` takes the room's id or the name of a room of
+//!   the module (`colors`, `colors-builtin`); `update` takes only types the object carries (its
+//!   explicit type or `colors:Scheme` above it, `type.not_attached` otherwise), and for
+//!   `colors:Scheme` only the attributes that type declares (`attribute.unknown`).
 //! - **References** are checked against [`REFERENCES`], which a test compares with
 //!   `i3cm/types/colors.ts`: the name, the direction (holder type at `from`), the type of the
 //!   target, single or list, and the cardinality of the other end.
@@ -197,6 +204,144 @@ pub struct State {
     pub answers: BTreeMap<String, String>,
     /// the most objects a page of `query` holds, below the `limit` asked for
     pub page_cap: Option<usize>,
+    /// rights an identity holds beside those of its profile in the manifest
+    pub extra_rights: Vec<(String, Right)>,
+}
+
+/// A right of a profile: arts on types at a room path (`root`, `colors`, `colors-builtin`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Right {
+    pub arts: Vec<String>,
+    pub types: Vec<String>,
+    pub room: String,
+}
+
+impl Right {
+    pub fn new(arts: &[&str], types: &[&str], room: &str) -> Right {
+        Right {
+            arts: arts.iter().map(|a| a.to_string()).collect(),
+            types: types.iter().map(|t| t.to_string()).collect(),
+            room: room.into(),
+        }
+    }
+}
+
+/// The strings of the list `key: [ … ]` in a line of the manifest.
+fn list_in(line: &str, key: &str) -> Vec<String> {
+    line.split(&format!("{key}: ["))
+        .nth(1)
+        .and_then(|r| r.split(']').next())
+        .map(|l| {
+            l.split('"')
+                .skip(1)
+                .step_by(2)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The profiles of `i3cm/module.ts`: qualified name, included profiles, rights.
+pub fn manifest_profiles() -> Vec<(String, Vec<String>, Vec<Right>)> {
+    let manifest = include_str!("../../../i3cm/module.ts");
+    let section = manifest
+        .split("export const profiles")
+        .nth(1)
+        .and_then(|s| s.split("\n];").next())
+        .unwrap_or_default();
+    let mut out: Vec<(String, Vec<String>, Vec<Right>)> = Vec::new();
+    for line in section.lines() {
+        if line.contains("assign:") {
+            let name = line
+                .split("name: \"")
+                .nth(1)
+                .and_then(|r| r.split('"').next());
+            out.push((
+                format!("colors:{}", name.unwrap_or_default()),
+                list_in(line, "includes"),
+                Vec::new(),
+            ));
+        }
+        if line.contains("sign: \"+\"")
+            && let Some(last) = out.last_mut()
+        {
+            let room = line
+                .split("room: \"")
+                .nth(1)
+                .and_then(|r| r.split('"').next());
+            last.2.push(Right {
+                arts: list_in(line, "art"),
+                types: list_in(line, "types"),
+                room: room.unwrap_or_default().to_string(),
+            });
+        }
+    }
+    out
+}
+
+/// The rights of a profile with those of the profiles it includes.
+pub fn profile_rights(profile: &str) -> Vec<Right> {
+    let profiles = manifest_profiles();
+    let mut out = Vec::new();
+    let mut todo = vec![profile.to_string()];
+    while let Some(p) = todo.pop() {
+        if let Some((_, includes, rights)) = profiles.iter().find(|(n, ..)| *n == p) {
+            out.extend(rights.iter().cloned());
+            todo.extend(includes.iter().cloned());
+        }
+    }
+    out
+}
+
+/// The profile an identity of the tests holds: the carrier the one of the manifest's carrier,
+/// the person `colors:designer`.
+fn profile_of(me: &str) -> &'static str {
+    match me {
+        CARRIER => "colors:keeper",
+        PERSON => "colors:designer",
+        READER => "colors:reader",
+        _ => "",
+    }
+}
+
+/// The path of a room of the fake.
+fn path_of(room: &str) -> &'static str {
+    match room {
+        ROOM_CUSTOM => "colors",
+        ROOM_BUILTIN => "colors-builtin",
+        _ => "other",
+    }
+}
+
+/// The id of a room an order names: its id, or the name of a room of the module, as the kernel
+/// takes it in `create`.
+fn room_id(room: &str) -> String {
+    match room {
+        "colors" => ROOM_CUSTOM.into(),
+        "colors-builtin" => ROOM_BUILTIN.into(),
+        other => other.into(),
+    }
+}
+
+/// Whether `rights` grant `art` on the explicit type `ty` in `room`.
+fn may(rights: &[Right], art: &str, ty: &str, room: &str) -> bool {
+    rights.iter().any(|r| {
+        r.arts.iter().any(|a| a == art)
+            && r.types.iter().any(|t| t == ty)
+            && (r.room == "root" || r.room == path_of(room))
+    })
+}
+
+/// Whether a view names the rooms of the module to the holder of `rights`: the kernel names only
+/// rooms the caller may read as objects, by an assignment at the room or `read` on `base:Room` at
+/// a room above it. The module's rooms lie under the root, and carriers are assigned at the root
+/// and the park room, so only `read` on `base:Room` at `root` names them.
+pub fn names_rooms(rights: &[Right]) -> bool {
+    rights.iter().any(|r| {
+        r.arts.iter().any(|a| a == "read")
+            && r.types.iter().any(|t| t == "base:Room")
+            && r.room == "root"
+    })
 }
 
 /// Whether type `ty` is `of` or one of its subtypes.
@@ -206,18 +351,6 @@ pub fn is_a(ty: &str, of: &str) -> bool {
         || (of == "colors:Scheme" && (ty == "colors:BaseScheme" || ty == "colors:SignalScheme"))
         || (of == "base:ModuleConfig" && ty == "colors:Config")
         || (of == "base:PersonSettings" && ty == "colors:Settings")
-}
-
-fn readable(me: &str, room: &str) -> bool {
-    (me == CARRIER || me == PERSON || me == READER) && (room == ROOM_CUSTOM || room == ROOM_BUILTIN)
-}
-
-fn writable(me: &str, room: &str) -> bool {
-    match me {
-        CARRIER => room == ROOM_CUSTOM || room == ROOM_BUILTIN,
-        PERSON => room == ROOM_CUSTOM,
-        _ => false,
-    }
 }
 
 fn kernel_error(id: &str, status: u16, params: Value) -> String {
@@ -249,14 +382,11 @@ impl Store {
             .map(|(id, _)| id.clone())
     }
 
-    /// The view of an object, as `get` answers it (with `references`).
-    pub fn view(&self, id: &str) -> Value {
-        self.view_as(id, None)
-    }
-
-    /// The view of an object; with `references` the filled ends of the holder whose targets `me`
-    /// may read (`None`: no `references`, as `query` without them).
-    pub fn view_as(&self, id: &str, references: Option<&str>) -> Value {
+    /// The view of an object, as `get` and `query` answer it; `rooms` names the object's room only
+    /// when the caller may read the room ([`names_rooms`]), as in the kernel. With `references`
+    /// (the rights of the caller) the filled ends of the holder whose targets the caller may read,
+    /// as `get` names them and `query` with `"references": true`; `None`: no `references`.
+    pub fn view(&self, id: &str, rooms: bool, references: Option<&[Right]>) -> Value {
         let o = &self.objects[id];
         let mut parts = Vec::new();
         if is_a(&o.ty, "colors:Scheme") {
@@ -271,18 +401,23 @@ impl Store {
             parts.push(json!({ "type": o.ty, "attributes": o.attrs }));
         }
         let mut v = json!({
-            "id": id, "room": o.room, "rooms": [o.room],
+            "id": id, "room": if rooms { json!(o.room) } else { Value::Null },
+            "rooms": if rooms { json!([o.room]) } else { json!([]) },
             "types": [{ "type": o.ty, "implied": false }],
             "parts": parts, "frozen": o.frozen, "_version": o.version,
         });
-        if let Some(me) = references {
+        if let Some(rights) = references {
             let references: Map<String, Value> = o
                 .links
                 .iter()
                 .map(|(r, ts)| {
                     let seen: Vec<&String> = ts
                         .iter()
-                        .filter(|t| self.objects.get(*t).is_some_and(|x| readable(me, &x.room)))
+                        .filter(|t| {
+                            self.objects
+                                .get(*t)
+                                .is_some_and(|x| may(rights, "read", &x.ty, &x.room))
+                        })
                         .collect();
                     (r.rsplit('.').next().unwrap_or(r).to_string(), json!(seen))
                 })
@@ -294,8 +429,9 @@ impl Store {
     }
 
     /// What the objects `written` share in `@uniqueIn("room")` (the `key` of a scheme) with
-    /// another object in their room, in the form of the kernel's `conflicts`.
-    fn conflicts(&self, written: &[String], me: &str) -> Vec<Value> {
+    /// another object in their room, in the form of the kernel's `conflicts`; `id` only for an
+    /// object the caller may read.
+    fn conflicts(&self, written: &[String], rights: &[Right]) -> Vec<Value> {
         let mut out = Vec::new();
         for id in written {
             let Some(o) = self.objects.get(id) else {
@@ -314,7 +450,7 @@ impl Store {
                         "error_id": "integrity.not_unique", "object": id, "type": "colors:Scheme",
                         "attribute": "key", "room": o.room,
                     });
-                    if readable(me, &p.room) {
+                    if may(rights, "read", &p.ty, &p.room) {
                         c["id"] = json!(other);
                     }
                     out.push(c);
@@ -473,12 +609,6 @@ impl Fake {
         }
     }
 
-    /// What an operation sees: the open order, else what is committed.
-    fn seen<R>(&self, f: impl FnOnce(&Store) -> R) -> R {
-        let s = self.state.borrow();
-        f(s.open.as_ref().unwrap_or(&s.store))
-    }
-
     /// The end of an operation that answered `result`, as the kernel ends its order: an error
     /// discards the open order; after a refused `order` call the operation fails with that
     /// refusal; otherwise the checks at the end of the order run over everything the operation
@@ -507,6 +637,24 @@ impl Fake {
         e
     }
 
+    /// The rights of the handle's identity: its profile in the manifest and any extra ones.
+    pub fn rights(&self) -> Vec<Right> {
+        let mut rights = profile_rights(profile_of(&self.me));
+        let s = self.state.borrow();
+        rights.extend(
+            s.extra_rights
+                .iter()
+                .filter(|(who, _)| *who == self.me)
+                .map(|(_, r)| r.clone()),
+        );
+        rights
+    }
+
+    /// The view of an object as the handle's identity reads it.
+    pub fn view(&self, id: &str) -> Value {
+        self.store().view(id, names_rooms(&self.rights()), None)
+    }
+
     fn answer(&self, key: &str) -> Option<String> {
         self.state.borrow().answers.get(key).cloned()
     }
@@ -525,8 +673,8 @@ impl Fake {
             }
         };
         let txn = s.txn;
+        let rights = self.rights();
         let mut written: Vec<String> = Vec::new();
-        let me = self.me.as_str();
         let mut local: BTreeMap<String, String> = BTreeMap::new();
         let mut freeze = Vec::new();
         let resolve = |local: &BTreeMap<String, String>, v: &Value| -> String {
@@ -540,13 +688,13 @@ impl Fake {
         for op in ops {
             match op["op"].as_str().unwrap_or_default() {
                 "create" => {
-                    let room = resolve(&local, &op["room"]);
+                    let room = room_id(&resolve(&local, &op["room"]));
                     let types = op["types"].as_object().cloned().unwrap_or_default();
                     if types.len() != 1 {
                         return Err(kernel_error("order.bad_op", 400, json!({ "op": "create" })));
                     }
                     let (ty, attrs) = types.into_iter().next().expect("one type");
-                    if !writable(me, &room) {
+                    if !may(&rights, "create", &ty, &room) {
                         return Err(denied("create", &room));
                     }
                     let id = s.new_id();
@@ -584,7 +732,7 @@ impl Fake {
                             &from
                         }));
                     };
-                    if !readable(me, &t.room) {
+                    if !may(&rights, "read", &t.ty, &t.room) {
                         return Err(not_found(&to));
                     }
                     if !is_a(&f.ty, holder) || !is_a(&t.ty, target) {
@@ -594,7 +742,7 @@ impl Fake {
                             json!({ "reference": name, "from": f.ty, "to": t.ty }),
                         ));
                     }
-                    if !writable(me, &f.room) {
+                    if !may(&rights, "write", &f.ty, &f.room) {
                         return Err(denied("write", &from));
                     }
                     if s.frozen(&from, lifecycle)? {
@@ -606,17 +754,31 @@ impl Fake {
                 }
                 "update" => {
                     let id = resolve(&local, &op["id"]);
-                    let room = s
-                        .objects
-                        .get(&id)
-                        .ok_or_else(|| not_found(&id))?
-                        .room
-                        .clone();
-                    if !writable(me, &room) {
+                    let o = s.objects.get(&id).ok_or_else(|| not_found(&id))?;
+                    let (room, ty) = (o.room.clone(), o.ty.clone());
+                    if !may(&rights, "write", &ty, &room) {
                         return Err(denied("write", &id));
                     }
                     if s.frozen(&id, lifecycle)? {
                         continue;
+                    }
+                    for (t, attrs) in op["types"].as_object().into_iter().flatten() {
+                        if !is_a(&ty, t) || t == "*" {
+                            return Err(kernel_error(
+                                "type.not_attached",
+                                400,
+                                json!({ "type": t, "id": id }),
+                            ));
+                        }
+                        for k in attrs.as_object().into_iter().flatten().map(|(k, _)| k) {
+                            if t == "colors:Scheme" && !SCHEME_ATTRIBUTES.contains(&k.as_str()) {
+                                return Err(kernel_error(
+                                    "attribute.unknown",
+                                    400,
+                                    json!({ "type": t, "attribute": k }),
+                                ));
+                            }
+                        }
                     }
                     let o = s.objects.get_mut(&id).expect("object");
                     for attrs in op["types"].as_object().into_iter().flat_map(|t| t.values()) {
@@ -629,13 +791,9 @@ impl Fake {
                 }
                 "delete" => {
                     let id = resolve(&local, &op["id"]);
-                    let room = s
-                        .objects
-                        .get(&id)
-                        .ok_or_else(|| not_found(&id))?
-                        .room
-                        .clone();
-                    if !writable(me, &room) {
+                    let o = s.objects.get(&id).ok_or_else(|| not_found(&id))?;
+                    let (room, ty) = (o.room.clone(), o.ty.clone());
+                    if !may(&rights, "delete", &ty, &room) {
                         return Err(denied("delete", &id));
                     }
                     if s.frozen(&id, lifecycle)? {
@@ -650,13 +808,9 @@ impl Fake {
                 }
                 "freeze" => {
                     let id = resolve(&local, &op["id"]);
-                    let room = s
-                        .objects
-                        .get(&id)
-                        .ok_or_else(|| not_found(&id))?
-                        .room
-                        .clone();
-                    if !(me == CARRIER && room == ROOM_BUILTIN) {
+                    let o = s.objects.get(&id).ok_or_else(|| not_found(&id))?;
+                    let (room, ty) = (o.room.clone(), o.ty.clone());
+                    if !may(&rights, "freeze", &ty, &room) {
                         return Err(denied("freeze", &id));
                     }
                     freeze.push(id);
@@ -674,7 +828,7 @@ impl Fake {
                 o.version = txn;
             }
         }
-        let conflicts = s.conflicts(&written, me);
+        let conflicts = s.conflicts(&written, &rights);
         self.state.borrow_mut().open = Some(s);
         let mut out: Map<String, Value> = local.into_iter().map(|(k, v)| (k, json!(v))).collect();
         out.insert("conflicts".into(), json!(conflicts));
@@ -707,12 +861,15 @@ impl Host for Fake {
 
     fn get(&self, id: &str) -> Result<String, String> {
         self.log("get", id);
-        self.seen(|store| match store.objects.get(id) {
-            Some(o) if readable(&self.me, &o.room) => {
-                Ok(store.view_as(id, Some(&self.me)).to_string())
-            }
+        let rights = self.rights();
+        let s = self.state.borrow();
+        let store = s.open.as_ref().unwrap_or(&s.store);
+        match store.objects.get(id) {
+            Some(o) if may(&rights, "read", &o.ty, &o.room) => Ok(store
+                .view(id, names_rooms(&rights), Some(&rights))
+                .to_string()),
             _ => Err(kernel_error("object.not_found", 404, json!({ "id": id }))),
-        })
+        }
     }
 
     fn query(&self, ty: &str, filter: &str) -> Result<String, String> {
@@ -722,12 +879,17 @@ impl Host for Fake {
         }
         let f: Value = serde_json::from_str(filter)
             .map_err(|_| kernel_error("query.bad_filter", 400, json!({})))?;
+        let rights = self.rights();
+        let rooms = names_rooms(&rights);
         let s = self.state.borrow();
         let store = s.open.as_ref().unwrap_or(&s.store);
         let visible: Vec<String> = store
             .ids_of(ty)
             .into_iter()
-            .filter(|id| readable(&self.me, &store.objects[id].room))
+            .filter(|id| {
+                let o = &store.objects[id];
+                may(&rights, "read", &o.ty, &o.room)
+            })
             .collect();
         if let Some(eq) = f.get("equals").and_then(Value::as_object) {
             let found: Vec<Value> = visible
@@ -737,7 +899,7 @@ impl Host for Fake {
                         .all(|(k, v)| store.objects[*id].attrs.get(k) == Some(v))
                 })
                 .take(200)
-                .map(|id| store.view_as(id, None))
+                .map(|id| store.view(id, rooms, None))
                 .collect();
             return Ok(Value::Array(found).to_string());
         }
@@ -765,8 +927,8 @@ impl Host for Fake {
             _ => Value::Null,
         };
         let refs = (f.get("references").and_then(Value::as_bool) == Some(true))
-            .then_some(self.me.as_str());
-        let items: Vec<Value> = page.iter().map(|id| store.view_as(id, refs)).collect();
+            .then_some(rights.as_slice());
+        let items: Vec<Value> = page.iter().map(|id| store.view(id, rooms, refs)).collect();
         Ok(json!({ "items": items, "next": next }).to_string())
     }
 

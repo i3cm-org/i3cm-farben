@@ -50,7 +50,8 @@ choosing a scheme. A scheme the configuration refers to cannot be deleted.
 
 `colors:keeper` is not meant to be assigned to anyone. Through it the module's own system account
 creates and freezes the built-in schemes on activation and upgrade
-([`setup`](../developer/operations.md#setup)). Nobody else can change them, not even a tenant
+([`setup`](../developer/operations.md#setup)); it holds no right on rooms (`base:Room`) and no
+right outside the module's two rooms. Nobody else can change them, not even a tenant
 administrator.
 
 Every account of the tenant needs the values of the chosen scheme. Until the kernel can give
