@@ -63,7 +63,8 @@ which account) are written against a trait `Host` with one method per host funct
 component the WIT binding implements it and does nothing else; natively the unit tests run the
 flows against a fake kernel that records every call and the account that made it, and that
 fails where the kernel fails (orders all or nothing, the checks at the end of an order, links
-checked against the types, reads limited to what the account may read)
+checked against the types, rights taken from the manifest's profiles, reads limited to what the
+account may read, rooms in views only for an account that may read the room)
 ([decision 0023](decisions/0023-pinned-wit-file-and-fake-host.md)). The version of the module is
 one value: the Cargo workspace, `version` in `i3cm/module.ts` and the release tag, compared in
 CI.

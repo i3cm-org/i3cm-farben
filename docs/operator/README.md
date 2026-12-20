@@ -56,20 +56,29 @@ tenant that has seen it keeps its test edition and is to be discarded.
 
 ### If setup fails
 
-A failed run leaves the module held in that tenant: its operations answer
-`module.upgrade_pending`, and the kernel tries again at every start. The error of the run is in
-the log of the sync. The usual causes:
+The hooks run once per module version and tenant: after a successful run, `setup` runs again
+only when a higher version of the module reaches the tenant, not at every start. A failed run
+leaves the module held in that tenant: its operations answer `module.upgrade_pending`, and the
+kernel retries the run at the next start (or when the operator syncs the module), until it
+succeeds. The answer of a run, successful or not, appears in the log of the sync. Built-in schemes
+are frozen: they can be neither renamed nor deleted, by anyone, so no remedy below asks for that.
+The usual causes:
 
 - **`config.exists`:** the tenant has a configuration of the module that the module's system
   account cannot see, because it was moved out of the room `colors` or hidden. `setup` then finds
   none, creates one, and the kernel refuses the second. Remedy: move the configuration back into
   the room `colors`, or make it visible to the module again; the next start completes the run.
-- **`colors.builtin_missing`:** another built-in object in `colors-builtin` holds the key of an
-  edition the configuration needs. Remedy: give that object another key or delete it.
-- **`integrity.not_unique`** or **`colors.kernel_answer`:** an object in `colors-builtin` that
-  was changed by hand, or a kernel older than the module requires. Remedy: check the kernel
-  version against `minKernel`, otherwise report it to the maintainers of the module with both
-  versions.
+- **`colors.builtin_missing`** or **`integrity.not_unique`:** an object that is not frozen holds
+  the key of an edition `setup` has to create (only an account with rights beyond the module's
+  profiles can make one). Remedy: if that object is not frozen, change its key or delete it; if
+  it is frozen, nothing in the tenant can fix it: report it to the maintainers of the module with
+  the key from the error.
+- **`colors.builtin_conflict`:** frozen built-in schemes contradict each other (a key or an
+  edition twice), which only a frozen hand-made object can cause. Nothing in the tenant can fix
+  it: report it to the maintainers of the module with the key and id from the error.
+- **`colors.kernel_answer`:** a kernel older than the module requires, or a built-in scheme
+  without its key, family or edition. Remedy: check the kernel version against `minKernel`,
+  otherwise report it to the maintainers of the module with both versions.
 
 What an upgrade brings in detail:
 

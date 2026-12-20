@@ -1,10 +1,16 @@
 //! The lifecycle hook `setup`, on `activate` and `upgrade`: the tenant gets the built-in schemes
 //! of the package and, if it has none, its configuration.
 //!
-//! - Built-in schemes are looked for only in the room `colors-builtin` and only among objects with
-//!   `builtin: true`; a custom scheme in `colors` never counts, whatever its key or family. The
-//!   search pages through all of them; an object there that lacks `key`, `family` or `edition`
-//!   stops the run with `colors.kernel_answer` instead of being passed over.
+//! - An edition of a built-in scheme is an object of `colors:Scheme` with `builtin: true` that is
+//!   frozen. Only the module's carrier may freeze schemes under the module's profiles, and only in
+//!   `colors-builtin`, so a custom scheme in `colors` never counts, whatever its key, family or
+//!   `builtin`. The kernel names an object's rooms in a view only to a caller who may read the
+//!   room itself, which the carrier may not; where a view does name rooms, an object outside
+//!   `colors-builtin` never counts either. The search pages through all objects with
+//!   `builtin: true`. An edition without a readable `key`, `family` or `edition` stops the run with
+//!   `colors.kernel_answer`; two editions with the same key or the same family and edition, or one
+//!   whose key is not `<family>-<edition>`, stop it with `colors.builtin_conflict`. Contradictory
+//!   data never leads to a second object.
 //! - Per family the newest edition of the package is created when the tenant has no edition of
 //!   that family or only older ones. It supersedes the newest edition the tenant had (none in a
 //!   fresh tenant); editions in between are not created. Each new edition is frozen in the same
@@ -98,6 +104,7 @@ pub fn plan<'a>(package: &'a [Scheme], tenant: &[Edition]) -> Plan<'a> {
             families.push(s.family());
         }
     }
+    let editions: Vec<&Edition> = tenant.iter().filter(|e| e.frozen).collect();
     let mut plan = Plan {
         create: Vec::new(),
         newest: BTreeMap::new(),
@@ -111,7 +118,7 @@ pub fn plan<'a>(package: &'a [Scheme], tenant: &[Edition]) -> Plan<'a> {
         else {
             continue;
         };
-        let held = tenant
+        let held = editions
             .iter()
             .filter(|e| e.family == family)
             .max_by_key(|e| e.edition);
@@ -216,16 +223,29 @@ pub fn object_attributes(view: &Value) -> Map<String, Value> {
     out
 }
 
-/// A built-in scheme of the tenant from its view: `None` when it does not lie in `room` or is not
-/// built in, `colors.kernel_answer` when it is a built-in object there without a readable `key`,
-/// `family` or `edition`.
+/// A built-in object of the tenant from its view, or `None` when it is none:
+///
+/// - not `builtin: true`, or a view that names its rooms without `room`: `None`;
+/// - frozen: an edition (`frozen: true`);
+/// - not frozen, and the view names `room`: a built-in object that is no edition (`frozen:
+///   false`), which `setup` names under `unfrozen`; not frozen and the room unknown: `None`.
+///
+/// `colors.kernel_answer` when an object it returns lacks a readable `key`, `family` or `edition`.
 pub fn edition_in(view: &Value, room: &str) -> Result<Option<Edition>, String> {
-    let in_room = view
+    let rooms: Vec<&str> = view
         .get("rooms")
         .and_then(Value::as_array)
-        .is_some_and(|rs| rs.iter().any(|r| r.as_str() == Some(room)));
+        .map(|rs| rs.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let in_room = rooms.contains(&room);
     let attrs = object_attributes(view);
-    if !in_room || attrs.get("builtin").and_then(Value::as_bool) != Some(true) {
+    if attrs.get("builtin").and_then(Value::as_bool) != Some(true)
+        || (!rooms.is_empty() && !in_room)
+    {
+        return Ok(None);
+    }
+    let frozen = view.get("frozen").and_then(Value::as_bool) == Some(true);
+    if !frozen && !in_room {
         return Ok(None);
     }
     let edition = match attrs.get("edition") {
@@ -241,17 +261,35 @@ pub fn edition_in(view: &Value, room: &str) -> Result<Option<Edition>, String> {
             key,
             family,
             edition,
-            frozen: view.get("frozen").and_then(Value::as_bool) == Some(true),
+            frozen,
         })),
         _ => Err(kernel_answer("query")),
     }
+}
+
+/// `colors.builtin_conflict` when the editions contradict each other: a key twice, a family and
+/// edition twice, or a key that is not `<family>-<edition>`.
+pub fn consistent(tenant: &[Edition]) -> Result<(), String> {
+    let editions: Vec<&Edition> = tenant.iter().filter(|e| e.frozen).collect();
+    for (i, e) in editions.iter().enumerate() {
+        let twice = editions[..i]
+            .iter()
+            .any(|o| o.key == e.key || (o.family == e.family && o.edition == e.edition));
+        if twice || e.key != format!("{}-{}", e.family, e.edition) {
+            let mut params = Map::new();
+            params.insert("key".into(), json!(e.key));
+            params.insert("id".into(), json!(e.id));
+            return Err(error("colors.builtin_conflict", None, None, params));
+        }
+    }
+    Ok(())
 }
 
 fn parse(text: &str, function: &str) -> Result<Value, String> {
     serde_json::from_str(text).map_err(|_| kernel_answer(function))
 }
 
-/// All built-in schemes in `room`, page by page.
+/// All built-in objects of the tenant that [`edition_in`] returns, page by page.
 fn builtins<H: Host>(sys: &H, room: &str) -> Result<Vec<Edition>, String> {
     let mut out = Vec::new();
     let mut after: Option<String> = None;
@@ -306,6 +344,7 @@ pub fn setup<H: Host>(conn: &H, params: &Value, package: &[Scheme]) -> Result<St
     let custom_room = room(ROOM_CUSTOM)?;
 
     let tenant = builtins(&sys, &builtin_room)?;
+    consistent(&tenant)?;
     let plan = plan(package, &tenant);
 
     let configs = parse(

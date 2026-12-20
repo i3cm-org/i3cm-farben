@@ -1,11 +1,14 @@
 //! A fake kernel for the unit tests of the component's flows. It fails where the kernel fails, so
 //! that a test that passes here does not hide a refusal of the kernel:
 //!
-//! - **Identities and rooms.** The carrier `colors:system` reads and writes `colors` and
-//!   `colors-builtin` and alone freezes in `colors-builtin` (the profile `colors:keeper`); a
-//!   person (`colors:designer`) reads both rooms and writes only in `colors`. Nobody of the module
-//!   reads the room [`ROOM_OTHER`] (a room of the tenant outside the module). `get` and `query`
-//!   answer only what the identity may read.
+//! - **Identities, rights and rooms.** The rights come from the profiles of `i3cm/module.ts`
+//!   (with their `includes`): the carrier `colors:system` holds `colors:keeper`, the person
+//!   `colors:designer`. A right acts at its room (`colors`, `colors-builtin`, or `root` for all);
+//!   nobody of the module reads the room [`ROOM_OTHER`]. `get`, `query` and every operation of an
+//!   order check them. As in the kernel, a view names the object's room in `rooms` only when the
+//!   identity may read the room itself (`read` on `base:Room` at the root, for the module's rooms
+//!   under the root); otherwise `rooms` is empty and `room` null. Further rights of an identity can
+//!   be added for a test (`extra_rights`).
 //! - **Orders are all or nothing.** An order runs on a copy of the store and is kept only when it
 //!   succeeds: every refusal rolls back what the call did. At the end of the call the kernel's
 //!   checks run on the objects the call wrote: `@uniqueIn("room")` of `key`
@@ -170,6 +173,133 @@ pub struct State {
     pub answers: BTreeMap<String, String>,
     /// the most objects a page of `query` holds, below the `limit` asked for
     pub page_cap: Option<usize>,
+    /// rights an identity holds beside those of its profile in the manifest
+    pub extra_rights: Vec<(String, Right)>,
+}
+
+/// A right of a profile: arts on types at a room path (`root`, `colors`, `colors-builtin`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Right {
+    pub arts: Vec<String>,
+    pub types: Vec<String>,
+    pub room: String,
+}
+
+impl Right {
+    pub fn new(arts: &[&str], types: &[&str], room: &str) -> Right {
+        Right {
+            arts: arts.iter().map(|a| a.to_string()).collect(),
+            types: types.iter().map(|t| t.to_string()).collect(),
+            room: room.into(),
+        }
+    }
+}
+
+/// The strings of the list `key: [ … ]` in a line of the manifest.
+fn list_in(line: &str, key: &str) -> Vec<String> {
+    line.split(&format!("{key}: ["))
+        .nth(1)
+        .and_then(|r| r.split(']').next())
+        .map(|l| {
+            l.split('"')
+                .skip(1)
+                .step_by(2)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The profiles of `i3cm/module.ts`: qualified name, included profiles, rights.
+pub fn manifest_profiles() -> Vec<(String, Vec<String>, Vec<Right>)> {
+    let manifest = include_str!("../../../i3cm/module.ts");
+    let section = manifest
+        .split("export const profiles")
+        .nth(1)
+        .and_then(|s| s.split("\n];").next())
+        .unwrap_or_default();
+    let mut out: Vec<(String, Vec<String>, Vec<Right>)> = Vec::new();
+    for line in section.lines() {
+        if line.contains("assign:") {
+            let name = line
+                .split("name: \"")
+                .nth(1)
+                .and_then(|r| r.split('"').next());
+            out.push((
+                format!("colors:{}", name.unwrap_or_default()),
+                list_in(line, "includes"),
+                Vec::new(),
+            ));
+        }
+        if line.contains("sign: \"+\"")
+            && let Some(last) = out.last_mut()
+        {
+            let room = line
+                .split("room: \"")
+                .nth(1)
+                .and_then(|r| r.split('"').next());
+            last.2.push(Right {
+                arts: list_in(line, "art"),
+                types: list_in(line, "types"),
+                room: room.unwrap_or_default().to_string(),
+            });
+        }
+    }
+    out
+}
+
+/// The rights of a profile with those of the profiles it includes.
+pub fn profile_rights(profile: &str) -> Vec<Right> {
+    let profiles = manifest_profiles();
+    let mut out = Vec::new();
+    let mut todo = vec![profile.to_string()];
+    while let Some(p) = todo.pop() {
+        if let Some((_, includes, rights)) = profiles.iter().find(|(n, ..)| *n == p) {
+            out.extend(rights.iter().cloned());
+            todo.extend(includes.iter().cloned());
+        }
+    }
+    out
+}
+
+/// The profile an identity of the tests holds: the carrier the one of the manifest's carrier,
+/// the person `colors:designer`.
+fn profile_of(me: &str) -> &'static str {
+    match me {
+        CARRIER => "colors:keeper",
+        PERSON => "colors:designer",
+        _ => "",
+    }
+}
+
+/// The path of a room of the fake.
+fn path_of(room: &str) -> &'static str {
+    match room {
+        ROOM_CUSTOM => "colors",
+        ROOM_BUILTIN => "colors-builtin",
+        _ => "other",
+    }
+}
+
+/// Whether `rights` grant `art` on the explicit type `ty` in `room`.
+fn may(rights: &[Right], art: &str, ty: &str, room: &str) -> bool {
+    rights.iter().any(|r| {
+        r.arts.iter().any(|a| a == art)
+            && r.types.iter().any(|t| t == ty)
+            && (r.room == "root" || r.room == path_of(room))
+    })
+}
+
+/// Whether a view names the rooms of the module to the holder of `rights`: the kernel names only
+/// rooms the caller may read as objects, by an assignment at the room or `read` on `base:Room` at
+/// a room above it. The module's rooms lie under the root, and carriers are assigned at the root
+/// and the park room, so only `read` on `base:Room` at `root` names them.
+pub fn names_rooms(rights: &[Right]) -> bool {
+    rights.iter().any(|r| {
+        r.arts.iter().any(|a| a == "read")
+            && r.types.iter().any(|t| t == "base:Room")
+            && r.room == "root"
+    })
 }
 
 /// Whether type `ty` is `of` or one of its subtypes.
@@ -179,18 +309,6 @@ pub fn is_a(ty: &str, of: &str) -> bool {
         || (of == "colors:Scheme" && (ty == "colors:BaseScheme" || ty == "colors:SignalScheme"))
         || (of == "base:ModuleConfig" && ty == "colors:Config")
         || (of == "base:PersonSettings" && ty == "colors:Settings")
-}
-
-fn readable(me: &str, room: &str) -> bool {
-    (me == CARRIER || me == PERSON) && (room == ROOM_CUSTOM || room == ROOM_BUILTIN)
-}
-
-fn writable(me: &str, room: &str) -> bool {
-    match me {
-        CARRIER => room == ROOM_CUSTOM || room == ROOM_BUILTIN,
-        PERSON => room == ROOM_CUSTOM,
-        _ => false,
-    }
 }
 
 fn kernel_error(id: &str, status: u16, params: Value) -> String {
@@ -222,8 +340,9 @@ impl Store {
             .map(|(id, _)| id.clone())
     }
 
-    /// The view of an object, as `get` and `query` answer it.
-    pub fn view(&self, id: &str) -> Value {
+    /// The view of an object, as `get` and `query` answer it; `rooms` names the object's room only
+    /// when the caller may read the room ([`names_rooms`]), as in the kernel.
+    pub fn view(&self, id: &str, rooms: bool) -> Value {
         let o = &self.objects[id];
         let mut parts = Vec::new();
         if is_a(&o.ty, "colors:Scheme") {
@@ -243,7 +362,8 @@ impl Store {
             .map(|(r, ts)| (r.rsplit('.').next().unwrap_or(r).to_string(), json!(ts)))
             .collect();
         json!({
-            "id": id, "room": o.room, "rooms": [o.room],
+            "id": id, "room": if rooms { json!(o.room) } else { Value::Null },
+            "rooms": if rooms { json!([o.room]) } else { json!([]) },
             "types": [{ "type": o.ty, "implied": false }],
             "parts": parts, "frozen": o.frozen, "_version": o.version,
             "references": references,
@@ -385,6 +505,24 @@ impl Fake {
         self.state.borrow().store.clone()
     }
 
+    /// The rights of the handle's identity: its profile in the manifest and any extra ones.
+    pub fn rights(&self) -> Vec<Right> {
+        let mut rights = profile_rights(profile_of(&self.me));
+        let s = self.state.borrow();
+        rights.extend(
+            s.extra_rights
+                .iter()
+                .filter(|(who, _)| *who == self.me)
+                .map(|(_, r)| r.clone()),
+        );
+        rights
+    }
+
+    /// The view of an object as the handle's identity reads it.
+    pub fn view(&self, id: &str) -> Value {
+        self.store().view(id, names_rooms(&self.rights()))
+    }
+
     fn answer(&self, key: &str) -> Option<String> {
         self.state.borrow().answers.get(key).cloned()
     }
@@ -394,7 +532,7 @@ impl Fake {
         let mut s = self.state.borrow().store.clone();
         s.txn += 1;
         let txn = s.txn;
-        let me = self.me.as_str();
+        let rights = self.rights();
         let mut local: BTreeMap<String, String> = BTreeMap::new();
         let mut freeze = Vec::new();
         let resolve = |local: &BTreeMap<String, String>, v: &Value| -> String {
@@ -414,7 +552,7 @@ impl Fake {
                         return Err(kernel_error("order.bad_op", 400, json!({ "op": "create" })));
                     }
                     let (ty, attrs) = types.into_iter().next().expect("one type");
-                    if !writable(me, &room) {
+                    if !may(&rights, "create", &ty, &room) {
                         return Err(denied("create", &room));
                     }
                     let id = s.new_id();
@@ -451,7 +589,7 @@ impl Fake {
                             &from
                         }));
                     };
-                    if !readable(me, &t.room) {
+                    if !may(&rights, "read", &t.ty, &t.room) {
                         return Err(not_found(&to));
                     }
                     if !is_a(&f.ty, holder) || !is_a(&t.ty, target) {
@@ -461,7 +599,7 @@ impl Fake {
                             json!({ "reference": name, "from": f.ty, "to": t.ty }),
                         ));
                     }
-                    if !writable(me, &f.room) {
+                    if !may(&rights, "write", &f.ty, &f.room) {
                         return Err(denied("write", &from));
                     }
                     if s.frozen(&from, lifecycle)? {
@@ -473,13 +611,9 @@ impl Fake {
                 }
                 "update" => {
                     let id = resolve(&local, &op["id"]);
-                    let room = s
-                        .objects
-                        .get(&id)
-                        .ok_or_else(|| not_found(&id))?
-                        .room
-                        .clone();
-                    if !writable(me, &room) {
+                    let o = s.objects.get(&id).ok_or_else(|| not_found(&id))?;
+                    let (room, ty) = (o.room.clone(), o.ty.clone());
+                    if !may(&rights, "write", &ty, &room) {
                         return Err(denied("write", &id));
                     }
                     if s.frozen(&id, lifecycle)? {
@@ -495,13 +629,9 @@ impl Fake {
                 }
                 "delete" => {
                     let id = resolve(&local, &op["id"]);
-                    let room = s
-                        .objects
-                        .get(&id)
-                        .ok_or_else(|| not_found(&id))?
-                        .room
-                        .clone();
-                    if !writable(me, &room) {
+                    let o = s.objects.get(&id).ok_or_else(|| not_found(&id))?;
+                    let (room, ty) = (o.room.clone(), o.ty.clone());
+                    if !may(&rights, "delete", &ty, &room) {
                         return Err(denied("delete", &id));
                     }
                     if s.frozen(&id, lifecycle)? {
@@ -516,13 +646,9 @@ impl Fake {
                 }
                 "freeze" => {
                     let id = resolve(&local, &op["id"]);
-                    let room = s
-                        .objects
-                        .get(&id)
-                        .ok_or_else(|| not_found(&id))?
-                        .room
-                        .clone();
-                    if !(me == CARRIER && room == ROOM_BUILTIN) {
+                    let o = s.objects.get(&id).ok_or_else(|| not_found(&id))?;
+                    let (room, ty) = (o.room.clone(), o.ty.clone());
+                    if !may(&rights, "freeze", &ty, &room) {
                         return Err(denied("freeze", &id));
                     }
                     freeze.push(id);
@@ -573,9 +699,12 @@ impl Host for Fake {
 
     fn get(&self, id: &str) -> Result<String, String> {
         self.log("get", id);
+        let rights = self.rights();
         let s = self.state.borrow();
         match s.store.objects.get(id) {
-            Some(o) if readable(&self.me, &o.room) => Ok(s.store.view(id).to_string()),
+            Some(o) if may(&rights, "read", &o.ty, &o.room) => {
+                Ok(s.store.view(id, names_rooms(&rights)).to_string())
+            }
             _ => Err(kernel_error("object.not_found", 404, json!({ "id": id }))),
         }
     }
@@ -587,12 +716,17 @@ impl Host for Fake {
         }
         let f: Value = serde_json::from_str(filter)
             .map_err(|_| kernel_error("query.bad_filter", 400, json!({})))?;
+        let rights = self.rights();
+        let rooms = names_rooms(&rights);
         let s = self.state.borrow();
         let store = &s.store;
         let visible: Vec<String> = store
             .ids_of(ty)
             .into_iter()
-            .filter(|id| readable(&self.me, &store.objects[id].room))
+            .filter(|id| {
+                let o = &store.objects[id];
+                may(&rights, "read", &o.ty, &o.room)
+            })
             .collect();
         if let Some(eq) = f.get("equals").and_then(Value::as_object) {
             let found: Vec<Value> = visible
@@ -602,7 +736,7 @@ impl Host for Fake {
                         .all(|(k, v)| store.objects[*id].attrs.get(k) == Some(v))
                 })
                 .take(200)
-                .map(|id| store.view(id))
+                .map(|id| store.view(id, rooms))
                 .collect();
             return Ok(Value::Array(found).to_string());
         }
@@ -629,7 +763,7 @@ impl Host for Fake {
             Some(last) if page.len() == limit => json!(last),
             _ => Value::Null,
         };
-        let items: Vec<Value> = page.iter().map(|id| store.view(id)).collect();
+        let items: Vec<Value> = page.iter().map(|id| store.view(id, rooms)).collect();
         Ok(json!({ "items": items, "next": next }).to_string())
     }
 

@@ -278,6 +278,7 @@ The component itself rejects:
 | `colors.unknown_operation` | an operation name the module does not have (`params.op`; `params.operations` lists the operations a request may call, none so far). The kernel refuses an operation the manifest does not declare itself, so this error means the manifest and the component disagree |
 | `colors.lifecycle_event` | `setup` called for another event than `activate` or `upgrade` (`field: "on"`); the kernel runs it only as the lifecycle hook |
 | `colors.kernel_answer` | an answer of the kernel without the form the module expects (`params.function`: `rooms` or `query`), also an object with `builtin: true` in `colors-builtin` without a readable `key`, `family` or `edition` |
+| `colors.builtin_conflict` | `setup` found built-in editions that contradict each other: two with the same key, two with the same family and edition, or one whose key is not `<family>-<edition>` (`params.key`, `params.id`). It writes nothing rather than create a second object ([`setup`](#setup)) |
 | `colors.builtin_missing` | `setup` would have to create the tenant's configuration, but for one of its references no built-in scheme of the family lives in `colors-builtin` (`field`: `colorScheme`, `allowed`, `signal` or `contrastScheme`; `params.family`), because another built-in object holds the key of the edition ([`setup`](#setup)) |
 
 In addition the kernel's own errors apply: `config.exists` (a second `colors:Config`),
@@ -306,7 +307,8 @@ Every error of the module is a JSON object in the kernel's form:
   computation names; the component's own errors carry the text `error-<name>-hint`, so each
   hint has one source.
 - `status` is the HTTP status the request answers with: 409 when other objects stand in the way
-  (`colors.builtin_readonly`, `colors.in_use`, `colors.builtin_missing`), 404 when something
+  (`colors.builtin_readonly`, `colors.in_use`, `colors.builtin_missing`,
+  `colors.builtin_conflict`), 404 when something
   cannot be found or read (`colors.no_access`, `colors.unknown_operation`, as the kernel answers
   an unknown operation), 422 for values that break a rule (every other validation error,
   `colors.config_scheme`, `colors.not_allowed`, `colors.format`), and 400, the kernel's default,
@@ -327,7 +329,38 @@ version reaches the tenant. It works as the module's system account (`colors:sys
 explicitly so that it does not depend on that), the only account the module's profiles let create
 and freeze schemes in `colors-builtin`, and it writes
 everything in one order: either all of it lands or nothing. Running it twice has the same effect
-as running it once. It looks for built-in schemes only in the room `colors-builtin` and only among objects with `builtin: true`, by the key `<family>-<edition>`; a custom scheme in the room `colors` that happens to carry the same key or family never counts. It does the following:
+as running it once. The kernel runs it once per module version and tenant: after a successful
+run, it runs again only when a higher version of the module reaches the tenant; after a failed
+run, the kernel retries it at the next start. Its answer appears in the log of the sync.
+
+**What counts as an edition.** An edition of a built-in scheme is a scheme with `builtin: true`
+that is frozen. The module's profiles let only its system account freeze schemes, and only in
+`colors-builtin` (designers and administrators of the module have no `freeze`), so a frozen
+scheme with `builtin: true` comes from `setup`; a custom scheme in the room `colors` that happens
+to carry the same key, family or even `builtin: true` never counts, because it is not frozen.
+`setup` does not tell the rooms apart by the view: the kernel names an object's rooms in a view
+only to a caller who may read the room itself (by an assignment there or `read` on `base:Room`
+above it), and the system account holds neither, so its views come with `rooms` empty. Where a
+view does name rooms, an object outside `colors-builtin` never counts.
+
+The system account works with the profile `colors:keeper` and what it includes: `create`,
+`write` and `freeze` on `colors:Scheme`, `colors:BaseScheme` and `colors:SignalScheme` in
+`colors-builtin`; `create` on `colors:Config` and `base:ModuleConfig` in `colors`; through
+`colors:admin` `write` on the configuration (for its links); and through `colors:reader` `read`
+on the schemes in both rooms and on the configuration in `colors`. It holds no right on
+`base:Room`, and needs none. Two limits follow from reading built-in schemes by their own data:
+
+- An account with rights beyond the module's profiles (the guardian role, rights at the root) can
+  freeze a scheme anywhere; a frozen scheme with `builtin: true` in `colors` then counts as an
+  edition. If it contradicts the others (a key or a family and edition twice, a key that is not
+  `<family>-<edition>`), `setup` stops with `colors.builtin_conflict` and writes nothing.
+- A scheme with `builtin: true` that is not frozen is no edition. `setup` names it under
+  `unfrozen` only where the view names its room `colors-builtin`; otherwise it cannot tell it from
+  a custom scheme and passes it over. If such an object in `colors-builtin` holds the key of an
+  edition to create, the kernel refuses the order with `integrity.not_unique` and nothing is
+  written.
+
+It does the following:
 
 - **Fresh tenant:** for each [built-in family](types.md#built-in-schemes) it creates only the newest edition the package carries, with an empty `supersedes`, and freezes it. Earlier editions are not created there. A fresh tenant thus holds seven built-in objects.
 - **New edition of a built-in scheme in an existing tenant:** creates the newest edition of the package as a new object. Its `key` names the new edition, it shares the `family`, and `supersedes` points to the newest edition the tenant had. The previous edition stays; editions in between are not created ([decision 0018](../decisions/0018-families-and-editions.md)).
@@ -343,10 +376,11 @@ How it runs, in this order:
 
 1. `rooms()` gives the ids of the rooms `colors` and `colors-builtin`.
 2. A paged query (`where: "builtin = true"`, following `next` to the last page) reads the schemes
-   with `builtin: true`; only those that lie in `colors-builtin` count, per family the one with
-   the highest `edition` is the tenant's newest. An object there with `builtin: true` but without
-   a readable `key`, `family` or `edition` stops the run with `colors.kernel_answer` instead of
-   being passed over.
+   with `builtin: true`; the frozen ones are the editions, per family the one with the highest
+   `edition` is the tenant's newest. (The filter could also ask for `_frozen = true`; it does not,
+   so that unfrozen built-in objects in `colors-builtin` can be named.) An edition without a
+   readable `key`, `family` or `edition` stops the run with `colors.kernel_answer`, contradictory
+   editions with `colors.builtin_conflict`, instead of being passed over.
 3. One query asks whether a `colors:Config` lives.
 4. If anything is missing, one order creates each missing edition in `colors-builtin` with the
    attributes of the package unchanged, links `supersedes` where the tenant had an earlier
@@ -356,14 +390,15 @@ How it runs, in this order:
 
 Two states it does not repair, and says so:
 
-- **Key taken.** If another built-in object in `colors-builtin` (another family, or a lower
-  edition) already holds the key of the edition to create, the edition is not created and the
+- **Key taken.** If an unfrozen built-in object whose view names the room `colors-builtin`
+  already holds the key of the edition to create, the edition is not created and the
   answer names it under `skipped` with the reason `key taken`. If that leaves a family of the
   configuration without any edition and the tenant has no configuration yet, `setup` refuses
   with `colors.builtin_missing` rather than create a configuration with a reference missing.
 - **Not frozen.** A built-in scheme in `colors-builtin` that is not frozen (no version of the
-  module leaves one so; it can only come from a hand-made change) stays as it is: freezing is a
-  write to an existing object and cannot be undone. The answer names it under `unfrozen`.
+  module leaves one so; it can only come from a hand-made change) is no edition and stays as it
+  is: freezing is a write to an existing object and cannot be undone. The answer names it under
+  `unfrozen` where the view names its room (see above).
 
 It never writes an existing object: no update, no link that starts at it, no freeze. Frozen
 built-in schemes keep their data in any case: the kernel leaves out every write a lifecycle hook

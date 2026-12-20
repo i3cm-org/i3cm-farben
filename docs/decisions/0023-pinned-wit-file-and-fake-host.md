@@ -32,7 +32,9 @@ hand.
    back on any refusal; unique keys per room, one configuration per tenant, required references
    and cardinalities are checked at the end of an order; links are checked against the
    references of the types (a test compares the fake's table with `i3cm/types/colors.ts`);
-   queries and reads answer only what the identity may read; a write to a frozen object is left
+   rights come from the profiles of the manifest; queries and reads answer only what the
+   identity may read, and views name an object's rooms only to an identity that may read the
+   room itself, as the kernel does; a write to a frozen object is left
    out in a lifecycle order and refused otherwise. Host functions no flow uses yet are not
    modelled and panic, so the step that first needs one models it against the kernel.
 4. All color rules and checks stay in the logic crate, which makes no host calls.
