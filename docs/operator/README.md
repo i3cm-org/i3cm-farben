@@ -9,7 +9,12 @@ operations `check`, `preview` and `clone`, since 0.10.0 `resolve`, and since 0.1
 `validate`, which checks schemes and logos when they are saved; the hook `checkChoice` and the
 content of the pages follow (see the [status](../../README.md)). `validate` checks what an order
 writes, not what is stored already: schemes and logos saved before 0.11.0 are checked the next time
-they are changed. Until the pages
+they are changed. Each run of `validate` takes the module's system account once
+(`impersonate`), so the audit trail holds one such line per saved scheme or logo. The room
+`colors-builtin` belongs to the module: `validate` refuses every write there by another account,
+a tenant administrator included. Moving an object in or out (`move`, `place`, `remove`) runs no
+hook; an object moved in does not count as a built-in edition, because the module did not create
+it. Until the pages
 have content, the package goes into no image.
 
 | Need | Value |

@@ -367,15 +367,18 @@ Base and signal schemes are cloned the same way.
 
 `validate` is the handler of the module's hooks on schemes and logos (`hookOnly`); the kernel runs
 it, nobody calls it. It runs in the identity of the order, on a read-only handle, and writes
-nothing. It reads an object with that handle and, where the handle cannot read it, as the module's
-system account; an object neither can read is gone from the end state (deleted later in the same
-order) and passes.
+nothing. It reads an object as the module's system account, which reads every scheme and logo of
+the module completely, and with the hook's handle where the system account cannot read it (a room
+outside the module's). Only when both answer `object.not_found` is the object gone from the end
+state (deleted later in the same order), and it passes; any other error of the kernel is the
+hook's answer. Each run takes the system account's handle once (`impersonate`, one line in the
+audit trail per run); reading as that account first needs it in every run.
 
 | Hook | Phase | What it checks |
 |---|---|---|
-| `colors:Scheme` (both subtypes), `create` and `update` | `commit`: once per scheme at the end of the order, on its end state; `triggers` lists every event | in this order: `builtin: true` written by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`); attributes that do not read as a scheme (`colors.definition` with the place, `colors.format`); outside the room `colors-builtin`, the marks of a built-in scheme (`colors.builtin_readonly`, `field` the first of `builtin`, `edition`, `supersedes`, `family`); the values (the other [errors](#validate-errors)) |
-| `colors:Scheme`, `delete` (also detaching a scheme type) | `before`: on the state before the delete | `builtin: true` deleted by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`) |
-| `colors:Logo`, `create` and `content` | `commit`: at the end of the order, on its end state | the media type and the size of the stored content; more than 256 KiB is refused before the bytes are read (`colors.logo_size`, or `colors.logo_type` for a media type other than PNG and SVG); then the bytes, read with `content(id)`: PNG signature, size, and the [SVG check](types.md#svg-check) for `image/svg+xml`. Bytes that cannot be read: a PNG is judged by its media type, an SVG is refused (`colors.logo_svg`, `field: "syntax"`). A logo without content passes; writing its content runs the hook again |
+| `colors:Scheme` (both subtypes), `create`, `update`, and `link` at the end `supersedes` | `commit`: once per scheme at the end of the order, on its end state; `triggers` lists every event | an object that carries no scheme type at the end (a type detached later in the order) passes; otherwise, in this order: `builtin: true` written by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`); any write to a scheme in `colors-builtin` by another account (the same error and field); attributes that do not read as a scheme (`colors.definition` with the place, `colors.format`); on every scheme but one the system account created in `colors-builtin`, the marks of a built-in scheme (`colors.builtin_readonly`, `field` the first of `builtin`, `edition`, `supersedes`, `family`); the values (the other [errors](#validate-errors)) |
+| `colors:Scheme`, `delete` (also detaching a scheme type) | `before`: on the state before the delete | an object with `builtin: true`, or any scheme in `colors-builtin`, deleted by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`) |
+| `colors:Logo`, `create`, `content`, and `link` at the end `scheme` | `commit`: at the end of the order, on its end state | a logo whose scheme lies in `colors-builtin`, written by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`; built-in schemes carry no logo); then the media type and the size of the stored content; more than 256 KiB is refused before the bytes are read (`colors.logo_size`, or `colors.logo_type` for a media type other than PNG and SVG); then the bytes, read with `content(id)`: PNG signature, size, and the [SVG check](types.md#svg-check) for `image/svg+xml`. Bytes that cannot be read: a PNG is judged by its media type, an SVG is refused (`colors.logo_svg`, `field: "syntax"`). A logo without content passes when the order wrote none, and writing its content runs the hook again; when the order wrote content and the end state shows none, what was stored cannot be told, and the hook refuses with `colors.logo_type` (the object's id in `target`) |
 
 - **Who writes.** The hook compares `me()` of its handle with `me()` of the handle it gets from
   `impersonate("system")`; when both are the same account, the system account writes. The kernel
@@ -383,24 +386,52 @@ order) and passes.
   [`setup`](#setup) passes. A `commit` hook runs in the identity of the order as a whole: in an
   order a person started, the person writes, also where module code wrote through the system
   account.
-- **Rooms.** A built-in scheme lives in `colors-builtin`; every other room is held to the rule of
-  the room `colors`. The room is told as `setup` tells it: by the rooms the view names, else by
-  `may(id, "history")` as the system account, which the module's profiles grant on schemes in
-  `colors-builtin` only. A custom scheme in `colors-builtin` (without the marks) passes.
+- **Rooms.** `colors-builtin` belongs to the module: only the system account creates, changes,
+  links or deletes schemes there, or adds a logo to one, also against accounts with more rights
+  than the module's profiles (a tenant administrator). The field is `builtin`, the mark that makes
+  a scheme one of that room, and the hint (clone the scheme, change the copy) is the way out.
+  Every other room is held to the rule of the room `colors`, and so is an object in
+  `colors-builtin` that another account created. The room is told as `setup` tells it: by the
+  rooms the view names, else by `may(id, "history")` as the system account, which the module's
+  profiles grant on schemes in `colors-builtin` only. A logo lies where its scheme lies; its room
+  is told by the room of its scheme.
+- **Links.** A link is an event at both of its ends. The hook sits at the end `supersedes`, the
+  end of the scheme that carries the reference, so every link of it runs the hook on that scheme,
+  in an order of its own too; the other end (`supersededBy`) adds nothing. A logo's link to its
+  scheme runs the logo's hook at the end `scheme`.
+- **Before or at the end.** The checks run in phase `commit`, on the end state, not in `before`:
+  only the end state shows what several operations, an `attach` and the links of one order make
+  together. A refusal in `commit` undoes the whole order, so nothing of it is written either way.
 - **Media type.** The kernel stores the media type of a content in lower case and without
   parameters, and the hook compares that stored value exactly: `image/png` or `image/svg+xml`. A
   client that sends `image/svg+xml; charset=utf-8` stores `image/svg+xml`, which passes when the
   content is a clean SVG. The module's user interface sends `image/svg+xml` and `image/png` without
   parameters.
 - **Errors of the interplay.** Hook parameters of another type, phase or without `id` give
-  `colors.params` (`field`: `type`, `phase` or `id`): the manifest and the component disagree. A
+  `colors.params` (`field`: `type`, `phase`, `on` or `id`): the manifest and the component
+  disagree. A
   logo's `content` without `mediaType` or `size` gives `colors.kernel_answer` (`function: "get"`).
 - **What is stored already.** The hook checks what an order writes. Objects saved before the hook
   existed are checked the next time they are changed; a frozen built-in scheme is never changed.
-- **Not covered by the hook.** A built-in object that is not frozen (possible only for an account
-  with more rights than the module's profiles) can be changed to `builtin: false` in
-  `colors-builtin` by such an account: the end state no longer carries the mark, and the hook does
-  not see the state before. Such an object is no edition ([`setup`](#setup)).
+- **Not covered by the hook.**
+  - Placing, removing and moving an object (`place`, `remove`, `move`) run no hook in the kernel;
+    a module cannot hook them. No profile of the module grants `place` or `remove`; the kernel's
+    profiles `base:admin` (the guardian role) and `base:person-clerk` hold both on every type at
+    the root, so their holders can move a scheme into or out of `colors-builtin`. An object moved
+    in does not count as an edition: no other account can give it `builtin: true` while the hook
+    runs, and for `setup`, `resolve` and `validate` an edition must also have been created by the
+    system account. Any later write to it there by another account is refused. A built-in edition
+    moved out is no longer found ([`colors.no_access`](#validate-errors) for `resolve`). This
+    closes once the kernel offers a hook on placing.
+  - Ending a link (`unlink`) runs no hook of the module: taking `supersedes` off sets no mark.
+  - The kernel's redaction writes new content without a hook; a redacted logo is not checked
+    again. Redaction is an administrative function with its own right, which no profile of the
+    module grants.
+  - An object neither the system account nor the hook's handle can read (an object an account
+    creates with `create` but without `read` in a room outside the module's) passes unchecked.
+    The module's profiles do not reach the case.
+  - `check`, `preview` and `clone` tell editions without the creator ([what counts as an
+    edition](#setup)).
 
 ## `validate` errors
 
@@ -409,8 +440,8 @@ Check results never block a save ([decision 0008](../decisions/0008-checks-are-l
 
 | Error | When |
 |---|---|
-| `colors.builtin_readonly` | writing or deleting an object with `builtin: true` by any account other than the module's system account (`field: "builtin"`); and, in any room other than `colors-builtin`, any object with `builtin: true`, an `edition` other than 0, a `supersedes` reference or a `family` different from its `key` (`field` names the first of these four) |
-| `colors.definition`, `colors.format` | the stored attributes of a scheme do not read as a scheme: a required attribute missing (the kernel does not refuse that at create), or a `format` newer than the module or below 1; `field` names the place, as for a [`preview`](#preview) definition |
+| `colors.builtin_readonly` | writing or deleting an object with `builtin: true` by any account other than the module's system account (`field: "builtin"`); any write to a scheme in `colors-builtin`, or to a logo of one, by another account (`field: "builtin"`); and on every other scheme (any room but `colors-builtin`, and an object there another account created), `builtin: true`, an `edition` other than 0, a `supersedes` reference or a `family` different from its `key` (`field` names the first of these four) |
+| `colors.definition`, `colors.format` | the stored attributes of a scheme do not read as a scheme, or a `format` newer than the module or below 1; `field` names the place, as for a [`preview`](#preview) definition. The kernel refuses a missing required attribute itself (`value.required`), so `colors.definition` comes from a form inside a value the kernel lets through. Whole numbers also as text, and fields the module does not read, pass, as in the forms the kernel answers with. The status stays 400, as for a definition: one status per error, and the kernel's own `value.invalid` is 400 too |
 | `colors.key` | `key` or `family` violates the pattern `[a-z][a-z0-9-]*` or is longer than 64 characters; for a built-in scheme, `key` is not `<family>-<edition>` |
 | `colors.length` | `length` below 6 or above 48, or not equal to the number of colors |
 | `colors.value_range` | a value outside its [range](types.md#value-ranges-and-sizes), also `min` above `max`; a built-in scheme with an `edition` below 1 (field `edition`); an `icon` that violates the pattern `[a-z][a-z0-9-]*` |
@@ -436,11 +467,11 @@ The data-source operations reject:
 
 | Error | Operation | When |
 |---|---|---|
-| `colors.format` | `resolve`, `check`, `preview` | a scheme whose `format` is newer than the module, or below 1; every format from 1 up to the module's current one is valid (see [upgrades](../operator/README.md#upgrades)). `check` reads `format` before any other attribute of the stored scheme |
-| `colors.definition` | `preview` | the definition cannot be read: not a JSON object, a missing `type` or other missing or unknown field, or a value of the wrong kind; `field` names the place ([`preview`](#preview)) |
+| `colors.format` | `resolve`, `check`, `preview`, `validate` | a scheme whose `format` is newer than the module, or below 1; every format from 1 up to the module's current one is valid (see [upgrades](../operator/README.md#upgrades)). `check` reads `format` before any other attribute of the stored scheme |
+| `colors.definition` | `preview`, `validate` | the definition cannot be read: not a JSON object, a missing `type` or other missing or unknown field, or a value of the wrong kind; `field` names the place ([`preview`](#preview)) |
 | `colors.too_large` | `check`, `preview` | `definition` above 64 KiB (bytes of the UTF-8 text as the module receives it), more than 200 entries in a given `modules`, or a module name in it longer than 64 characters (Unicode characters, not bytes; the field names the entry) |
 | `colors.no_access` | `resolve`, `check`, `preview` | `resolve`: the module's own account can read neither a configured scheme nor a built-in edition of `standard` (or `signal-standard`): the built-in schemes were moved out of `colors-builtin` or hidden ([operation](../operator/README.md#if-resolve-answers-colorsno_access)); no `field`. `check` and `preview` of a signal scheme without `base`: the caller can read no base scheme to check it on (neither the tenant's default nor a built-in `standard`); `field` is `base`, and the hint says that naming a readable base scheme there helps |
-| `colors.params` | `resolve`, `check`, `preview`, `clone` | a parameter is missing or of the wrong kind, or its id names an object of the wrong kind; `field` names the parameter (`scheme`, `base`, `signal`, `person`, `etag`, `modules`, `definition`, `source`, `title`, `key`) |
+| `colors.params` | `resolve`, `check`, `preview`, `clone`, `validate` | a parameter is missing or of the wrong kind, or its id names an object of the wrong kind; `field` names the parameter (`scheme`, `base`, `signal`, `person`, `etag`, `modules`, `definition`, `source`, `title`, `key`; for the hook `validate`, `type`, `phase`, `on` or `id`, set by the kernel: the manifest and the component disagree) |
 
 The component itself rejects:
 
@@ -448,7 +479,7 @@ The component itself rejects:
 |---|---|
 | `colors.unknown_operation` | an operation name the module does not have (`params.op`; `params.operations` lists the operations a request may call: `resolve`, `check`, `preview` and `clone`). The kernel refuses an operation the manifest does not declare itself, so this error means the manifest and the component disagree |
 | `colors.lifecycle_event` | `setup` called for another event than `activate` or `upgrade` (`field: "on"`); the kernel runs it only as the lifecycle hook |
-| `colors.kernel_answer` | an answer of the kernel without the form the module expects (`params.function`: `rooms`, `query`, `get`, `ends`, `modules`, `person-settings` or `order`), also an object with `builtin: true` in `colors-builtin` without a readable `key`, `family` or `edition`, a stored scheme whose attributes do not read as a scheme (its id in `target`), and a list from `modules()` beyond the limits of a given `modules` |
+| `colors.kernel_answer` | `resolve`, `check`, `preview`, `clone`, `setup`, `validate`: an answer of the kernel without the form the module expects (`params.function`: `rooms`, `query`, `get`, `ends`, `modules`, `person-settings` or `order`), also an object with `builtin: true` in `colors-builtin` without a readable `key`, `family` or `edition`, a stored scheme whose attributes do not read as a scheme (its id in `target`), and a list from `modules()` beyond the limits of a given `modules` |
 | `colors.builtin_conflict` | `setup` found built-in editions that contradict each other: two with the same key, two with the same family and edition, or one whose key is not `<family>-<edition>` (`params.key`, `params.id`). It writes nothing rather than create a second object ([`setup`](#setup)) |
 | `colors.builtin_missing` | `setup` would have to create the tenant's configuration, but for one of its references no built-in scheme of the family lives in `colors-builtin` (`field`: `colorScheme`, `allowed`, `signal` or `contrastScheme`; `params.family`), because another built-in object holds the key of the edition ([`setup`](#setup)) |
 
@@ -509,7 +540,14 @@ run, the kernel retries it at the next start. Its answer appears in the log of t
 
 **What counts as an edition.** An edition of a built-in scheme is a scheme with `builtin: true`
 that is frozen and lies in the room `colors-builtin`. The same rule holds for `setup`, which reads
-as the system account, and for `check` and `preview`, which read as the caller. The kernel names
+as the system account, and for `check` and `preview`, which read as the caller. Where the module
+works as its system account (`setup`, the tenant's choice in `resolve`, and the hook
+[`validate`](#validate)), an edition must also have been created by that account: the kernel
+records who created an object (`created_by` of its view), and nobody can change it. A scheme
+another account marked and placed in `colors-builtin` is then no edition, however it got there.
+`check`, `preview` and `clone`, in the caller's identity, cannot tell the system account and keep
+the rule without the creator; they only show something to the person who asks, and write and
+resolve nothing for others. The kernel names
 an object's rooms in a view only to a caller who may read the room itself (by an assignment there
 or `read` on `base:Room` above it); the system account and the persons of the module hold
 neither, so their views come with `rooms` empty. The room is then told by a right: the profile
@@ -548,10 +586,12 @@ The system account works with the profile `colors:keeper` and what it includes: 
 on the schemes in both rooms and on the configuration in `colors`, and `history` on the schemes in
 `colors-builtin`. It holds no right on `base:Room`, and needs none. What remains:
 
-- An account with rights beyond the module's profiles (the guardian role, rights at the root) can
-  still change anything in `colors-builtin`, for example freeze a hand-made scheme there. If such
-  an edition contradicts the others (a key or a family and edition twice, a key that is not
-  `<family>-<edition>`), `setup` stops with `colors.builtin_conflict` and writes nothing.
+- An account with rights beyond the module's profiles (the guardian role, rights at the root)
+  cannot write schemes in `colors-builtin` past the hook [`validate`](#validate), but can move
+  objects there and freeze them. Such an object was not created by the system account and is no
+  edition for `setup`. If editions the system account created contradict each other (a key or a
+  family and edition twice, a key that is not `<family>-<edition>`), `setup` stops with
+  `colors.builtin_conflict` and writes nothing.
 - A scheme with `builtin: true` in `colors-builtin` that is not frozen is no edition. `setup`
   names it under `unfrozen`. If it holds the key of an edition to create, the edition is not
   created (see below).
