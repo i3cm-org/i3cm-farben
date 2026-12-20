@@ -11,7 +11,9 @@ the [types](developer/types.md), the [manifest](developer/types.md#manifest) wit
 rooms, profiles, carrier and pages, the [view](developer/types.md#view) and the texts. The runtime
 component runs the operations [`check`](developer/operations.md#check),
 [`preview`](developer/operations.md#preview) and [`clone`](developer/operations.md#clone) and the
-lifecycle hook [`setup`](developer/operations.md#setup); `resolve`, the hooks on saving and the
+lifecycle hook [`setup`](developer/operations.md#setup), the data source
+[`resolve`](developer/operations.md#resolve) and the hook
+[`validate`](developer/operations.md#validate) on schemes and logos; the hook `checkChoice` and the
 content of the pages follow.
 
 ## Where to start

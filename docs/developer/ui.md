@@ -52,7 +52,9 @@ its own, is still being agreed with the frame.
 
 `resolve` names the [logo that applies](types.md#colorslogo) as `{ id, version }` or `null`.
 The frame loads the image through the kernel's content path and shows it only as an image. Its
-place in the frame is part of the contract with the frame.
+place in the frame is part of the contract with the frame. The module's pages upload a logo with
+the media type `image/png` or `image/svg+xml`, without parameters; the hook
+[`validate`](operations.md#validate) checks it when it is saved.
 
 ## Colors in icons
 

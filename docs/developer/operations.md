@@ -25,9 +25,10 @@ rules, text rows and signal classes by their name (`shadeRules.muchLighter.amoun
 them on a read-only handle, also when another module calls them with `call-data`.
 
 **Built so far:** the WebAssembly component with [`resolve`](#resolve), [`check`](#check),
-[`preview`](#preview), [`clone`](#clone), the lifecycle hook [`setup`](#setup) and the
-[error form](#error-form). The hooks `validate` and `checkChoice` follow; their computations are in
-the logic crate already.
+[`preview`](#preview), [`clone`](#clone), the hook [`validate`](#validate) on schemes and logos,
+the lifecycle hook [`setup`](#setup) and the [error form](#error-form). The hook `checkChoice` and
+the protection of schemes in use (`colors.in_use`) follow; their computations are in the logic
+crate already.
 
 `check`, `preview` and `clone` work only as the caller: they read what the caller may read and
 `clone` writes with the caller's rights. None of them acts as the module's system account. What
@@ -54,7 +55,7 @@ Errors come in a fixed order in `check` and `preview`: first the scheme (reading
 | [`check`](#check) | `dataSource` | the caller | `{ scheme, base?, modules? }` | check results |
 | [`preview`](#preview) | `dataSource` | the caller | `{ definition, base?, modules? }` | resolution and check results for a definition that is not saved; writes nothing |
 | [`clone`](#clone) | writing | the caller | `{ source, title, key? }` | creates a copy in the room `colors` |
-| [`validate`](#validate-errors) | `hookOnly`, `impersonates: ["system"]`, phase `commit` | hook on behalf of the writer; reads the tenant's configuration as the system account | — | structural validation on create, update and delete of schemes and logos |
+| [`validate`](#validate) | `hookOnly`, `impersonates: ["system"]`; phase `commit` on create and update of schemes and on create and content of logos, phase `before` on delete of schemes | the identity of the order; reads as the system account where the writer cannot, and tells the room of a scheme as the system account | the kernel's hook parameters | structural validation of schemes and logos, built-in schemes only by the system account |
 | [`checkChoice`](#validate-errors) | `hookOnly`, `impersonates: ["system"]`, phase `commit` | hook on behalf of the writer; reads the configuration and the referenced schemes as the system account | — | validation of the tenant's and a person's choice |
 | [`setup`](#setup) | `hookOnly`, `impersonates: ["system"]` | the system account | — | lifecycle hooks `activate` and `upgrade` |
 
@@ -362,6 +363,45 @@ caller. The base scheme of a signal scheme and the modules of a base scheme are 
 
 Base and signal schemes are cloned the same way.
 
+## `validate`
+
+`validate` is the handler of the module's hooks on schemes and logos (`hookOnly`); the kernel runs
+it, nobody calls it. It runs in the identity of the order, on a read-only handle, and writes
+nothing. It reads an object with that handle and, where the handle cannot read it, as the module's
+system account; an object neither can read is gone from the end state (deleted later in the same
+order) and passes.
+
+| Hook | Phase | What it checks |
+|---|---|---|
+| `colors:Scheme` (both subtypes), `create` and `update` | `commit`: once per scheme at the end of the order, on its end state; `triggers` lists every event | in this order: `builtin: true` written by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`); attributes that do not read as a scheme (`colors.definition` with the place, `colors.format`); outside the room `colors-builtin`, the marks of a built-in scheme (`colors.builtin_readonly`, `field` the first of `builtin`, `edition`, `supersedes`, `family`); the values (the other [errors](#validate-errors)) |
+| `colors:Scheme`, `delete` (also detaching a scheme type) | `before`: on the state before the delete | `builtin: true` deleted by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`) |
+| `colors:Logo`, `create` and `content` | `commit`: at the end of the order, on its end state | the media type and the size of the stored content; more than 256 KiB is refused before the bytes are read (`colors.logo_size`, or `colors.logo_type` for a media type other than PNG and SVG); then the bytes, read with `content(id)`: PNG signature, size, and the [SVG check](types.md#svg-check) for `image/svg+xml`. Bytes that cannot be read: a PNG is judged by its media type, an SVG is refused (`colors.logo_svg`, `field: "syntax"`). A logo without content passes; writing its content runs the hook again |
+
+- **Who writes.** The hook compares `me()` of its handle with `me()` of the handle it gets from
+  `impersonate("system")`; when both are the same account, the system account writes. The kernel
+  runs lifecycle hooks, and the hooks of their orders, as the system account, so
+  [`setup`](#setup) passes. A `commit` hook runs in the identity of the order as a whole: in an
+  order a person started, the person writes, also where module code wrote through the system
+  account.
+- **Rooms.** A built-in scheme lives in `colors-builtin`; every other room is held to the rule of
+  the room `colors`. The room is told as `setup` tells it: by the rooms the view names, else by
+  `may(id, "history")` as the system account, which the module's profiles grant on schemes in
+  `colors-builtin` only. A custom scheme in `colors-builtin` (without the marks) passes.
+- **Media type.** The kernel stores the media type of a content in lower case and without
+  parameters, and the hook compares that stored value exactly: `image/png` or `image/svg+xml`. A
+  client that sends `image/svg+xml; charset=utf-8` stores `image/svg+xml`, which passes when the
+  content is a clean SVG. The module's user interface sends `image/svg+xml` and `image/png` without
+  parameters.
+- **Errors of the interplay.** Hook parameters of another type, phase or without `id` give
+  `colors.params` (`field`: `type`, `phase` or `id`): the manifest and the component disagree. A
+  logo's `content` without `mediaType` or `size` gives `colors.kernel_answer` (`function: "get"`).
+- **What is stored already.** The hook checks what an order writes. Objects saved before the hook
+  existed are checked the next time they are changed; a frozen built-in scheme is never changed.
+- **Not covered by the hook.** A built-in object that is not frozen (possible only for an account
+  with more rights than the module's profiles) can be changed to `builtin: false` in
+  `colors-builtin` by such an account: the end state no longer carries the mark, and the hook does
+  not see the state before. Such an object is no edition ([`setup`](#setup)).
+
 ## `validate` errors
 
 Check results never block a save ([decision 0008](../decisions/0008-checks-are-live-views.md)).
@@ -369,7 +409,8 @@ Check results never block a save ([decision 0008](../decisions/0008-checks-are-l
 
 | Error | When |
 |---|---|
-| `colors.builtin_readonly` | writing or deleting an object with `builtin: true` by any account other than the module's system account; and, in the room `colors`, any object with `builtin: true`, an `edition` other than 0, a `supersedes` reference or a `family` different from its `key` (`field` names the first of these four) |
+| `colors.builtin_readonly` | writing or deleting an object with `builtin: true` by any account other than the module's system account (`field: "builtin"`); and, in any room other than `colors-builtin`, any object with `builtin: true`, an `edition` other than 0, a `supersedes` reference or a `family` different from its `key` (`field` names the first of these four) |
+| `colors.definition`, `colors.format` | the stored attributes of a scheme do not read as a scheme: a required attribute missing (the kernel does not refuse that at create), or a `format` newer than the module or below 1; `field` names the place, as for a [`preview`](#preview) definition |
 | `colors.key` | `key` or `family` violates the pattern `[a-z][a-z0-9-]*` or is longer than 64 characters; for a built-in scheme, `key` is not `<family>-<edition>` |
 | `colors.length` | `length` below 6 or above 48, or not equal to the number of colors |
 | `colors.value_range` | a value outside its [range](types.md#value-ranges-and-sizes), also `min` above `max`; a built-in scheme with an `edition` below 1 (field `edition`); an `icon` that violates the pattern `[a-z][a-z0-9-]*` |
@@ -380,9 +421,9 @@ Check results never block a save ([decision 0008](../decisions/0008-checks-are-l
 | `colors.lock` | `darkLock` without the three dark values, or dark values without the lock |
 | `colors.signal_classes` | not exactly the 16 class keys |
 | `colors.signal_icon_duplicate` | two classes with the same icon |
-| `colors.logo_type`, `colors.logo_size` | logo neither PNG nor SVG, or media type and content do not match (a PNG is recognized by the signature of its first eight bytes, whatever the media type says); or larger than 256 KiB |
-| `colors.logo_svg` | an SVG logo fails the module's [SVG check](types.md#svg-check), or its content cannot be read in the hook (`field: "syntax"`); `field` names the first finding: `syntax`, `doctype`, `element:<name>`, `attribute:<name>`, `escape`, `function`, `style`, `reference`, `count`, `depth`, `cycle` or `chain`. References in `<style>` are refused; custom properties and `var()` only in the form of the scheme's color names; a reference in an attribute counts for every element below it. The check is built in the logic crate; the hook that runs it comes with the component |
-| `colors.in_use` | deleting a scheme the tenant's configuration refers to (`colorScheme`, `allowed`, `signal`, `contrastScheme`; `field` names the first, as `allowed[<i>]` for an entry of `allowed`; `target` is the configuration, where the other scheme is to be chosen) |
+| `colors.logo_type`, `colors.logo_size` | logo neither PNG nor SVG (the media type as the kernel stores it: `image/png` or `image/svg+xml`), or media type and content do not match (a PNG is recognized by the signature of its first eight bytes, whatever the media type says); or larger than 256 KiB |
+| `colors.logo_svg` | an SVG logo fails the module's [SVG check](types.md#svg-check), or its content cannot be read in the hook (`field: "syntax"`); `field` names the first finding: `syntax`, `doctype`, `element:<name>`, `attribute:<name>`, `escape`, `function`, `style`, `reference`, `count`, `depth`, `cycle` or `chain`. References in `<style>` are refused; custom properties and `var()` only in the form of the scheme's color names; a reference in an attribute counts for every element below it |
+| `colors.in_use` (follows) | deleting a scheme the tenant's configuration refers to (`colorScheme`, `allowed`, `signal`, `contrastScheme`; `field` names the first, as `allowed[<i>]` for an entry of `allowed`; `target` is the configuration, where the other scheme is to be chosen) |
 
 `checkChoice` rejects:
 
