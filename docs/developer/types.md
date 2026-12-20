@@ -201,14 +201,138 @@ the allowed formats are those of [decision 0019](../decisions/0019-logos-may-als
   references to anything outside the file, no `foreignObject`, and only elements from a fixed
   list. Two more lines stand behind the check: the kernel serves stored content with `nosniff`
   and a sandbox policy, and the user interface shows a logo only as an image.
-- **Status:** the PNG check is implemented in the logic crate. The SVG check and the hook that
-  runs both checks on upload are not built yet; the type itself does not restrict the content.
+- **Status:** both checks are implemented in the logic crate as pure functions
+  (`validate_logo` for media type, size and PNG signature, `validate_logo_svg` for the content
+  of an SVG, see [below](#svg-check)). The hook that runs them on upload comes with the
+  module's WebAssembly component; until then the type itself does not restrict the content.
 - The logo takes its rights from its scheme (`@partOf` with `@inheritsRights`): whoever may read,
   change or delete the scheme may do so with its logo; creating a logo needs create on
   `colors:Logo`.
 - Built-in schemes carry no logo.
 - The logo that is shown is that of the effective base scheme; if it has none, that of the
   tenant's default scheme; else none ([`resolve`](operations.md#resolve) names it).
+
+### SVG check
+
+`validate_logo_svg` checks all bytes of an SVG logo against a list of what is allowed; anything
+not on the list is refused. Every refusal is the error `colors.logo_svg`; `field` names what was
+found, `hint` what to remove. The XML reader is `roxmltree` without DTD support
+([decision 0022](../decisions/0022-xml-reader-for-the-svg-check.md)).
+
+`validate_logo(media_type, content, size)` comes first: `image/png` and `image/svg+xml` are the
+only media types (compared exactly); content that starts with the PNG signature under
+`image/svg+xml`, or that does not under `image/png`, gives `colors.logo_type`; more than 256 KiB
+gives `colors.logo_size` before the content is read. For PNG, `content` may be missing and the
+media type then decides alone. For SVG there is no such fallback: without content the logo is
+refused (`colors.logo_svg`, field `syntax`).
+
+**Accepted:**
+
+- UTF-8, with or without one BOM; an XML declaration of exactly the form
+  `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`, where `encoding` (UTF-8 in any
+  case) and `standalone` (`yes` or `no`) may be left out, either quote may be used and white
+  space may stand between the parts.
+- Comments anywhere; CDATA sections only in `<style>`. Their content is text, never an element.
+- Elements in the SVG namespace `http://www.w3.org/2000/svg`, under any prefix, with these local
+  names (exact case): `svg` (also the root, which must be `svg`), `g`, `defs`, `symbol`, `use`,
+  `title`, `desc`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `text`,
+  `tspan`, `linearGradient`, `radialGradient`, `stop`, `clipPath`, `mask`, `pattern`, `style`.
+- Attributes without namespace, and `xml:space`, `xml:lang` and `href` in the XLink namespace
+  (under any prefix). There is no list of attribute names; what an attribute may hold is
+  checked on its value. Namespace declarations anywhere, at most 100 in the document.
+- References to an element of the same file, written in an attribute: `href="#id"` and
+  `url(#id)`, with an id of the form `[A-Za-z_][A-Za-z0-9_.-]*` that exactly one element
+  carries. Without namespace, `href` and `id` are recognized in any case (`HREF`, `Id`), as an
+  HTML parser would read them.
+- In values: the functions `url`, `rgb`, `rgba`, `hsl`, `hsla`, `calc`, `matrix`, `translate`,
+  `translateX`, `translateY`, `scale`, `scaleX`, `scaleY`, `rotate`, `skewX`, `skewY` (any
+  case); in `<style>` also `not`, `nth-child`, `nth-of-type`. A lone `-` or a number before a
+  parenthesis (`calc(10 - (2 + 1))`) is no function. CSS comments in `<style>` are skipped. The
+  attributes `id`, `class`, `lang`, `role`, `aria-*` and `data-*` (exact names) hold text, so
+  parentheses are free there (`aria-label="Logo (new)"`); `url(` is checked there too and counts
+  as a reference.
+- The scheme's colors by name, in the form icons use. A `<style>` may be exactly one block
+  `:root { <name>: <color>; … }` that declares defaults, and attributes may use the colors as
+  `var(<name>)` or `var(<name>, <color>)`. `<name>` is one of the 77 names, exactly and in
+  lower case: `--i3cm-scheme-00` to `--i3cm-scheme-23`, `--i3cm-paper`, `--i3cm-text`,
+  `--i3cm-text-muted`, `--i3cm-text-inverse`, `--i3cm-text-disabled`, and for each of the 16
+  signal keys (`ok`, `done`, `approved`, `info`, `new`, `progress`, `warning`, `hint`,
+  `overdue`, `error`, `critical`, `rejected`, `draft`, `waiting`, `locked`, `neutral`)
+  `--i3cm-signal-<key>`, `--i3cm-signal-<key>-text` and `--i3cm-signal-<key>-surface`.
+  `<color>` is a hex value (3, 4, 6 or 8 digits), `rgb()`, `rgba()`, `hsl()` or `hsla()` with
+  numbers and percentages only, or a CSS color keyword. `var()` stands only in `fill`,
+  `stroke`, `stop-color`, `flood-color`, `lighting-color`, `color` and inline `style`. Without
+  a scheme the defaults apply; with one, the frame sets the scheme's values. Free colors stay.
+  A `<style>` holds either this block or ordinary rules, never both.
+
+**Refused, with `field`:**
+
+| `field` | What |
+|---|---|
+| `syntax` | not UTF-8; a second BOM; an XML declaration of any other form or with another encoding; not well-formed XML (also a cut-off file, an empty file, an undeclared entity such as `&nbsp;`, an unbound prefix); any processing instruction other than the XML declaration, such as `<?xml-stylesheet …?>`; outside `<style>` a `<` in text (also written `&lt;`) or a CDATA section; a comment that starts with `>` or `->`; an SVG whose content could not be read |
+| `doctype` | any `<!DOCTYPE`, and with it every entity declaration; nothing is ever expanded |
+| `element:<name>` | an element outside the list or outside the SVG namespace (`script`, `SCRIPT`, `foreignObject`, `a`, `image`, `filter`, `animate`, `set`, `metadata`, an element moved into another namespace by `xmlns` on a child, …), or a root other than `svg` |
+| `attribute:<name>` | an attribute whose local name starts with `on` in any case (`onclick`, `ONLOAD`); any namespaced attribute other than `xml:space`, `xml:lang` and XLink `href` (so also `xml:base`, `xml:id`, `xlink:role`, editor attributes such as `inkscape:label`) |
+| `escape` | a backslash in any attribute value or in the text of `<style>`, also written as a character reference |
+| `function` | a name before `(` (in CSS also with white space between) that is not on the list above, such as `expression(`, `image-set(`, `src(`, `attr(`, `element(`, `paint(` |
+| `style` | an `@` (so every at-rule: `@import`, `@font-face`, `@namespace`) or the sequence `</` in the text of `<style>`; any custom property other than the block of scheme colors above (another name, another value such as `url(` or `var(`, another selector, other rules next to it, a declaration in an inline `style`, any other name starting with `--` in a value read as CSS; `--` inside a name such as `.logo--dark` is fine); any `var(` other than `var(<name>)` or `var(<name>, <color>)` with a scheme color name in a color attribute or `style` (unknown name, nested `var`, a fallback that is not a color, another attribute) |
+| `reference` | `href` not exactly `#id` (`https:`, `data:`, `javascript:`, also under another XLink prefix or written `HREF`); two `href` on one element (`href` and `xlink:href`); `url(` in any other form than `url(#id)` (quotes, spaces, other targets, `curl(`), also in the text attributes; **every** `url(` in the text of `<style>`; a reference to an id no element carries; the same id on two elements |
+| `count` | more than 5,000 elements, more than 100 `use` elements, more than 200 references (every `href` and every `url(#…)` counted where it is written), more than 200 attributes on one element or more than 100 namespace declarations (both counted on the text before parsing), or more than 300,000 element instances to draw (see below) |
+| `depth` | elements nested more than 64 levels deep (the root is level 1) |
+| `cycle` | a `use` whose `href` points to a `use` or to an element containing one; any cycle in the reference graph (a reference to the element itself or to an ancestor, also an inherited one such as a group whose `fill` names a pattern, mask or clip path inside it; two patterns whose contents point to each other; the content of a `use` filled with a pattern that uses the same content) |
+| `chain` | a path in the reference graph that crosses more than three references |
+
+`<name>` is the local name from the document, cut to 64 characters, with every character outside
+`[A-Za-z0-9_.-]` replaced by `?`.
+
+The text of `<style>` is checked as a browser reads it: the text of its direct children joined,
+so neither an XML comment nor a child element can split a function name. Attribute values are
+checked after the XML reader has replaced entities and character references.
+
+**The reference graph.** A browser draws an element with the references it carries and with
+those it inherits: `fill="url(#p)"` on a group applies to every element inside it, also to the
+content of a pattern inside that group, and a rule in `<style>` or a custom property may apply
+anywhere. The check therefore refuses references in `<style>` outright and allows custom
+properties only as the scheme's color names with color values, which never hold a reference;
+it counts a reference in an attribute of an element as a reference of that element **and of
+every element below it**, whether or not the property is inherited. This is conservative: a
+group whose `fill` names a pattern inside the group is a cycle, even where a browser would not
+draw it.
+
+The graph is computed in linear time without writing out these edges. Each element `d` gets a
+second node "the references in effect at `d`", with an edge from `d` to it, an edge from it to
+the same node of the parent, and an edge to the target of every reference `d` carries. A path
+from `d` through these nodes to a target exists exactly when `d` or one of its ancestors
+references the target. The content a `use` draws inherits from the `use` and its ancestors,
+not from the ancestors of its target: for each `use`, the node of its target also leads to the
+node of the use's parent and to the other targets of the use (not to its `href`). All instances
+of one target share these nodes, so each counts the references of every `use` of that target;
+this can report a cycle that only the merged instances form (a group used from one pattern with
+`fill="url(#p2)"` and again from inside `p2`). A gradient draws nothing, so its node leads only
+to its own references (an `href` to another gradient), not to its stops or to what it inherits:
+a group may name a gradient defined inside it, while a pattern, mask or clip path inside the
+group that names it stays a cycle. Together with the edges from each element to its children, one
+depth-first search finds cycles, the most references on any path (at most three) and the number
+of paths from the root (at most 300,000).
+
+**Why drawing stays bounded.** Every element instance a browser draws, also inside a pattern,
+mask, clip path or `use`, follows a path from the root through children and references in this
+graph; the number of such paths is the number of instances, so at most 300,000. The count is an
+upper bound: it also counts content of `<defs>`, which is not drawn directly. What a browser does
+per instance is bounded by the file size, and the work of the check itself by the limits on
+size, elements, attributes, namespaces and depth. Not bounded are the tiles of a pattern, whose
+number follows from sizes in values (see below).
+
+**Order:** the check runs in phases and reports the first finding in document order within the
+first phase that has one: form, encoding and the limits counted on the text; then every node in
+document order (comments and text, elements, their attributes in order, the text of `<style>`,
+duplicate ids, counts and depth); then missing targets; then `use` on `use`; then cycles; then
+chains; then the number of instances.
+
+**Not checked:** image size, colors, fonts, how the image looks, the names of attributes without
+namespace, and load that comes from values (very fine dash patterns, huge coordinates, the
+number of tiles of a pattern). A logo is shown only as an image, never inline, and its file
+size is limited.
 
 ## `colors:Config` (choice of the tenant)
 

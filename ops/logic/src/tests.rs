@@ -975,9 +975,22 @@ fn validation_errors() {
     let mut s = g();
     s.classes[1].icon = s.classes[0].icon.clone();
     assert_eq!(vg(s), "colors.signal_icon_duplicate");
-    // logo
+    // logo: an SVG whose content cannot be read is refused, no fallback to the media type
     assert_eq!(
-        errors(rules::validate_logo("image/svg+xml", None, 10)),
+        field(rules::validate_logo("image/svg+xml", None, 10)),
+        ("colors.logo_svg", "syntax".into())
+    );
+    // declared as SVG, but a PNG inside
+    assert_eq!(
+        errors(rules::validate_logo(
+            "image/svg+xml",
+            Some(&rules::PNG_SIGNATURE),
+            100
+        )),
+        "colors.logo_type"
+    );
+    assert_eq!(
+        errors(rules::validate_logo("image/gif", None, 100)),
         "colors.logo_type"
     );
     assert_eq!(

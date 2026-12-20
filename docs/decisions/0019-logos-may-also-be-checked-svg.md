@@ -3,6 +3,11 @@
 - Status: accepted
 - Date: 2026-12-16
 - Supersedes: item 2 of [0012](0012-logo-as-png-part-of-the-scheme.md)
+- Updated: 2026-12-20, a logo names the scheme's colors as icons do: a `<style>` may be
+  exactly `:root { <name>: <color>; … }` with the 77 color names of the scheme, and color
+  attributes and `style` may use them as `var(<name>)` or `var(<name>, <color>)`; values are
+  colors only, never references. Any other custom property or `var()` is refused; see the
+  [SVG check](../developer/types.md#svg-check)
 
 ## Context
 

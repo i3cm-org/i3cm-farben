@@ -37,7 +37,8 @@ It provides:
 
 The code lives in [`ops/`](ops), a Rust workspace. Today it holds the crate
 [`colors-logic`](ops/logic): the [color rules](docs/developer/color-rules.md), resolution,
-[checks](docs/developer/checks.md), structural validation, cloning and the
+[checks](docs/developer/checks.md), structural validation (including the
+[SVG logo check](docs/developer/types.md#svg-check)), cloning and the
 [effective choice](docs/tenant-admin/README.md#effective-choice), free of host bindings, with the
 built-in schemes in [`ops/logic/data/builtin.json`](ops/logic/data/builtin.json). In `ops/`,
 `cargo test -p colors-logic` compares every computed value with the reference values in

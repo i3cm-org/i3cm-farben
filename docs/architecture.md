@@ -53,7 +53,8 @@ The [`logic`](../ops/logic) crate (`colors-logic`) holds every rule and check. I
 calls, so it can be tested on its own. The `component` crate connects it to the kernel:
 [operations](developer/operations.md), hooks and lifecycle.
 
-**Built so far:** `ops/logic/` with the built-in schemes and the reference values,
+**Built so far:** `ops/logic/` with the built-in schemes, the reference values and the
+[SVG logo check](developer/types.md#svg-check),
 `i3cm/ui/resolved.ts` with its type check in `test/ui/`, and the declarative part of `i3cm/`
 (manifest, types, view, texts, page templates without content), checked by `typecat` in CI.
 `i3cm/ui/colors.ts`, the content of the pages and `ops/component/` follow.

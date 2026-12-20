@@ -30,6 +30,7 @@ New records start from [the template](0000-template.md).
 | [0019](0019-logos-may-also-be-checked-svg.md) | A logo may also be an SVG image that passes a check | accepted |
 | [0020](0020-red-yellow-green-scale.md) | A red–yellow–green scale of five steps with a fixed lightness ramp | accepted |
 | [0021](0021-second-edition-of-signal-standard.md) | The second edition of `signal-standard` notates the displayed chroma; signal colors stay the same | accepted |
+| [0022](0022-xml-reader-for-the-svg-check.md) | The SVG logo check reads XML with roxmltree, without DTD support | accepted |
 
 Records with open points list them under *Open questions*. A record that was completed after its date carries an *Updated* line naming what was added.
 

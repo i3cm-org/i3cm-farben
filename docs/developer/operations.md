@@ -212,7 +212,7 @@ Check results never block a save ([decision 0008](../decisions/0008-checks-are-l
 | `colors.signal_classes` | not exactly the 16 class keys |
 | `colors.signal_icon_duplicate` | two classes with the same icon |
 | `colors.logo_type`, `colors.logo_size` | logo neither PNG nor SVG, or media type and content do not match (a PNG is recognized by the signature of its first eight bytes, whatever the media type says); or larger than 256 KiB |
-| `colors.logo_svg` | an SVG logo fails the module's SVG check ([logo](types.md#colorslogo)), or its content cannot be read in the hook; `field` names the first finding. *Not built yet* |
+| `colors.logo_svg` | an SVG logo fails the module's [SVG check](types.md#svg-check), or its content cannot be read in the hook (`field: "syntax"`); `field` names the first finding: `syntax`, `doctype`, `element:<name>`, `attribute:<name>`, `escape`, `function`, `style`, `reference`, `count`, `depth`, `cycle` or `chain`. References in `<style>` are refused; custom properties and `var()` only in the form of the scheme's color names; a reference in an attribute counts for every element below it. The check is built in the logic crate; the hook that runs it comes with the component |
 | `colors.in_use` | deleting a scheme the tenant's configuration refers to (`colorScheme`, `allowed`, `signal`, `contrastScheme`) |
 
 `checkChoice` rejects:

@@ -12,3 +12,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 # pure Rust math: the same bits on every host and in the component
 libm = "0.2"
+# XML reader of the SVG logo check: no unsafe code, no DTD (refused by default), namespaces
+# resolved, no further dependency besides memchr. 0.21.2 or later: it reads deep nesting
+# without recursion. positions: byte ranges of nodes, to find CDATA sections in text
+roxmltree = { version = "0.21.2", default-features = false, features = ["std", "positions"] }

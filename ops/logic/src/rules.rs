@@ -7,6 +7,7 @@ use crate::checks::Module;
 use crate::model::{
     BaseScheme, FORMAT, SHADE_NAMES, SIGNAL_GROUPS, SIGNAL_KEYS, Scheme, SignalScheme,
 };
+use crate::svg::validate_logo_svg;
 
 /// An error of the module, in the kernel's form: an id and a hint with the next step.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -21,7 +22,7 @@ pub struct Error {
     pub target: Option<String>,
 }
 
-fn err(error: &'static str, hint: impl Into<String>, field: Option<String>) -> Error {
+pub(crate) fn err(error: &'static str, hint: impl Into<String>, field: Option<String>) -> Error {
     Error {
         error,
         hint: hint.into(),
@@ -40,7 +41,7 @@ pub const MAX_DEFINITION: usize = 64 * 1024;
 pub const MAX_MODULES: usize = 200;
 /// Longest module name in `modules`, in Unicode characters.
 pub const MAX_MODULE_NAME: usize = 64;
-/// Logo: PNG up to 256 KiB.
+/// Logo: PNG or SVG up to 256 KiB.
 pub const MAX_LOGO: usize = 256 * 1024;
 
 fn key_ok(k: &str) -> bool {
@@ -445,12 +446,32 @@ pub fn validate_room(s: &Scheme, room: &str) -> Result<(), Error> {
 /// The eight bytes every PNG file starts with.
 pub const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
 
-/// Logo: only PNG up to 256 KiB. `head` are the first bytes of the content where the caller can
-/// read them; then they must be the PNG signature, whatever the declared media type says.
-pub fn validate_logo(media_type: &str, head: Option<&[u8]>, size: usize) -> Result<(), Error> {
-    if media_type != "image/png" || head.is_some_and(|h| !h.starts_with(&PNG_SIGNATURE)) {
-        return Err(err("colors.logo_type", "upload the logo as PNG", None));
-    }
+/// Logo: a PNG or an SVG image of at most 256 KiB whose content matches its media type.
+///
+/// `content` are the bytes of the content where the caller can read them: for PNG the first
+/// eight suffice, for SVG all of them are needed.
+///
+/// - `image/png`: if `content` is given it must start with the PNG signature; without `content`
+///   the media type decides alone.
+/// - `image/svg+xml`: content starting with the PNG signature gives `colors.logo_type`; other
+///   content must pass [`crate::svg::validate_logo_svg`]. There is no fallback to the media type: without
+///   `content` the logo is refused (`colors.logo_svg`, field `syntax`).
+/// - Any other media type gives `colors.logo_type`.
+///
+/// The size is checked before the content (`colors.logo_size`).
+pub fn validate_logo(media_type: &str, content: Option<&[u8]>, size: usize) -> Result<(), Error> {
+    let png = content.map(|c| c.starts_with(&PNG_SIGNATURE));
+    let svg = match media_type {
+        "image/png" if png != Some(false) => false,
+        "image/svg+xml" if png != Some(true) => true,
+        _ => {
+            return Err(err(
+                "colors.logo_type",
+                "upload the logo as PNG or SVG, with the media type that matches its content",
+                None,
+            ));
+        }
+    };
     if size > MAX_LOGO {
         return Err(err(
             "colors.logo_size",
@@ -458,7 +479,17 @@ pub fn validate_logo(media_type: &str, head: Option<&[u8]>, size: usize) -> Resu
             None,
         ));
     }
-    Ok(())
+    if !svg {
+        return Ok(());
+    }
+    match content {
+        Some(bytes) => validate_logo_svg(bytes),
+        None => Err(err(
+            "colors.logo_svg",
+            "the content of the SVG logo could not be read; upload it again",
+            Some("syntax".into()),
+        )),
+    }
 }
 
 /// Input limits of `check` and `preview`.

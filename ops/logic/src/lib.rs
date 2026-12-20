@@ -4,6 +4,7 @@
 //!   its red–yellow–green scale for light and dark mode, in the form of the operation `resolve`.
 //! - [`check_base`] and [`check_signal`] give the findings of the operation `check`.
 //! - [`rules`] holds structural validation, cloning and the effective choice.
+//! - [`svg`] checks an SVG logo against an allow list ([`validate_logo_svg`]).
 //!
 //! Everything is deterministic: the same input gives the same JSON, byte for byte, wherever this
 //! crate runs (native or WebAssembly). No randomness, no clock, no hash-table order and no
@@ -21,6 +22,7 @@ pub mod num;
 pub mod rules;
 pub mod scale;
 pub mod signal;
+pub mod svg;
 
 use serde::Serialize;
 
@@ -30,6 +32,7 @@ pub use model::{BaseScheme, CALC, FORMAT, Scheme, SignalScheme, builtin, builtin
 pub use rules::{Error, validate};
 pub use scale::{ScaleResult, resolve_scale};
 pub use signal::{SignalResult, resolve_signal};
+pub use svg::validate_logo_svg;
 
 use base::{FILLED, ModeResult, TextChoice, resolve_base_unchecked};
 use color::Rgb;
