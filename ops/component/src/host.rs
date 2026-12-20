@@ -15,7 +15,9 @@ pub trait Host: Sized {
     /// Objects of a type: `{"equals": {…}}` answers an array, `{"where", "after", "limit"}` a page
     /// `{"items", "next"}`.
     fn query(&self, ty: &str, filter: &str) -> Result<String, String>;
-    /// Ids of the readable objects at a reference end, as a JSON array.
+    /// Ids of the readable objects at a reference end, as a JSON array. No flow uses it at
+    /// present (the kernel cuts the page before it leaves out what cannot be read, and tells no
+    /// end of the list); it stays because the trait mirrors the kernel's connection.
     fn ends(&self, id: &str, end: &str, offset: u32, limit: u32) -> Result<String, String>;
     /// Operations of an order (JSON array), applied at once in the open order; answers
     /// `{local name: id, "conflicts": […]}`. A failure aborts the whole order.

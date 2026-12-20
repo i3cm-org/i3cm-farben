@@ -650,6 +650,81 @@ fn person_false_and_the_etag() {
     assert!(out.get("unchanged").is_none());
 }
 
+/// The kernel refuses the caller's own settings (`object.*`, as in some nested calls): the call
+/// answers as for a caller without settings. Other errors stay errors.
+#[test]
+fn refused_settings_count_as_none() {
+    let f = tenant();
+    let office = builtin_id(&f, "office-1");
+    settings(
+        &f,
+        READER,
+        json!({ "mode": "dark", "highContrast": true }),
+        Some(&office),
+    );
+    f.state.borrow_mut().failures.insert(
+        "person_settings".into(),
+        json!({ "error_id": "object.not_found", "status": 404 }).to_string(),
+    );
+    let out = ok(&f, READER, json!({}));
+    names(
+        &f,
+        &out,
+        &builtin_id(&f, "standard-1"),
+        &builtin_id(&f, "signal-standard-2"),
+    );
+    assert_eq!(out["mode"], "system");
+    let other = json!({ "error_id": "store.unavailable", "status": 503 }).to_string();
+    f.state
+        .borrow_mut()
+        .failures
+        .insert("person_settings".into(), other);
+    let e = run(&f, READER, json!({})).unwrap_err();
+    assert_eq!(e["error_id"], "store.unavailable");
+}
+
+/// The path for an `allowed` longer than a view: each scheme is read once there too.
+#[test]
+fn a_long_allowed_reads_each_object_once() {
+    let f = tenant();
+    let std1 = builtin_id(&f, "standard-1");
+    f.state.borrow_mut().lifecycle = true;
+    let upgrade = json!({ "on": "upgrade", "module": "colors", "from": "0.9.0", "to": "0.10.0" });
+    let package = crate::with_second_standard(colors_logic::builtin());
+    f.end(setup::setup(&f, &upgrade, &package)).unwrap();
+    quiet(&f);
+    let std2 = builtin_id(&f, "standard-2");
+    let c = config(&f);
+    set_links(&f, &c, LINK_COLOR_SCHEME, &[&builtin_id(&f, "office-1")]);
+    set_links(&f, &c, LINK_ALLOWED, &[]);
+    for i in 0..=REFS_PER_END {
+        allow(&f, &custom(&f, "vivid", &format!("own-{i}")));
+    }
+    allow(&f, &std1);
+    settings(&f, READER, json!({}), Some(&std2));
+    names(
+        &f,
+        &ok(&f, READER, json!({})),
+        &std2,
+        &builtin_id(&f, "signal-standard-2"),
+    );
+    let calls = calls(&f);
+    assert_eq!(
+        calls
+            .iter()
+            .filter(|x| x.1 == "query" && x.2.contains("builtin"))
+            .count(),
+        1
+    );
+    let mut seen = std::collections::BTreeSet::new();
+    for x in calls
+        .iter()
+        .filter(|x| x.0 == CARRIER && (x.1 == "get" || x.1 == "may"))
+    {
+        assert!(seen.insert((x.1, x.2.clone())), "{} {} twice", x.1, x.2);
+    }
+}
+
 /// The host calls of a typical call: a person with a built-in choice and no logo. The built-in
 /// editions are asked for once; each object is read and its room told once.
 #[test]
@@ -659,10 +734,6 @@ fn a_typical_call_asks_the_host_little() {
     settings(&f, READER, json!({ "mode": "dark" }), Some(&office));
     let out = ok(&f, READER, json!({}));
     let c = calls(&f);
-    for x in &c {
-        eprintln!("call {} {} {}", x.0, x.1, x.2);
-    }
-    eprintln!("host calls: {}", c.len());
     assert_eq!(
         c.iter()
             .filter(|x| x.1 == "query" && x.2.contains("builtin"))

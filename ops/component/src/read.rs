@@ -155,11 +155,6 @@ impl<'a, H: Host> Editions<'a, H> {
         }
     }
 
-    /// The handle it reads with.
-    pub fn conn(&self) -> &'a H {
-        self.conn
-    }
-
     fn candidates(&self) -> Result<Vec<Candidate>, String> {
         if let Some(l) = self.list.borrow().as_ref() {
             return Ok(l.clone());

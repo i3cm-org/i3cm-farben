@@ -97,9 +97,13 @@ impl Settings {
 
 /// The settings of the person who made the request, read with the caller's access.
 pub fn settings<H: Host>(conn: &H) -> Result<Settings, String> {
+    // the kernel may also refuse the caller's own settings object (`object.*`), as it does in
+    // some nested calls: that counts as no settings too
     let text = match conn.person_settings() {
         Ok(t) => t,
-        Err(e) if NO_SETTINGS.contains(&error_id(&e).as_str()) => return Ok(Settings::none()),
+        Err(e) if NO_SETTINGS.contains(&error_id(&e).as_str()) || refused(&e) => {
+            return Ok(Settings::none());
+        }
         Err(e) => return Err(e),
     };
     let bad = || kernel_answer("person-settings");
@@ -206,7 +210,6 @@ fn no_access() -> String {
 
 /// The tenant's choice as the carrier reads it; the editions and the default are read once.
 struct Tenant<'a, H: Host> {
-    sys: &'a H,
     editions: read::Editions<'a, H>,
     config: Option<Config>,
     default: Option<Stored>,
@@ -288,8 +291,10 @@ impl<H: Host> Tenant<'_, H> {
             return Ok(false);
         }
         for id in ids {
-            let view = match self.sys.get(id) {
-                Ok(t) => parse(&t, "get")?,
+            // read through the cache: the chosen scheme is read once, here and when it applies
+            let view = match self.editions.scheme(id) {
+                Ok(Some((view, _))) => view,
+                Ok(None) => continue,
                 Err(e) if refused(&e) => continue,
                 Err(e) => return Err(e),
             };
@@ -449,7 +454,6 @@ pub fn resolve<H: Host>(conn: &H, params: &Value) -> Result<String, String> {
     let sys = conn.impersonate(CARRIER)?;
     let room = read::room(&sys, ROOM_BUILTIN)?;
     let mut tenant = Tenant {
-        sys: &sys,
         editions: read::Editions::new(&sys, &room),
         config: config(&sys)?,
         default: None,

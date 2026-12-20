@@ -242,7 +242,8 @@ pub struct State {
     pub read_only: bool,
     /// what `modules()` answers
     pub modules: Value,
-    /// host functions that fail with the given error: `"modules"`, or `"get <id>"` for a `get`
+    /// host functions that fail with the given error: `"modules"`, `"person_settings"` (after the
+    /// checks for a person and a request), or `"get <id>"` for a `get`
     /// of one object the kernel refuses although a list named it (a case the kernel's own checks
     /// should never give; it stands for any refusal between listing and reading)
     pub failures: BTreeMap<String, String>,
@@ -1620,6 +1621,11 @@ impl Host for Fake {
         let s = self.state.borrow();
         if s.not_requested {
             return Err(kernel_error("settings.not_requested", 409, json!({})));
+        }
+        // the kernel reads the entry with the handle's rights, which nested calls may have
+        // narrowed so far that it refuses the person's own object
+        if let Some(e) = s.failures.get("person_settings") {
+            return Err(e.clone());
         }
         let store = s.open.as_ref().unwrap_or(&s.store);
         let room = personal_room(&self.me);
