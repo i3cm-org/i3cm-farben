@@ -10,6 +10,11 @@ use crate::model::{
 use crate::svg::validate_logo_svg;
 
 /// An error of the module, in the kernel's form: an id and a hint with the next step.
+///
+/// `field` and `target` are fields of their own, never only part of the hint: the module's pages
+/// put them into their texts as the variables `$field` and `$target` and make a link of `target`.
+/// Every error that concerns a field names it; only `colors.logo_type` and `colors.logo_size`,
+/// which concern the file as a whole, have none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Error {
     pub error: &'static str,
@@ -433,11 +438,25 @@ pub fn validate_room(s: &Scheme, room: &str) -> Result<(), Error> {
             &g.key,
         ),
     };
-    if room == "colors" && (builtin || edition != 0 || supersedes || family != key) {
+    // the field names the first mark of a built-in scheme the object carries
+    let field = if builtin {
+        Some("builtin")
+    } else if edition != 0 {
+        Some("edition")
+    } else if supersedes {
+        Some("supersedes")
+    } else if family != key {
+        Some("family")
+    } else {
+        None
+    };
+    if room == "colors"
+        && let Some(field) = field
+    {
         return Err(err(
             "colors.builtin_readonly",
             "built-in schemes cannot be changed; clone the scheme and change the copy",
-            None,
+            Some(field.into()),
         ));
     }
     Ok(())
@@ -554,57 +573,73 @@ pub enum Kind {
     Other,
 }
 
-/// Deleting a scheme the tenant's configuration refers to.
-pub fn validate_delete(id: &str, tenant: Option<&TenantChoice>) -> Result<(), Error> {
-    if let Some(t) = tenant {
-        let used = t.color_scheme.as_deref() == Some(id)
-            || t.signal.as_deref() == Some(id)
-            || t.contrast_scheme.as_deref() == Some(id)
-            || t.allowed.iter().any(|a| a == id);
-        if used {
+/// Deleting a scheme the tenant's configuration refers to. `tenant` is the configuration: its id
+/// and its choice.
+///
+/// `field` names the first reference to the scheme (`colorScheme`, `allowed[<i>]`, `signal`,
+/// `contrastScheme`); `target` is the configuration, where the next step lies.
+pub fn validate_delete(id: &str, tenant: Option<(&str, &TenantChoice)>) -> Result<(), Error> {
+    if let Some((config, t)) = tenant {
+        let used = if t.color_scheme.as_deref() == Some(id) {
+            Some("colorScheme".to_string())
+        } else if let Some(i) = t.allowed.iter().position(|a| a == id) {
+            Some(format!("allowed[{i}]"))
+        } else if t.signal.as_deref() == Some(id) {
+            Some("signal".to_string())
+        } else if t.contrast_scheme.as_deref() == Some(id) {
+            Some("contrastScheme".to_string())
+        } else {
+            None
+        };
+        if let Some(field) = used {
             let mut e = err(
                 "colors.in_use",
-                "choose another scheme in the tenant's configuration first",
-                None,
+                format!("choose another scheme for {field} in the tenant's configuration first"),
+                Some(field),
             );
-            e.target = Some(id.to_string());
+            e.target = Some(config.to_string());
             return Err(e);
         }
     }
     Ok(())
 }
 
-/// Hook `checkChoice` on the tenant's configuration.
+/// Hook `checkChoice` on the tenant's configuration. `field` names the reference that is wrong
+/// (`allowed[<i>]` with the index of the entry); `target` is the scheme it names, where there is
+/// one.
 pub fn check_config(t: &TenantChoice, kind: impl Fn(&str) -> Kind) -> Result<(), Error> {
-    let base = |id: &Option<String>| id.as_deref().is_some_and(|i| kind(i) == Kind::Base);
-    if !base(&t.color_scheme) {
-        return Err(err(
-            "colors.config_scheme",
+    let wrong = |field: String, hint: &str, target: Option<&String>| {
+        let mut e = err("colors.config_scheme", hint, Some(field));
+        e.target = target.cloned();
+        e
+    };
+    let is = |id: &Option<String>, k: Kind| id.as_deref().is_some_and(|i| kind(i) == k);
+    if !is(&t.color_scheme, Kind::Base) {
+        return Err(wrong(
+            "colorScheme".into(),
             "choose a base scheme as the default",
-            Some("colorScheme".into()),
+            t.color_scheme.as_ref(),
         ));
     }
-    if let Some(a) = t.allowed.iter().find(|a| kind(a) != Kind::Base) {
-        let mut e = err(
-            "colors.config_scheme",
+    if let Some(i) = t.allowed.iter().position(|a| kind(a) != Kind::Base) {
+        return Err(wrong(
+            format!("allowed[{i}]"),
             "allow only base schemes",
-            Some("allowed".into()),
-        );
-        e.target = Some(a.clone());
-        return Err(e);
-    }
-    if t.contrast_scheme.is_some() && !base(&t.contrast_scheme) {
-        return Err(err(
-            "colors.config_scheme",
-            "choose a base scheme for high contrast",
-            Some("contrastScheme".into()),
+            Some(&t.allowed[i]),
         ));
     }
-    if !t.signal.as_deref().is_some_and(|i| kind(i) == Kind::Signal) {
-        return Err(err(
-            "colors.config_scheme",
+    if t.contrast_scheme.is_some() && !is(&t.contrast_scheme, Kind::Base) {
+        return Err(wrong(
+            "contrastScheme".into(),
+            "choose a base scheme for high contrast",
+            t.contrast_scheme.as_ref(),
+        ));
+    }
+    if !is(&t.signal, Kind::Signal) {
+        return Err(wrong(
+            "signal".into(),
             "choose a signal scheme",
-            Some("signal".into()),
+            t.signal.as_ref(),
         ));
     }
     Ok(())

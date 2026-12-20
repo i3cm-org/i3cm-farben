@@ -179,7 +179,7 @@ still be adjusted before 1.0.
 | `icon` | pattern as `key` (`colors.value_range`), at most 64 characters (`colors.text_length`) |
 
 Inputs of operations are limited as well (*module limits*): the `definition` of
-[`preview`](operations.md#preview) to 64 KiB, the list `modules` of `check` and `preview` to 200
+[`preview`](operations.md#preview) to 64 KiB (bytes of its UTF-8 text), the list `modules` of `check` and `preview` to 200
 entries, each module name in it to 64 characters (counted as Unicode characters, not bytes);
 beyond that the answer is `colors.too_large`. The limits on `modules` hold for signal schemes
 too, although only a base scheme evaluates the list.

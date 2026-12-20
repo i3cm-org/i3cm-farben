@@ -8,6 +8,7 @@ import type {
   ResolveUnchanged,
 } from "../../i3cm/ui/resolved";
 import contrast from "./generated/check-base-contrast";
+import signal from "./generated/check-signal-standard";
 import standard from "./generated/resolve-standard-signal";
 
 // a finding without its view
@@ -121,3 +122,16 @@ export const schemeWithoutEtag = {
 // "unchanged" is always true
 // @ts-expect-error `unchanged` is the literal true
 export const changedUnchanged = { etag: "e1", unchanged: false } satisfies ResolveUnchanged;
+
+// the scale in a deficiency view with four colors instead of five
+export const scaleViewsWithFourColors = {
+  ...signal,
+  scaleViews: {
+    ...signal.scaleViews,
+    light: {
+      ...signal.scaleViews.light,
+      // @ts-expect-error five colors per mode and view, one per step
+      deut: ["#5c5100", "#695d00", "#776903", "#84760f"],
+    },
+  },
+} satisfies CheckResult;

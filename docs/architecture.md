@@ -54,7 +54,8 @@ calls, so it can be tested on its own. The `component` crate connects it to the 
 [operations](developer/operations.md), hooks and lifecycle.
 
 **Built so far:** `ops/logic/` with the built-in schemes, the reference values and the
-[SVG logo check](developer/types.md#svg-check),
+[SVG logo check](developer/types.md#svg-check), the reading of a `preview` definition
+([`read_definition`](developer/operations.md#preview)),
 `i3cm/ui/resolved.ts` with its type check in `test/ui/`, and the declarative part of `i3cm/`
 (manifest, types, view, texts, page templates without content), checked by `typecat` in CI.
 `i3cm/ui/colors.ts`, the content of the pages and `ops/component/` follow.
@@ -62,7 +63,7 @@ calls, so it can be tested on its own. The `component` crate connects it to the 
 ## Data flow
 
 Of this flow, the computations behind steps 1 to 5 (definitions of the built-in schemes,
-validation, cloning, resolution, checks) are implemented in the logic crate, and the types the
+validation, reading a definition, cloning, resolution, checks) are implemented in the logic crate, and the types the
 objects are stored as are declared. Creating and freezing objects, the operations over HTTP, the
 frame and the content of the pages are not built yet.
 

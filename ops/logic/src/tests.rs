@@ -1022,12 +1022,15 @@ fn validation_errors() {
         signal: Some("sig".into()),
         contrast_scheme: None,
     };
-    let e = rules::validate_delete("office", Some(&t)).unwrap_err();
+    let e = rules::validate_delete("office", Some(("cfg", &t))).unwrap_err();
     assert_eq!(
         (e.error, e.target.as_deref()),
-        ("colors.in_use", Some("office"))
+        ("colors.in_use", Some("cfg"))
     );
-    assert_eq!(errors(rules::validate_delete("other", Some(&t))), "ok");
+    assert_eq!(
+        errors(rules::validate_delete("other", Some(("cfg", &t)))),
+        "ok"
+    );
     // choice
     let kind = |id: &str| match id {
         "std" | "office" => Kind::Base,
@@ -2558,4 +2561,474 @@ fn scale_of_a_lock_without_dark_values_is_rejected() {
         resolve_scale(&g, Rgb::WHITE, Rgb::BLACK).unwrap_err().error,
         "colors.lock"
     );
+}
+
+// ------------------------------------------------------------------ clipping threshold, start
+// selection, scaleViews, error fields
+
+/// A clipping just above 0.002 that rounds to 0.002 is not reported anywhere: not in `clipped`,
+/// not as a finding and not in `worst` (the threshold is the rounded value). Just above the band
+/// it is reported in all three.
+#[test]
+fn clipping_band_just_above_the_limit() {
+    let (l, h) = (0.7, 150.0);
+    let edge = color::oklch_to_rgb(l, 0.5, h).c;
+    for (extra, reported) in [(0.0020025, false), (0.0020075, true)] {
+        let cut = color::oklch_to_rgb(l, edge + extra, h).cut;
+        assert!(cut > 0.002, "{cut}");
+        assert_eq!(num::round_to(cut, 5) > 0.002, reported, "{cut}");
+        assert_eq!(base::clip_reported(cut), reported, "{cut}");
+        // a wheel of grays but color 0, so that only color 0 can give clip.base
+        let mut s = with_length(6);
+        for c in s.colors.iter_mut() {
+            c.c = 0.0;
+        }
+        s.colors[0] = color(l, edge + extra, h);
+        let r = resolve(&s, None).unwrap();
+        let listed = r.clipped.iter().find(|c| c.place == "0 light base");
+        assert_eq!(listed.is_some(), reported, "clipped, {extra}");
+        if let Some(c) = listed {
+            assert_eq!(c.c_target, num::round_to(edge + extra, 5));
+        }
+        let chk = check_base(&s, None).unwrap();
+        let found = chk
+            .findings
+            .iter()
+            .any(|f| f.check == "clip.base" && f.place == "0 light base");
+        assert_eq!(found, reported, "finding, {extra}");
+        let light = chk.summary["clip.base"]
+            .worst
+            .iter()
+            .find(|w| w.mode == Some("light"))
+            .map(|w| w.value);
+        assert_eq!(light, reported.then_some(0.00201), "worst, {extra}");
+        // no clipping check names 0.002 as its worst value
+        for (check, s) in &chk.summary {
+            if check.starts_with("clip.") {
+                assert!(s.worst.iter().all(|w| w.value > 0.002), "{check}");
+            }
+        }
+    }
+}
+
+/// The same band for a shade (`clip.shade`, a note) and a signal color (`clip.signal`, a warning):
+/// reported exactly where the rounded reduction is above 0.002, in `clipped` and as a finding.
+#[test]
+fn clipping_band_for_shades_and_signal_colors() {
+    let (l, h) = (0.7, 150.0);
+    let edge = color::oklch_to_rgb(l, 0.5, h).c;
+    for (extra, reported) in [(0.0020025, false), (0.0020075, true)] {
+        // shade: color 0 inside sRGB, the rule slightlyDarker keeps L and asks for edge + extra
+        let mut s = with_length(6);
+        for c in s.colors.iter_mut() {
+            c.c = 0.0;
+        }
+        let c0 = edge / 1.5;
+        s.colors[0] = color(l, c0, h);
+        let rule = s
+            .shade_rules
+            .iter_mut()
+            .find(|r| r.name == "slightlyDarker")
+            .expect("rule");
+        (rule.amount, rule.chroma) = (0.0, (edge + extra) / num::round_to(c0, 5));
+        let place = "0 light slightlyDarker";
+        let r = resolve(&s, None).unwrap();
+        assert_eq!(
+            r.clipped.iter().any(|c| c.place == place),
+            reported,
+            "shade clipped, {extra}"
+        );
+        let chk = check_base(&s, None).unwrap();
+        let f: Vec<_> = findings(&chk, "clip.shade")
+            .into_iter()
+            .filter(|f| f.place == place)
+            .map(|f| (f.level, f.value))
+            .collect();
+        let want: Vec<(Level, f64)> = if reported {
+            vec![(Level::Note, 0.00201)]
+        } else {
+            vec![]
+        };
+        assert_eq!(f, want, "shade finding, {extra}");
+        // signal color: the class ok notated just outside sRGB in light mode
+        let mut g = own_signal();
+        let i = class_index(&g, "ok");
+        (g.classes[i].l, g.classes[i].c, g.classes[i].h) = (l, edge + extra, h);
+        let place = "ok light signal";
+        let r = resolve(&standard(), Some(&g)).unwrap();
+        assert_eq!(
+            r.clipped.iter().any(|c| c.place == place),
+            reported,
+            "signal clipped, {extra}"
+        );
+        let chk = check_signal(&g, &standard()).unwrap();
+        let f: Vec<_> = findings(&chk, "clip.signal")
+            .into_iter()
+            .filter(|f| f.place == place)
+            .map(|f| (f.level, f.value))
+            .collect();
+        let want: Vec<(Level, f64)> = if reported {
+            vec![(Level::Warning, 0.00201)]
+        } else {
+            vec![]
+        };
+        assert_eq!(f, want, "signal finding, {extra}");
+        for (check, s) in &chk.summary {
+            if check.starts_with("clip.") {
+                assert!(s.worst.iter().all(|w| w.value > 0.002), "{check}");
+            }
+        }
+    }
+}
+
+/// The listed start-number findings through `check_base`, byte for byte: the result equals the
+/// one built from all findings by sorting each check (level, rounded value, order of the pairs;
+/// `start.same` by order only), taking the first 100 and counting the rest as omitted.
+#[test]
+fn start_selection_through_check_base_is_byte_identical() {
+    let six = with_length(6);
+    for mods in [
+        modules(40, |i| (i % 6) as i64),
+        modules(60, |i| (i * 7 % 11) as i64),
+        modules(200, |i| i as i64),
+    ] {
+        let res = resolve_base(&six).unwrap();
+        let all = checks::check_base_listing(&res, Some(&mods), usize::MAX);
+        let mut want = all.clone();
+        let mut keep = vec![true; all.findings.len()];
+        for check in checks::START_CHECKS {
+            let mut idx: Vec<usize> = (0..all.findings.len())
+                .filter(|&i| all.findings[i].check == check)
+                .collect();
+            if check != "start.same" {
+                idx.sort_by(|&a, &b| {
+                    let (fa, fb) = (&all.findings[a], &all.findings[b]);
+                    fa.level.cmp(&fb.level).then(fa.value.total_cmp(&fb.value))
+                });
+            }
+            for &i in idx.iter().skip(checks::START_LISTED) {
+                keep[i] = false;
+            }
+            want.summary.get_mut(check).unwrap().omitted =
+                idx.len().saturating_sub(checks::START_LISTED);
+        }
+        let mut k = keep.iter();
+        want.findings.retain(|_| *k.next().unwrap());
+        let got = check_base(&six, Some(&mods)).unwrap();
+        assert_eq!(
+            serde_json::to_string(&got).unwrap(),
+            serde_json::to_string(&want).unwrap(),
+            "{} modules",
+            mods.len()
+        );
+    }
+}
+
+/// The selection of the start-number findings holds at most `listed` candidates per check at any
+/// time and keeps the same findings as sorting all of them (level, rounded value, order).
+#[test]
+fn start_selection_is_bounded() {
+    use checks::{START_CHECKS, StartSelection};
+    let listed = 7;
+    let mut sel = StartSelection::new(listed);
+    let mut offered: Vec<Vec<(Level, f64, usize)>> = vec![Vec::new(); 4];
+    let mut seq = 0;
+    for i in 0..60usize {
+        for (ci, check) in START_CHECKS.into_iter().enumerate() {
+            // values with many ties, levels mixed
+            let value = ((i * 7 + ci * 3) % 5) as f64 * 0.5;
+            let level = if (i + ci) % 3 == 0 {
+                Level::Warning
+            } else {
+                Level::Note
+            };
+            let f = Finding {
+                check,
+                level,
+                mode: None,
+                view: "normal",
+                place: String::new(),
+                value,
+                limit: None,
+                text: None,
+            };
+            sel.offer(f, (i, i + 1));
+            offered[ci].push((level, if check == "start.same" { 0.0 } else { value }, seq));
+            seq += 1;
+            for kept in &sel.kept {
+                assert!(kept.len() <= listed);
+            }
+        }
+    }
+    for ci in 0..4 {
+        let mut want = offered[ci].clone();
+        want.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+        let mut want: Vec<usize> = want.into_iter().take(listed).map(|x| x.2).collect();
+        want.sort_unstable();
+        let mut got: Vec<usize> = sel.kept[ci].iter().map(|c| c.seq).collect();
+        got.sort_unstable();
+        assert_eq!(got, want, "{}", START_CHECKS[ci]);
+        // candidates carry the pair, not a place
+        assert!(sel.kept[ci].iter().all(|c| c.finding.place.is_empty()));
+    }
+}
+
+/// `scaleViews`: per mode and deficiency view the five colors of the scale as simulated, the
+/// colors `scale.step` and `scale.order` measure; absent for a base scheme.
+#[test]
+fn scale_views_in_the_check_of_a_signal_scheme() {
+    for key in ["signal-standard-1", "signal-standard-2"] {
+        let g = signal_edition(key);
+        let b = standard();
+        let chk = check_signal(&g, &b).unwrap();
+        let res = resolve_base(&b).unwrap();
+        let sc = resolve_scale(&g, res.light.paper, res.dark.paper).unwrap();
+        assert_eq!(
+            chk.scale_views.keys().copied().collect::<Vec<_>>(),
+            ["dark", "light"]
+        );
+        for mode in Mode::BOTH {
+            let views = &chk.scale_views[mode.name()];
+            assert_eq!(
+                views.keys().copied().collect::<Vec<_>>(),
+                ["deut", "prot", "trit"]
+            );
+            for (vi, view) in ["deut", "prot", "trit"].into_iter().enumerate() {
+                let want: Vec<Rgb> = sc.mode(mode).iter().map(|x| x.sim[vi]).collect();
+                assert_eq!(views[view].len(), 5);
+                assert_eq!(views[view], want, "{key} {} {view}", mode.name());
+            }
+        }
+        let json = serde_json::to_value(&chk).unwrap();
+        assert_eq!(
+            json["scaleViews"]["light"]["deut"]
+                .as_array()
+                .unwrap()
+                .len(),
+            5
+        );
+    }
+    let base_check = check_base(&standard(), None).unwrap();
+    assert!(base_check.scale_views.is_empty());
+    assert!(
+        serde_json::to_value(&base_check)
+            .unwrap()
+            .get("scaleViews")
+            .is_none()
+    );
+}
+
+/// The anchors of the scale snapshot (hues 120, 345 and 0): the order breaks in `prot` (light),
+/// and `scaleViews` shows why: the lightness of the simulated colors does not rise there.
+#[test]
+fn scale_views_show_the_broken_order() {
+    let mut g = own_signal();
+    for (key, h) in [("error", 120.0), ("warning", 345.0), ("ok", 0.0)] {
+        let i = class_index(&g, key);
+        (g.classes[i].c, g.classes[i].h) = (0.15, h);
+    }
+    let chk = check_signal(&g, &standard()).unwrap();
+    for f in findings(&chk, "scale.order") {
+        let shown = &chk.scale_views[f.mode.unwrap()][f.view];
+        let i = f.value as usize;
+        assert!(shown[i].oklab()[0] <= shown[i - 1].oklab()[0], "{f:?}");
+    }
+    assert!(
+        findings(&chk, "scale.order")
+            .iter()
+            .any(|f| f.mode == Some("light") && f.view == "prot")
+    );
+}
+
+/// Every error of the table names its field; `target` where there is an object to link.
+#[test]
+fn every_error_names_its_field() {
+    let b = || own(standard());
+    let g = own_signal;
+    let fb = |s: BaseScheme| field(rules::validate_base(&s));
+    let fg = |s: SignalScheme| field(rules::validate_signal(&s));
+    // builtin_readonly: the first mark of a built-in scheme in the room colors
+    let room = |s: BaseScheme| field(rules::validate_room(&Scheme::Base(s), "colors"));
+    assert_eq!(
+        room(standard()),
+        ("colors.builtin_readonly", "builtin".into())
+    );
+    assert_eq!(
+        room(BaseScheme { edition: 2, ..b() }),
+        ("colors.builtin_readonly", "edition".into())
+    );
+    assert_eq!(
+        room(BaseScheme {
+            supersedes: Some("x".into()),
+            ..b()
+        }),
+        ("colors.builtin_readonly", "supersedes".into())
+    );
+    assert_eq!(
+        room(BaseScheme {
+            family: "other".into(),
+            ..b()
+        }),
+        ("colors.builtin_readonly", "family".into())
+    );
+    assert_eq!(
+        fb(BaseScheme {
+            key: "Own".into(),
+            ..b()
+        }),
+        ("colors.key", "key".into())
+    );
+    assert_eq!(
+        fb(BaseScheme { length: 5, ..b() }),
+        ("colors.length", "length".into())
+    );
+    let mut s = b();
+    s.colors[1].c = 0.50001;
+    assert_eq!(fb(s), ("colors.value_range", "colors[1].c".into()));
+    let mut s = b();
+    s.texts[0].mode = "dim".into();
+    assert_eq!(fb(s), ("colors.value_enum", "texts[0].mode".into()));
+    assert_eq!(
+        fb(BaseScheme {
+            color_model: "lab".into(),
+            ..b()
+        }),
+        ("colors.value_enum", "colorModel".into())
+    );
+    assert_eq!(
+        fb(BaseScheme {
+            title: String::new(),
+            ..b()
+        }),
+        ("colors.text_length", "title".into())
+    );
+    let mut s = b();
+    s.shade_rules.pop();
+    assert_eq!(fb(s), ("colors.rules", "shadeRules".into()));
+    let mut s = b();
+    s.texts.pop();
+    assert_eq!(fb(s), ("colors.texts", "texts".into()));
+    let mut s = b();
+    let n = s
+        .colors
+        .iter()
+        .position(|c| !c.dark_lock)
+        .expect("an unlocked color");
+    s.colors[n].dark_lock = true;
+    assert_eq!(fb(s), ("colors.lock", format!("colors[{n}]")));
+    let mut s = g();
+    s.classes.pop();
+    assert_eq!(fg(s), ("colors.signal_classes", "classes".into()));
+    let mut s = g();
+    s.classes[1].icon = s.classes[0].icon.clone();
+    let key = s.classes[1].key.clone();
+    assert_eq!(
+        fg(s),
+        (
+            "colors.signal_icon_duplicate",
+            format!("classes.{key}.icon")
+        )
+    );
+    assert_eq!(
+        fb(BaseScheme { format: 2, ..b() }),
+        ("colors.format", "format".into())
+    );
+    // too_large: definition, modules, the entry with the long name
+    assert_eq!(
+        field(rules::validate_size(64 * 1024 + 1, 0)),
+        ("colors.too_large", "definition".into())
+    );
+    let mut mods: Vec<_> = (0..3).map(|i| module(&format!("m{i}"), Some(i))).collect();
+    mods[2].name = "x".repeat(65);
+    assert_eq!(
+        field(rules::validate_modules(&mods)),
+        ("colors.too_large", "modules[2].name".into())
+    );
+    // in_use: the field of the configuration that names the scheme, the configuration as target
+    let t = TenantChoice {
+        color_scheme: Some("a".into()),
+        allowed: vec!["b".into()],
+        signal: Some("s".into()),
+        contrast_scheme: Some("c".into()),
+    };
+    for (id, f) in [
+        ("a", "colorScheme"),
+        ("b", "allowed[0]"),
+        ("s", "signal"),
+        ("c", "contrastScheme"),
+    ] {
+        let e = rules::validate_delete(id, Some(("cfg", &t))).unwrap_err();
+        assert_eq!(
+            (e.error, e.field.as_deref(), e.target.as_deref()),
+            ("colors.in_use", Some(f), Some("cfg"))
+        );
+    }
+    // config_scheme and not_allowed name the field; target where an object is meant
+    let kind = |id: &str| if id == "s" { Kind::Signal } else { Kind::Base };
+    let config = |t: TenantChoice| {
+        let e = rules::check_config(&t, kind).unwrap_err();
+        (e.error, e.field, e.target)
+    };
+    let some = |s: &str| Some(s.to_string());
+    let wrong = |f: &str, t: Option<String>| ("colors.config_scheme", some(f), t);
+    assert_eq!(
+        config(TenantChoice {
+            allowed: vec!["b".into(), "s".into()],
+            ..t.clone()
+        }),
+        wrong("allowed[1]", some("s"))
+    );
+    assert_eq!(
+        config(TenantChoice {
+            color_scheme: some("s"),
+            ..t.clone()
+        }),
+        wrong("colorScheme", some("s"))
+    );
+    assert_eq!(
+        config(TenantChoice {
+            color_scheme: None,
+            ..t.clone()
+        }),
+        wrong("colorScheme", None)
+    );
+    assert_eq!(
+        config(TenantChoice {
+            contrast_scheme: some("s"),
+            ..t.clone()
+        }),
+        wrong("contrastScheme", some("s"))
+    );
+    assert_eq!(
+        config(TenantChoice {
+            signal: some("a"),
+            ..t.clone()
+        }),
+        wrong("signal", some("a"))
+    );
+    let p = PersonChoice {
+        scheme: Some("z".into()),
+        high_contrast: false,
+    };
+    let e = rules::check_settings(&p, &t).unwrap_err();
+    assert_eq!(
+        (e.error, e.field.as_deref(), e.target.as_deref()),
+        ("colors.not_allowed", Some("scheme"), Some("a"))
+    );
+    // without a default scheme the error has no target, and the texts never show one
+    let e = rules::check_settings(
+        &p,
+        &TenantChoice {
+            color_scheme: None,
+            ..t.clone()
+        },
+    )
+    .unwrap_err();
+    assert_eq!((e.error, e.target.as_deref()), ("colors.not_allowed", None));
+    // the error serializes field and target as fields of their own, target only where set
+    let v =
+        serde_json::to_value(rules::validate_delete("a", Some(("cfg", &t))).unwrap_err()).unwrap();
+    assert_eq!(v["field"], "colorScheme");
+    assert_eq!(v["target"], "cfg");
+    assert!(serde_json::to_value(&e).unwrap().get("target").is_none());
 }

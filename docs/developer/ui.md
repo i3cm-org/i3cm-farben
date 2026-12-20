@@ -124,10 +124,10 @@ The frame and other modules can import these types.
 | `ResolvedScheme` | what `resolve` answers: `ResolvedValues` with `etag`, `mode`, `logo` and `id` and `version` of both schemes |
 | `ResolveUnchanged` | the answer `{ etag, unchanged: true }` to a call whose `etag` still holds |
 | `ResolveResult` | `ResolvedScheme` or `ResolveUnchanged`; tell them apart by the field `unchanged` |
-| `CheckResult` | what `check` answers; `check` in a finding is one of the 23 names of `CheckName` |
+| `CheckResult` | what `check` answers; `check` in a finding is one of the 23 names of `CheckName`; a signal scheme's result carries the scale in the deficiency views as `scaleViews`, five colors (`ScaleColors`) per mode and view |
 
 The parts are exported too (`Finding`, `CheckSummary`, `CheckName`, `ResolvedMode`,
-`ResolvedColor`, `ResolvedSignal`, `ResolvedScaleStep`, `ScaleText`, `ResolvedText`, `ClipEntry`,
+`ResolvedColor`, `ResolvedSignal`, `ResolvedScaleStep`, `ScaleText`, `ScaleColors`, `ResolvedText`, `ClipEntry`,
 `ModeSetting` and others). Some
 names are short and general (`Mode`, `View`, `Level`, `Hex`); importing the file as a namespace
 (`import type * as colors from …`) keeps them apart from your own.

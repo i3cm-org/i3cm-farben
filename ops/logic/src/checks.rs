@@ -11,7 +11,8 @@
 //! and view.
 //!
 //! The four start-number checks list at most [`START_LISTED`] findings each, the worst ones; the
-//! summary still counts all of them and names the rest as `omitted`.
+//! summary still counts all of them and names the rest as `omitted`. They are chosen while the
+//! pairs are computed, so at most that many candidates per check are held at any time.
 
 use std::collections::BTreeMap;
 
@@ -195,6 +196,10 @@ pub struct CheckResult {
     /// the colors in the views `deut`, `prot` and `trit`, per mode; `normal` is in `resolve`
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub views: Views,
+    /// the steps of the red–yellow–green scale in the views `deut`, `prot` and `trit`, per mode,
+    /// five each from step 0 to 4 (signal schemes); `normal` is `scale[i].color` in `resolve`
+    #[serde(rename = "scaleViews", skip_serializing_if = "BTreeMap::is_empty")]
+    pub scale_views: Views,
     /// mode → view → steps around the wheel (base schemes)
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub neighbor: BTreeMap<&'static str, BTreeMap<&'static str, Steps>>,
@@ -628,8 +633,11 @@ fn start_checks(r: &mut CheckResult, res: &BaseResult, mods: &[Module], len: usi
     for check in START_CHECKS {
         r.touch(check);
     }
-    // the findings are collected in the order of the pairs and listed afterwards
+    // the values of all pairs go into `all` (counts and worst values per mode and view); the
+    // findings of a pair are handed to the selection right after the pair, which keeps at most
+    // `listed` candidates per check
     let mut all = CheckResult::new();
+    let mut chosen = StartSelection::new(listed);
     let with: Vec<(&str, usize)> = mods
         .iter()
         .filter_map(|m| {
@@ -647,11 +655,10 @@ fn start_checks(r: &mut CheckResult, res: &BaseResult, mods: &[Module], len: usi
         .iter()
         .map(|&m| (0..4).map(|v| wheel(res.mode(m), v)).collect())
         .collect();
-    // the place names the pair by index while collecting; only listed findings get the module
-    // names, so the intermediate findings stay small whatever the length of the names
+    // a candidate names its pair by index; only the listed findings get their place, with the
+    // module names, so the intermediate state stays small whatever the number and length of names
     for (i, &(_, a)) in with.iter().enumerate() {
         for (j, &(_, b)) in with.iter().enumerate().skip(i + 1) {
-            let place = format!("{i}/{j}");
             if a == b {
                 // the same number: start.same only, the other three checks drop out for the pair
                 all.add(finding(
@@ -659,82 +666,138 @@ fn start_checks(r: &mut CheckResult, res: &BaseResult, mods: &[Module], len: usi
                     Level::Warning,
                     None,
                     "normal",
-                    place,
+                    String::new(),
                     a as f64,
                     None,
                     None,
                 ));
-                continue;
+            } else {
+                let d = circular(a, b, len);
+                all.measure("start.near", None, "normal", String::new, d as f64, None);
+                let normal = Mode::BOTH
+                    .into_iter()
+                    .zip(&wheels)
+                    .map(|(m, w)| (m, VIEWS[0], delta_e(w[0][a], w[0][b])));
+                pair_finding(&mut all, "start.distance", String::new, normal);
+                let cvd = Mode::BOTH.into_iter().zip(&wheels).flat_map(|(m, w)| {
+                    (1..4).map(move |v| (m, VIEWS[v], delta_e(w[v][a], w[v][b])))
+                });
+                pair_finding(&mut all, "cvd.start", String::new, cvd);
             }
-            let d = circular(a, b, len);
-            all.measure(
-                "start.near",
-                None,
-                "normal",
-                || place.clone(),
-                d as f64,
-                None,
-            );
-            let normal = Mode::BOTH
-                .into_iter()
-                .zip(&wheels)
-                .map(|(m, w)| (m, VIEWS[0], delta_e(w[0][a], w[0][b])));
-            pair_finding(&mut all, "start.distance", || place.clone(), normal);
-            let cvd = Mode::BOTH
-                .into_iter()
-                .zip(&wheels)
-                .flat_map(|(m, w)| (1..4).map(move |v| (m, VIEWS[v], delta_e(w[v][a], w[v][b]))));
-            pair_finding(&mut all, "cvd.start", || place, cvd);
+            for f in all.findings.drain(..) {
+                chosen.offer(f, (i, j));
+            }
         }
     }
-    let name = |place: &str| {
-        let (i, j) = place.split_once('/').expect("pair index");
-        let (i, j): (usize, usize) = (i.parse().expect("index"), j.parse().expect("index"));
+    let name = |(i, j): (usize, usize)| {
         let ((na, a), (nb, b)) = (with[i], with[j]);
         format!("{na}({a})/{nb}({b})")
     };
-    list_start_findings(r, all, listed, name);
+    list_start_findings(r, all, chosen, name);
+}
+
+/// A finding of a start-number check that may be listed: the finding without its place, the pair
+/// by index and the running number of the finding over all pairs and checks.
+pub(crate) struct Candidate {
+    pub(crate) finding: Finding,
+    pub(crate) pair: (usize, usize),
+    pub(crate) seq: usize,
+}
+
+impl Candidate {
+    /// The order of listing within one check: by level, then by the rounded value (the smallest
+    /// first), then by the order of the pairs; `start.same`, which has no measured value, by the
+    /// order of the pairs only. The smaller key is the worse finding.
+    fn key(&self) -> (Level, f64, usize) {
+        let f = &self.finding;
+        let value = if f.check == "start.same" {
+            0.0
+        } else {
+            f.value
+        };
+        (f.level, value, self.seq)
+    }
+
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        let (a, b) = (self.key(), other.key());
+        a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2))
+    }
+}
+
+/// The worst findings per start-number check, at most `listed` each, chosen while the pairs are
+/// computed: a new candidate replaces the least bad one kept once the check has `listed`. The
+/// result is the same as sorting all findings of the check and taking the first `listed`.
+pub(crate) struct StartSelection {
+    listed: usize,
+    /// per check in the order of [`START_CHECKS`]
+    pub(crate) kept: [Vec<Candidate>; 4],
+    seq: usize,
+}
+
+impl StartSelection {
+    pub(crate) fn new(listed: usize) -> Self {
+        StartSelection {
+            listed,
+            kept: Default::default(),
+            seq: 0,
+        }
+    }
+
+    pub(crate) fn offer(&mut self, finding: Finding, pair: (usize, usize)) {
+        let c = Candidate {
+            finding,
+            pair,
+            seq: self.seq,
+        };
+        self.seq += 1;
+        let i = START_CHECKS
+            .iter()
+            .position(|x| *x == c.finding.check)
+            .expect("a start-number check");
+        let kept = &mut self.kept[i];
+        if kept.len() < self.listed {
+            kept.push(c);
+            return;
+        }
+        // the least bad candidate kept; a later candidate never ties with it (its seq is larger)
+        if let Some(least) = kept
+            .iter()
+            .enumerate()
+            .max_by(|(_, a), (_, b)| a.cmp(b))
+            .map(|(i, _)| i)
+            && c.cmp(&kept[least]).is_lt()
+        {
+            kept[least] = c;
+        }
+    }
 }
 
 /// Moves the start-number findings into the result: summary and worst values over all of them,
-/// in `findings` at most `listed` per check, the worst ones (by level, then rounded value, then
-/// the order of the pairs; `start.same` by the order of the pairs only), in the order of the pairs.
+/// in `findings` the chosen ones with their place, in the order of the pairs.
 fn list_start_findings(
     r: &mut CheckResult,
     all: CheckResult,
-    listed: usize,
-    name: impl Fn(&str) -> String,
+    chosen: StartSelection,
+    name: impl Fn((usize, usize)) -> String,
 ) {
     for (check, s) in all.summary {
         let into = r.summary.entry(check).or_default();
-        for w in s.worst {
-            into.worst.push(w);
-        }
+        into.violation += s.violation;
+        into.warning += s.warning;
+        into.note += s.note;
+        into.worst.extend(s.worst);
     }
-    let mut keep = vec![false; all.findings.len()];
-    for check in START_CHECKS {
-        let mut order: Vec<usize> = (0..all.findings.len())
-            .filter(|&i| all.findings[i].check == check)
-            .collect();
-        if check != "start.same" {
-            // stable: equal level and value keep the order of the pairs
-            order.sort_by(|&a, &b| {
-                let (fa, fb) = (&all.findings[a], &all.findings[b]);
-                fa.level.cmp(&fb.level).then(fa.value.total_cmp(&fb.value))
-            });
-        }
-        for &i in order.iter().take(listed) {
-            keep[i] = true;
-        }
-        let omitted = order.len().saturating_sub(listed);
-        r.summary.entry(check).or_default().omitted = omitted;
+    let mut listed: Vec<Candidate> = Vec::new();
+    for (check, kept) in START_CHECKS.into_iter().zip(chosen.kept) {
+        let s = r.summary.entry(check).or_default();
+        s.omitted = s.violation + s.warning + s.note - kept.len();
+        listed.extend(kept);
     }
-    for (mut f, k) in all.findings.into_iter().zip(keep) {
-        r.tally(&f);
-        if k {
-            f.place = name(&f.place);
-            r.findings.push(f);
-        }
+    listed.sort_by_key(|c| c.seq);
+    for c in listed {
+        let mut f = c.finding;
+        f.place = name(c.pair);
+        r.findings.push(f);
     }
 }
 
@@ -857,8 +920,13 @@ fn scale_checks(r: &mut CheckResult, scale: &ScaleResult) {
                 );
             }
         }
+        let mut sims = BTreeMap::new();
         for (vi, view) in VIEWS.into_iter().enumerate() {
             let shown: Vec<Rgb> = steps.iter().map(|x| x.view(vi)).collect();
+            if vi > 0 {
+                // the colors the two checks below measure in this view
+                sims.insert(view, shown.clone());
+            }
             // the smallest step between neighbors, the first on a tie
             let mut least: Option<(usize, f64)> = None;
             for i in 1..shown.len() {
@@ -892,5 +960,6 @@ fn scale_checks(r: &mut CheckResult, scale: &ScaleResult) {
                 ));
             }
         }
+        r.scale_views.insert(mode.name(), sims);
     }
 }

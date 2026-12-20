@@ -183,6 +183,9 @@ export interface NeighborSteps {
   at: [number, number];
 }
 
+/** The five steps of the red–yellow–green scale, step 0 (red) to 4 (green). */
+export type ScaleColors = [Hex, Hex, Hex, Hex, Hex];
+
 export interface CheckResult {
   /** id of the checked object; absent in preview */
   scheme?: string;
@@ -196,6 +199,12 @@ export interface CheckResult {
   summary: Partial<Record<CheckName, CheckSummary>>;
   /** the colors in the deficiency views, per mode: base colors or signal colors */
   views: Record<Mode, Record<DeficiencyView, Hex[]>>;
+  /**
+   * signal schemes only: the five steps of the red–yellow–green scale (step 0 to 4) as seen
+   * under color vision deficiencies, per mode, the colors `scale.step` and `scale.order` measure;
+   * the normal view is `scale[i].color` of `resolve`
+   */
+  scaleViews?: Record<Mode, Record<DeficiencyView, ScaleColors>>;
   /** base schemes only */
   neighbor?: Record<Mode, Record<View, NeighborSteps>>;
   /** only when modules were passed */

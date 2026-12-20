@@ -5,7 +5,20 @@ with the parameters as a JSON body, for example `POST /v1/modules/colors/ops/clo
 `{"source": "<id>", "title": "Our colors"}` (see the kernel's
 [REST API](https://github.com/i3cm-org/i3cm-base/blob/main/docs/developer/api.md) and
 [module operations](https://github.com/i3cm-org/i3cm-base/blob/main/docs/developer/modules.md)).
-Ids are object ids. Errors have the kernel's form, with `hint` naming the next step.
+Ids are object ids. Errors have the kernel's form, with `hint` naming the next step. Every error
+that concerns a field names it in `field` (`colors[3].l`, `modules[2].name`); where the next step
+concerns another object, `target` carries its id, which a page turns into a link. Both are fields
+of their own, not only part of the hint; the module's texts use them as the variables `$field` and
+`$target` (a text shows `$field`; `$target` is the link). Only `colors.logo_type` and
+`colors.logo_size`, which concern the file as a whole, have no `field`.
+
+`field` names a place in two notations. Reading a [`preview`](#preview) definition names entries
+of a list by their index (`colors[3].l`, `classes[0].darkLock`, `shadeRules[1].chroma`), because
+an entry that cannot be read has no name yet. Validation, which runs on entries that were read,
+names the colors and the modules by index as well (`colors[3]`, `modules[2].name`), but shade
+rules, text rows and signal classes by their name (`shadeRules.muchLighter.amount`,
+`texts.light.muted`, `classes.ok.icon`), and references of the configuration by attribute
+(`colorScheme`, `allowed[1]`).
 `dataSource` operations only read data. They return a result and write nothing.
 
 | Operation | Kind in the manifest | Works as | Parameters | Effect |
@@ -85,7 +98,7 @@ What the result contains:
 - **Signals:** each signal class gives three values: signal color, signal text and signal surface. `textFound` is `false` if the [search for the signal text](color-rules.md#signal-scheme) found no candidate; `text` is then the last candidate.
 - **`scale`:** the five steps of the [red–yellow–green scale](color-rules.md#red-yellow-green-scale), step 0 (red) to 4 (green), each with `color`, `on` (`black` or `white`, the text on `color`) and `surface`. Empty when no signal scheme is resolved. Use it only on paper or on its own surface ([user interface](ui.md#red-yellow-green-scale)).
 - **`logo`:** `{ "id": "…", "version": 1 }` for the [logo that applies](types.md#colorslogo), or `null`. The frame loads the image through the kernel's content path with the person's own read right; for a caller without `colors:reader` the value is therefore `null`.
-- **`clipped`:** lists every value whose chroma was [clipped](color-rules.md#clipping) to sRGB by more than 0.002, with its place (`where`), the target C (`cTarget`) and the actual C (`cActual`), in the order of computation: base colors, shades and `rowHover` per number, then per mode the paper and the text colors, then the signal colors per class, light before dark, then the steps of the scale, light before dark, each from step 0 to 4 (both only when a signal scheme is resolved). The places have the mode as second word: `0 light muchLighter`, `3 dark base`, `paper light`, `text dark muted`, `new dark signal`, `scale light 2`. Smaller reductions are not listed. The size of the reduction is not a field here; it is the `value` of the finding `clip.base`, `clip.shade`, `clip.text`, `clip.signal` or `clip.scale` in the [`check`](#check) result.
+- **`clipped`:** lists every value whose chroma was [clipped](color-rules.md#clipping) to sRGB by more than 0.002 (the reduction rounded to five decimals, as in the findings), with its place (`where`), the target C (`cTarget`) and the actual C (`cActual`), in the order of computation: base colors, shades and `rowHover` per number, then per mode the paper and the text colors, then the signal colors per class, light before dark, then the steps of the scale, light before dark, each from step 0 to 4 (both only when a signal scheme is resolved). The places have the mode as second word: `0 light muchLighter`, `3 dark base`, `paper light`, `text dark muted`, `new dark signal`, `scale light 2`. Smaller reductions are not listed. The size of the reduction is not a field here; it is the `value` of the finding `clip.base`, `clip.shade`, `clip.text`, `clip.signal` or `clip.scale` in the [`check`](#check) result.
 - **`calc`:** the version of the color rules ([architecture](../architecture.md#determinism)).
 - **`etag`:** changes exactly when one of the two scheme versions, the choice (tenant configuration, the person's settings), the logo, `calc` or the version of the module changes. The module version is part of it because a new version may add fields to the result (such as `scale`) without changing `calc`. A conditional HTTP request (`If-None-Match`) does not exist for operations; pass the `etag` as a parameter instead.
 
@@ -165,6 +178,7 @@ taken from the reference values of the tests. `scheme`, `version` and `link` nam
 - **`neighbor`:** for a base scheme, per mode and view the mean step, the largest step and the two numbers between which it lies.
 - **`modulesWithoutStart`:** the number of modules that name no start number.
 - **`remark`:** present with more than six active modules: color alone may no longer tell them apart; icon and name do.
+- **`scaleViews`:** signal schemes only: the five steps of the red–yellow–green scale as seen under color vision deficiencies, per mode and view (`deut`, `prot`, `trit`), step 0 to 4, for example `scaleViews.light.prot[3]`. These are the colors `scale.step` and `scale.order` measure; the `normal` view is `scale[i].color` in the `resolve` result. Absent for a base scheme.
 - **`views`:** the colors as seen under color vision deficiencies, because the browser computes nothing: per mode and view (`deut`, `prot`, `trit`) the sRGB values of the base colors in number order (base scheme) or of the signal colors in class order (signal scheme), for example `views.light.deut[0]`. The `normal` view is in the `resolve` result.
 - **`modules`:** the list `[{ name, start }]` of installed modules, at most 200 entries, each `name` at most 64 characters. Every module sets its own start number in its manifest ([start numbers](color-rules.md#start-numbers)); it is taken modulo `length`. An entry with `start: null` means "this module names no start number"; it is left out of the four start-number checks. For a signal scheme the list is checked against these limits but not evaluated; the result then has no start-number checks and no `skipped`.
 - **`skipped`:** a list, present only when something was skipped. If `modules` is not passed and the kernel does not expose start numbers to module code, the checks `start.same`, `start.near`, `start.distance` and `cvd.start` are not computed and the answer carries `"skipped": ["modules"]` rather than a false pass.
@@ -177,9 +191,29 @@ is `CheckResult` in [`i3cm/ui/resolved.ts`](../../i3cm/ui/resolved.ts) ([user in
 `preview` resolves and checks a definition that is not saved, for example to show the derived
 dark value before a lock is set.
 
-- **`definition`:** has the form of the object in the object API (the attributes of a `colors:BaseScheme` or `colors:SignalScheme`, with `type`), at most 64 KiB.
-- **Rounding:** numbers are rounded to the [precision of their type](types.md#numbers-and-precision) before computing.
-- **Validation:** the definition is validated like a saved object and rejected with the same [errors](#validate-errors). An invalid enumeration value reaches the module here, because the definition does not pass through the kernel; it gives `colors.value_enum` with the name of the field.
+- **`definition`:** a flat JSON object: `type` (`colors:BaseScheme` or `colors:SignalScheme`) and the attributes of the scheme, as the [types](types.md) name them, at most 64 KiB. The limit counts the bytes of the UTF-8 text, not characters; above it, `colors.too_large` with the field `definition`. A shortened example:
+
+  ```json
+  { "type": "colors:SignalScheme", "format": 1, "key": "my-signals", "family": "my-signals",
+    "title": "My signals", "colorModel": "oklch", "derivation": "srgb", "builtin": false,
+    "edition": 0, "origin": "<id of the source>",
+    "classes": [ { "key": "ok", "group": "green", "icon": "check", "l": "0.62",
+                   "c": "0.15", "h": "145", "darkLock": false }, "…" ],
+    "darkRule": { "add": "0.1", "min": "0.6", "max": "0.85", "cf": "0.9" },
+    "surfaceLight": "0.10", "surfaceDark": "0.06" }
+  ```
+
+  It is not the object as `GET` returns it: system fields such as `id`, `room` or a version, and nested parts, are unknown fields and refused. `origin` and `supersedes` are optional ids (strings) and do not change the computation; `null` means absent for every optional field.
+- **Reading:** the definition is read strictly. The first error wins, in this order:
+  1. Size, as above.
+  2. It must be a JSON object, each key at most once in an object; otherwise `colors.definition` with the field `definition`. A number beyond the range of a double, or nesting deeper than the JSON reader allows, is the same error.
+  3. `type` must be present as a string; a missing `type` gives `colors.definition` with the field `type`.
+  4. `format` is read before any other field and before the value of `type` is judged: a format newer than the module gives `colors.format`, even if the definition has a type name or fields this version does not know.
+  5. The value of `type`: another value than the two type names gives `colors.value_enum`.
+  6. The fields, in the order of the type: a missing required field or a value of the wrong kind (a string where a number belongs, a list where a record belongs) gives `colors.definition`, and `field` names the place, for example `shadeRules[1].chroma`. A `Decimal` may come as a string, as in the object API (digits, one point, a sign; no exponent), or as a JSON number (an exponent is allowed there).
+  7. Unknown fields are checked once an object has been read, so an unknown field in an entry of a list (`colors[3].alpha`) is reported before one on the scheme itself. Of several unknown fields of one object, the first by name is reported (`alpha` before `zeta`).
+- **Rounding:** each number is rounded to the [precision of its type](types.md#numbers-and-precision) before it is validated or computed with: L, C, amounts, chroma factors and the factors of the dark rules to five decimals, hues and the shares of the signal surface to two (halves to even, on the exact binary value). A lightness of `0.671764321` gives the result of `0.67176`. A hue that rounds to 360.00 is out of range. A value that rounds to zero is 0, never -0.
+- **Validation:** the rounded definition is validated like a saved object and rejected with the same [errors](#validate-errors). An invalid enumeration value reaches the module here, because the definition does not pass through the kernel; it gives `colors.value_enum` with the name of the field.
 - **Result:** the `resolve` result and the `check` result of the definition.
 
 ## `clone`
@@ -200,7 +234,7 @@ Check results never block a save ([decision 0008](../decisions/0008-checks-are-l
 
 | Error | When |
 |---|---|
-| `colors.builtin_readonly` | writing or deleting an object with `builtin: true` by any account other than the module's system account; and, in the room `colors`, any object with `builtin: true`, an `edition` other than 0, a `supersedes` reference or a `family` different from its `key` |
+| `colors.builtin_readonly` | writing or deleting an object with `builtin: true` by any account other than the module's system account; and, in the room `colors`, any object with `builtin: true`, an `edition` other than 0, a `supersedes` reference or a `family` different from its `key` (`field` names the first of these four) |
 | `colors.key` | `key` or `family` violates the pattern `[a-z][a-z0-9-]*` or is longer than 64 characters; for a built-in scheme, `key` is not `<family>-<edition>` |
 | `colors.length` | `length` below 6 or above 48, or not equal to the number of colors |
 | `colors.value_range` | a value outside its [range](types.md#value-ranges-and-sizes), also `min` above `max`; a built-in scheme with an `edition` below 1 (field `edition`); an `icon` that violates the pattern `[a-z][a-z0-9-]*` |
@@ -213,13 +247,13 @@ Check results never block a save ([decision 0008](../decisions/0008-checks-are-l
 | `colors.signal_icon_duplicate` | two classes with the same icon |
 | `colors.logo_type`, `colors.logo_size` | logo neither PNG nor SVG, or media type and content do not match (a PNG is recognized by the signature of its first eight bytes, whatever the media type says); or larger than 256 KiB |
 | `colors.logo_svg` | an SVG logo fails the module's [SVG check](types.md#svg-check), or its content cannot be read in the hook (`field: "syntax"`); `field` names the first finding: `syntax`, `doctype`, `element:<name>`, `attribute:<name>`, `escape`, `function`, `style`, `reference`, `count`, `depth`, `cycle` or `chain`. References in `<style>` are refused; custom properties and `var()` only in the form of the scheme's color names; a reference in an attribute counts for every element below it. The check is built in the logic crate; the hook that runs it comes with the component |
-| `colors.in_use` | deleting a scheme the tenant's configuration refers to (`colorScheme`, `allowed`, `signal`, `contrastScheme`) |
+| `colors.in_use` | deleting a scheme the tenant's configuration refers to (`colorScheme`, `allowed`, `signal`, `contrastScheme`; `field` names the first, as `allowed[<i>]` for an entry of `allowed`; `target` is the configuration, where the other scheme is to be chosen) |
 
 `checkChoice` rejects:
 
 | Error | When |
 |---|---|
-| `colors.config_scheme` | the tenant's `colorScheme` is empty or not a base scheme; an entry of `allowed` or `contrastScheme` that is not a base scheme; a `signal` that is empty or not a signal scheme |
+| `colors.config_scheme` | the tenant's `colorScheme` is empty or not a base scheme; an entry of `allowed` or `contrastScheme` that is not a base scheme; a `signal` that is empty or not a signal scheme. `field` names the reference (`allowed[<i>]` with the index of the entry), `target` the scheme of the wrong kind where there is one |
 | `colors.not_allowed` | a person's `scheme` that is neither the default nor in `allowed` |
 
 The data-source operations reject:
@@ -227,7 +261,8 @@ The data-source operations reject:
 | Error | Operation | When |
 |---|---|---|
 | `colors.format` | `resolve`, `check`, `preview` | a scheme whose `format` is newer than the module, or below 1; every format from 1 up to the module's current one is valid (see [upgrades](../operator/README.md#upgrades)) |
-| `colors.too_large` | `check`, `preview` | `definition` above 64 KiB, more than 200 entries in `modules`, or a module name in `modules` longer than 64 characters (Unicode characters, not bytes; the field names the entry) |
+| `colors.definition` | `preview` | the definition cannot be read: not a JSON object, a key given twice, a missing `type` or other missing or unknown field, or a value of the wrong kind; `field` names the place ([`preview`](#preview)) |
+| `colors.too_large` | `check`, `preview` | `definition` above 64 KiB (bytes of the UTF-8 text), more than 200 entries in `modules`, or a module name in `modules` longer than 64 characters (Unicode characters, not bytes; the field names the entry) |
 | `colors.no_access` | `resolve` | only if reading on behalf of the caller is not available (see the open question [above](#operations)): the caller may not read the chosen schemes |
 
 In addition the kernel's own errors apply: `config.exists` (a second `colors:Config`),

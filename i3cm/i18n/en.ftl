@@ -7,7 +7,9 @@
 #   signal-<class>, signal-<class>-meaning   signal classes
 #   check-<check>                            checks, with "." written as "-" (check-text-contrast)
 #   check-<check>-hint                       how to fix a finding of the check, where only one way exists
-#   error-<error>, error-<error>-hint        errors colors.<error>, with "_" written as "-"
+#   error-<error>, error-<error>-hint        errors colors.<error>, with "_" written as "-"; variables
+#                                            $field: the field of the error; $target is not shown in
+#                                            a text, the page makes a link of it
 # German texts address the reader with "du", as the frame and the kernel do.
 
 colors-module-title = Colors
@@ -138,43 +140,45 @@ check-scale-order = Lightness order of the red–yellow–green scale
 
 ## Errors
 
-error-builtin-readonly = A built-in scheme cannot be changed or deleted, and a custom scheme cannot carry the marks of a built-in one.
+error-builtin-readonly = A built-in scheme cannot be changed or deleted, and a custom scheme cannot carry the marks of a built-in one (field { $field }).
 error-builtin-readonly-hint = Clone the scheme and change the copy; in a custom scheme leave builtin false, edition 0 and supersedes empty, and keep family equal to key.
-error-key = The key or family does not fit the pattern [a-z][a-z0-9-]* with at most 64 characters, or does not match the edition.
+error-key = { $field } does not fit the pattern [a-z][a-z0-9-]* with at most 64 characters, or does not match the edition.
 error-key-hint = Choose a key of lower-case letters, digits and hyphens that starts with a letter.
 error-length = The number of colors is not between 6 and 48, or not equal to the entries of the wheel.
 error-length-hint = Use 6 to 48 colors and set the length to their number.
-error-value-range = A value lies outside its range.
-error-value-range-hint = Correct the value so that it lies within the range of its field.
-error-value-enum = A field holds a value that is not allowed.
-error-value-enum-hint = Use one of the values the field allows.
-error-text-length = A title, description or icon name is too long, or the title is empty.
-error-text-length-hint = Shorten the title, the description or the icon name, or give the scheme a title.
-error-rules = The shade rules are not exactly muchLighter, lighter, slightlyLighter, slightlyDarker, darker and muchDarker, each once, or a kind does not fit its name.
+error-value-range = The value of { $field } lies outside its range.
+error-value-range-hint = Correct { $field } so that it lies within the range of the field.
+error-value-enum = The field { $field } holds a value that is not allowed.
+error-value-enum-hint = Use one of the values { $field } allows.
+error-text-length = { $field } is too long, or the title is empty.
+error-text-length-hint = Shorten { $field }, or give the scheme a title.
+error-rules = The shade rules are not exactly muchLighter, lighter, slightlyLighter, slightlyDarker, darker and muchDarker, each once, or a kind does not fit its name ({ $field }).
 error-rules-hint = Keep each of the six shade rules once, with the kind its name says.
-error-texts = The text colors are incomplete or repeated, or the role "text" or "inverse" is set to follow the rule instead of a fixed value.
+error-texts = The text colors are incomplete or repeated, or the role "text" or "inverse" is set to follow the rule instead of a fixed value ({ $field }).
 error-texts-hint = Give each mode the roles "text", "inverse", "muted" and "disabled" once; only "muted" and "disabled" may follow the rule.
-error-lock = A lock is set without the three dark values, or dark values are set without a lock.
+error-lock = The lock of { $field } is set without the three dark values, or dark values are set without a lock.
 error-lock-hint = Set the lock together with all three dark values, or remove both.
 error-signal-classes = The signal scheme does not have exactly the 16 signal classes.
 error-signal-classes-hint = Keep every class of the scheme you cloned; change colors, groups and icons only.
-error-signal-icon-duplicate = Two signal classes have the same icon.
+error-signal-icon-duplicate = Two signal classes have the same icon ({ $field }).
 error-signal-icon-duplicate-hint = Give each class its own icon: under color vision deficiencies the icon tells the classes apart.
 error-logo-type = The logo is neither a PNG nor an SVG, or its media type does not fit its content.
 error-logo-type-hint = Upload a PNG or SVG file with the matching media type.
 error-logo-size = The logo is larger than 256 KiB.
 error-logo-size-hint = Upload a smaller file.
 error-logo-svg = The SVG logo contains something that is not allowed, such as a script, an external reference or an element outside the allowed list.
-error-logo-svg-hint = Remove the part the message names, or upload the logo as PNG.
-error-in-use = The scheme is still chosen in a configuration and cannot be deleted.
-error-in-use-hint = Choose another scheme in that configuration first.
-error-config-scheme = The configuration names no base scheme as default, no signal scheme, or a scheme of the wrong kind.
+error-logo-svg-hint = Remove { $field } from the logo, or upload the logo as PNG.
+error-in-use = The scheme is still chosen in a configuration ({ $field }) and cannot be deleted.
+error-in-use-hint = Choose another scheme for { $field } in the configuration first.
+error-config-scheme = The configuration names no base scheme as default, no signal scheme, or a scheme of the wrong kind ({ $field }).
 error-config-scheme-hint = Use base schemes as default, alternatives and contrast scheme, and a signal scheme as signal scheme.
 error-not-allowed = The chosen scheme is neither the default nor one of the allowed alternatives.
 error-not-allowed-hint = Choose the default scheme or one of the allowed alternatives.
 error-format = The scheme has a data format newer than this version of the module.
 error-format-hint = Update the module to a version that reads this format.
-error-too-large = The input is too large.
+error-definition = The definition cannot be read as a scheme (at { $field }): it is not a JSON object, or a field is missing, unknown or has a value of the wrong kind.
+error-definition-hint = Check { $field }: a definition is a JSON object with type and the attributes of a base or signal scheme, every required field once, each value of the kind its field takes, and no field the type does not have.
+error-too-large = The input is too large ({ $field }).
 error-too-large-hint = Send a smaller definition, fewer modules or shorter module names.
 error-no-access = The chosen schemes cannot be read.
 error-no-access-hint = Ask a tenant administrator for the profile colors:reader.

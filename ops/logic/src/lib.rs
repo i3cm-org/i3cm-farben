@@ -3,6 +3,8 @@
 //! - [`resolve`] computes the final values of a base scheme and, optionally, a signal scheme with
 //!   its red–yellow–green scale for light and dark mode, in the form of the operation `resolve`.
 //! - [`check_base`] and [`check_signal`] give the findings of the operation `check`.
+//! - [`read_definition`] reads the definition of `preview`: strictly, rounded to the precision of
+//!   its types, and validated.
 //! - [`rules`] holds structural validation, cloning and the effective choice.
 //! - [`svg`] checks an SVG logo against an allow list ([`validate_logo_svg`]).
 //!
@@ -17,6 +19,7 @@
 pub mod base;
 pub mod checks;
 pub mod color;
+pub mod definition;
 pub mod model;
 pub mod num;
 pub mod rules;
@@ -28,6 +31,7 @@ use serde::Serialize;
 
 pub use base::{BaseResult, Clip, ClipKind, Mode, resolve_base};
 pub use checks::{CheckResult, Finding, Level, Module};
+pub use definition::read_definition;
 pub use model::{BaseScheme, CALC, FORMAT, Scheme, SignalScheme, builtin, builtin_family};
 pub use rules::{Error, validate};
 pub use scale::{ScaleResult, resolve_scale};
@@ -310,7 +314,7 @@ pub fn resolve_json(base: &BaseScheme, signal: Option<&SignalScheme>) -> Result<
 /// Findings of a base scheme; `modules: None` skips the start-number checks.
 ///
 /// Checks the number of modules and the length of their names. The size of a definition
-/// (`preview`) is checked by the caller, which has the bytes, with [`rules::validate_size`].
+/// (`preview`) is checked where it is read, by [`read_definition`].
 pub fn check_base(base: &BaseScheme, modules: Option<&[Module]>) -> Result<CheckResult, Error> {
     rules::validate_base(base)?;
     if let Some(m) = modules {

@@ -10,8 +10,15 @@ use crate::rules::{Error, validate_base};
 pub const TEXT_MIN: f64 = 4.5;
 /// Disabled text against paper.
 pub const DISABLED_MIN: f64 = 3.0;
-/// Reductions of chroma up to this amount are not reported.
+/// Reductions of chroma up to this amount are not reported; compared with the reduction rounded to
+/// five decimals, as it appears in results.
 pub const CLIP_REPORT: f64 = 0.002;
+
+/// Whether a reduction of chroma is reported: rounded to five decimals, above [`CLIP_REPORT`].
+/// The same threshold decides `clipped` in `resolve`, the findings and the worst values of `check`.
+pub fn clip_reported(cut: f64) -> bool {
+    round_to(cut, 5) > CLIP_REPORT
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -88,7 +95,8 @@ pub struct Clip {
 }
 
 impl Clip {
-    /// The clipping of a color, if the reduction of chroma is above the reporting limit.
+    /// The clipping of a color, if the reduction of chroma, rounded to five decimals, is above the
+    /// reporting limit ([`clip_reported`]).
     pub(crate) fn of(
         kind: ClipKind,
         mode: Mode,
@@ -96,7 +104,7 @@ impl Clip {
         m: &Mapped,
         place: impl FnOnce() -> String,
     ) -> Option<Clip> {
-        (m.cut > CLIP_REPORT).then(|| Clip {
+        clip_reported(m.cut).then(|| Clip {
             place: place(),
             kind,
             mode,
@@ -265,7 +273,7 @@ fn entry(
     let l = l.clamp(0.0, 1.0);
     let mapped = oklch_to_rgb(l, c, h);
     let Mapped { rgb, c: c_ok, cut } = mapped;
-    let reported = cut > CLIP_REPORT;
+    let reported = clip_reported(cut);
     clips.extend(Clip::of(kind, mode, c, &mapped, place));
     Entry {
         oklch: [r5(l), r5(c_ok), round_hue(h)],

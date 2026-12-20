@@ -915,6 +915,33 @@ fn compare_signal(key: &str, file: &str) {
             );
         }
     }
+    // the scale in the deficiency views (`scaleViews`): per mode and view the five simulated
+    // colors of the reference, which scale.step and scale.order measure
+    d.keys(
+        "scaleViews",
+        &serde_json::json!(chk.scale_views),
+        &["light", "dark"],
+    );
+    for mode in Mode::BOTH {
+        let m = mode.name();
+        for view in VIEWS {
+            let got = chk.scale_views[m].get(view).cloned().unwrap_or_default();
+            let want = &r["scale"]["steps"][m];
+            d.len(&format!("scaleViews {m} {view}"), want, got.len());
+            for (i, c) in got.iter().enumerate() {
+                d.hex(
+                    &format!("scaleViews {m} {view} {i}"),
+                    *c,
+                    &want[i]["sim"][view],
+                );
+            }
+        }
+        d.keys(
+            &format!("scaleViews {m}"),
+            &serde_json::json!(chk.scale_views[m]),
+            &VIEWS,
+        );
+    }
     // nearest pairs and number of pairs below the warning threshold, per view
     let index = |key: &str| res.iter().position(|k| k.key == key).expect("class key");
     let sig_views = [
