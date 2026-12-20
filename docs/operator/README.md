@@ -4,8 +4,9 @@
 
 `colors` is a mandatory module. It is part of the module set of an i3cm image and is active in
 every tenant. There is nothing to install separately and nothing to activate. Since 0.8.0 its
-package carries the WebAssembly component with the lifecycle hook `setup`; the other operations
-and hooks and the content of the pages follow (see the [status](../../README.md)). Until the pages
+package carries the WebAssembly component with the lifecycle hook `setup`, and since 0.9.0 the
+operations `check`, `preview` and `clone`; `resolve`, the hooks on saving and the content of the
+pages follow (see the [status](../../README.md)). Until the pages
 have content, the package goes into no image.
 
 | Need | Value |

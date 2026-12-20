@@ -115,7 +115,8 @@ Mapping a value to a step needs no color computation. The browser code will offe
 ## TypeScript types
 
 [`i3cm/ui/resolved.ts`](../../i3cm/ui/resolved.ts) declares the shape of the
-[`resolve`](operations.md#resolve) and [`check`](operations.md#check) results, without imports.
+[`resolve`](operations.md#resolve), [`check`](operations.md#check),
+[`preview`](operations.md#preview) and [`clone`](operations.md#clone) results, without imports.
 The frame and other modules can import these types.
 
 | Type | What |
@@ -124,7 +125,9 @@ The frame and other modules can import these types.
 | `ResolvedScheme` | what `resolve` answers: `ResolvedValues` with `etag`, `mode`, `logo` and `id` and `version` of both schemes |
 | `ResolveUnchanged` | the answer `{ etag, unchanged: true }` to a call whose `etag` still holds |
 | `ResolveResult` | `ResolvedScheme` or `ResolveUnchanged`; tell them apart by the field `unchanged` |
-| `CheckResult` | what `check` answers; `check` in a finding is one of the 23 names of `CheckName`; a signal scheme's result carries the scale in the deficiency views as `scaleViews`, five colors (`ScaleColors`) per mode and view |
+| `CheckResult` | what `check` answers; `check` in a finding is one of the 23 names of `CheckName`; a signal scheme's result carries the scale in the deficiency views as `scaleViews`, five colors (`ScaleColors`) per mode and view, and the base scheme it was checked on as `base` (`SchemeRef`, `{ id, version }`) |
+| `PreviewResult` | what `preview` answers: `resolve` (`ResolvedValues`) and `check` (`CheckResult` without `scheme`, `version` and `link`) |
+| `CloneResult` | what `clone` answers: `id`, `key` and `link` of the copy |
 
 The parts are exported too (`Finding`, `CheckSummary`, `CheckName`, `ResolvedMode`,
 `ResolvedColor`, `ResolvedSignal`, `ResolvedScaleStep`, `ScaleText`, `ScaleColors`, `ResolvedText`, `ClipEntry`,
@@ -135,6 +138,22 @@ names are short and general (`Mode`, `View`, `Level`, `Hex`); importing the file
 A new check is a new name in `CheckName`: code that switches over the names needs a default
 branch. CI checks every snapshot of the library (`ops/logic/tests/snapshot/`, `check-*.json` and
 `resolve-*.json`) against these types, and rejects altered copies of them
-([`test/ui/`](../../test/ui)). The fields the runtime component adds (`etag`, `mode`, `logo`,
-ids and versions in the resolve result, and `scheme`, `version` and `link` in the check result)
-are not built yet.
+([`test/ui/`](../../test/ui)). The fields the runtime component adds to the check result
+(`scheme`, `version`, `link`, `base`) are built; those of the resolve result (`etag`, `mode`,
+`logo`, ids and versions) come with `resolve`.
+
+## Pages and operations
+
+The pages call the operations as the person who opens them; their content comes with the
+browser code, which is not built yet. What they are to call:
+
+- `main` checks each scheme with [`check`](operations.md#check) and shows the findings with the
+  colors of `views` and `scaleViews`. It passes no `modules`: the operation reads the active
+  modules itself. It checks the tenant's signal scheme once more against the paper of every
+  custom base scheme (`check` with `base`), and links a finding to the scheme in `link` and to
+  the paper in `base`. While a scheme is being edited it shows the values and findings of the
+  unsaved state with [`preview`](operations.md#preview), for example the derived dark value
+  before a lock is set. Its button for a copy calls [`clone`](operations.md#clone) and opens the
+  copy through `link`.
+- `choice` and `tenant` show the schemes a person or the tenant may choose; they call `check`
+  where they show findings, and `resolve` for the colors themselves.

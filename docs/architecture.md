@@ -2,8 +2,9 @@
 
 This page describes the target design. Implemented so far are the logic crate with all color
 rules, checks and the built-in schemes, the declarative part (types, manifest, view, texts,
-page declarations, operations, hooks), and the runtime component with the lifecycle hook `setup`;
-the other operations and hooks and the content of the pages follow ([status](README.md)). The
+page declarations, operations, hooks), and the runtime component with the operations `check`,
+`preview` and `clone` and the lifecycle hook `setup`; `resolve`, the hooks on saving and the
+content of the pages follow ([status](README.md)). The
 sections below say where this matters.
 
 ## Parts and who does what
@@ -39,7 +40,7 @@ i3cm/                 declarative part, compiled by typecat
   aspects/colors.ts   the view schemes
   ui/colors.html      templates of the pages main, choice and tenant
   ui/colors.ts        browser code: calls resolve, hands the result to the frame
-  ui/resolved.ts      TypeScript types of the resolve and check results
+  ui/resolved.ts      TypeScript types of the resolve, check, preview and clone results
   i18n/de.ftl, en.ftl texts
 ops/                  Rust workspace
   logic/              pure Rust, no host calls: all color rules and checks
@@ -49,6 +50,9 @@ ops/                  Rust workspace
   component/          WebAssembly component (wasm32-wasip2) for the kernel's module world
     src/host.rs       the host functions as a trait; the binding to the kernel in src/lib.rs
     src/setup.rs      the lifecycle hook setup
+    src/check.rs      the data sources check and preview
+    src/clone.rs      the operation clone
+    src/read.rs       reading as the caller: parameters, stored schemes, the tenant's default, modules
     src/fake.rs       a fake kernel for the unit tests of the flows
   wit/module.wit      the kernel's WIT world i3cm:module@0.12.0, pinned with its checksum
 test/ui/              type check of i3cm/ui/resolved.ts against the snapshots (TypeScript)
@@ -62,8 +66,10 @@ operation's name. The flows of the component (which host function runs in which 
 which account) are written against a trait `Host` with one method per host function. In the
 component the WIT binding implements it and does nothing else; natively the unit tests run the
 flows against a fake kernel that records every call and the account that made it, and that
-fails where the kernel fails (orders all or nothing, the checks at the end of an order, links
-checked against the types, reads limited to what the account may read)
+fails where the kernel fails (all `order` calls of an operation in one open order, all or
+nothing; the checks at the end of the operation's order, with the keys an `order` call shares
+with other objects reported as `conflicts`; links checked against the types; reads limited to
+what the account may read; no writes in a data source; the module list of `modules()`)
 ([decision 0023](decisions/0023-pinned-wit-file-and-fake-host.md)). The version of the module is
 one value: the Cargo workspace, `version` in `i3cm/module.ts` and the release tag, compared in
 CI.
@@ -72,11 +78,13 @@ CI.
 [SVG logo check](developer/types.md#svg-check), the reading of a `preview` definition
 ([`read_definition`](developer/operations.md#preview)),
 `i3cm/ui/resolved.ts` with its type check in `test/ui/`, the declarative part of `i3cm/`
-(manifest, types, view, texts, page templates without content, the operation `setup` with its
-hooks), checked by `typecat` in CI, and `ops/component/` with the lifecycle hook
+(manifest, types, view, texts, page templates without content, the operations with the hooks of
+`setup`), checked by `typecat` in CI, and `ops/component/` with the operations
+[`check`](developer/operations.md#check), [`preview`](developer/operations.md#preview) and
+[`clone`](developer/operations.md#clone), the lifecycle hook
 [`setup`](developer/operations.md#setup) and the [error form](developer/operations.md#error-form).
-The operations `resolve`, `check`, `preview` and `clone`, the hooks `validate` and
-`checkChoice`, `i3cm/ui/colors.ts` and the content of the pages follow.
+The operation `resolve`, the hooks `validate` and `checkChoice`, `i3cm/ui/colors.ts` and the
+content of the pages follow.
 
 ## Data flow
 
