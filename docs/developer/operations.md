@@ -415,13 +415,28 @@ versions) on the schemes in `colors-builtin` and nowhere else, so the kernel's a
 `may(id, "history")` says whether a scheme lies there. Where a view does name rooms, they decide,
 also over `may`: a tenant administrator reads rooms and holds `history` everywhere.
 
-The module relies on an invariant of its manifest: no profile grants `history` on a scheme type
-(or on `*`) outside `colors-builtin`, directly or through `includes`; a test of the component
-guards it. If a tenant grants `history` in `colors` by other means to an account that cannot read
-rooms, that account's `check` and `preview` cannot tell the rooms apart and may take a frozen
-built-in scheme in `colors` for an edition; for accounts that read rooms, the rooms still decide.
-A scheme in `colors` never counts, whatever its key, family, `builtin` or freezing: not one a
-designer made, and not one an account with rights beyond the module's profiles froze there.
+The rule rests on one invariant: no profile grants `history` on a scheme type (or on `*`) in the
+room `colors` to an account that cannot read the room itself. The module's profiles keep it (no
+profile grants `history` on a scheme type or `*` outside `colors-builtin`, directly or through
+`includes`, and none grants a right on `base:Room`; a test of the component guards both), and so
+does every profile of the kernel (the guardian role holds `history` everywhere, and is always told
+the rooms). A profile of another module, or a right a tenant grants by other means, that broke it
+would make a scheme frozen in `colors` with `builtin: true` count as an edition for its holders:
+their `check` and `preview` could take it as the newest edition of its family, and, held by the
+system account, `setup` would name unfrozen built-in schemes in `colors` under `unfrozen`. For
+accounts that read rooms, the rooms still decide. Under the invariant a scheme in `colors` never
+counts, whatever its key, family, `builtin` or freezing: not one a designer made, and not one an
+account with rights beyond the module's profiles froze there.
+
+Two further limits, both failing closed (a built-in scheme then counts as a custom one, or the
+check answers `colors.no_access`):
+
+- A view names only the rooms the caller may read, and a list that is not empty is taken as
+  complete. A built-in scheme that is also placed in another room is told only by callers who can
+  read `colors-builtin` or none of its rooms.
+- A `block` on `history` (or on `*`) for an account makes `may` answer `false` everywhere: no
+  edition is recognised for it. The hint of `colors.no_access` (ask for `colors:reader`) does not
+  help then; the block has to be lifted.
 
 The system account works with the profile `colors:keeper` and what it includes: `create`,
 `write` and `freeze` on `colors:Scheme`, `colors:BaseScheme` and `colors:SignalScheme` in
@@ -455,8 +470,8 @@ How it runs, in this order:
 1. `rooms()` gives the ids of the rooms `colors` and `colors-builtin`.
 2. A paged query (`where: "builtin = true"`, following `next` to the last page) reads the schemes
    with `builtin: true`, and for each one whose view names no rooms `may(id, "history")` tells
-   whether it lies in `colors-builtin`; the frozen ones there are the editions, per family the one with the highest
-   `edition` is the tenant's newest. (The filter could also ask for `_frozen = true`; it does not,
+   whether it lies in `colors-builtin`; the frozen ones there are the editions, per family the
+   one with the highest `edition` is the tenant's newest. (The filter could also ask for `_frozen = true`; it does not,
    so that unfrozen built-in objects in `colors-builtin` can be named.) An edition without a
    readable `key`, `family` or `edition` stops the run with `colors.kernel_answer`, contradictory
    editions with `colors.builtin_conflict`, instead of being passed over.
@@ -469,8 +484,8 @@ How it runs, in this order:
 
 Two states it does not repair, and says so:
 
-- **Key taken.** If an unfrozen built-in object in `colors-builtin` already holds the key of the edition to create, the edition is not created and the
-  answer names it under `skipped` with the reason `key taken`. If that leaves a family of the
+- **Key taken.** If an unfrozen built-in object in `colors-builtin` already holds the key of the
+  edition to create, the edition is not created and the answer names it under `skipped` with the reason `key taken`. If that leaves a family of the
   configuration without any edition and the tenant has no configuration yet, `setup` refuses
   with `colors.builtin_missing` rather than create a configuration with a reference missing.
 - **Not frozen.** A built-in scheme in `colors-builtin` that is not frozen (no version of the

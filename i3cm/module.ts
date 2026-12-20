@@ -25,7 +25,8 @@ export const profiles: ProfileDef[] = [
    * and only there, also tells the module code that a scheme lies in colors-builtin: the kernel
    * names rooms in a view only to an account that may read the room, and no profile of the module
    * grants that, nor `history` in colors (all profiles include this one, the module's own account
-   * too). */
+   * too). Do not grant `history` on schemes in colors without changing how the code tells the room
+   * (`lies_in` in ops/component/src/setup.rs); a test of the component guards this. */
   { name: "reader", assign: "person", rights: [
     { sign: "+", art: ["read"], types: ["colors:Scheme", "colors:BaseScheme", "colors:SignalScheme", "colors:Config", "base:ModuleConfig"], room: "colors" },
     { sign: "+", art: ["read", "history"], types: ["colors:Scheme", "colors:BaseScheme", "colors:SignalScheme"], room: "colors-builtin" } ] },

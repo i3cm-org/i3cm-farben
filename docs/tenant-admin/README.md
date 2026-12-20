@@ -58,6 +58,11 @@ creates and freezes the built-in schemes on activation and upgrade
 right outside the module's two rooms. Nobody else can change them, not even a tenant
 administrator.
 
+Do not grant `history` on schemes in the room `colors` by other means to anyone who cannot read
+the room: the module tells a built-in scheme by that right, and such an account could take a
+scheme frozen in `colors` for a built-in one
+([what counts as an edition](../developer/operations.md#setup)).
+
 Every account of the tenant needs the values of the chosen scheme. Until the kernel can give
 every account a profile of a mandatory module automatically,
 [`resolve`](../developer/operations.md#resolve) reads the tenant's chosen schemes on behalf of
