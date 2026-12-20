@@ -288,7 +288,7 @@ pub fn frozen(view: &Value) -> bool {
 }
 
 /// The scheme type an object view names explicitly, if it is a scheme.
-fn scheme_type(view: &Value) -> Option<&'static str> {
+pub fn scheme_type(view: &Value) -> Option<&'static str> {
     view.get("types")
         .and_then(Value::as_array)
         .into_iter()

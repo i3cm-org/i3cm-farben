@@ -64,6 +64,14 @@ pub fn read_definition(text: &str) -> Result<Scheme, Error> {
     Ok(scheme)
 }
 
+/// Reads a stored scheme: a flat object of `type` and the attributes, in the form
+/// [`read_definition`] takes, without its size limit and without validating. Steps 3 to 5 of
+/// [`read_definition`] apply with the same errors. The hook `validate` reads the end state of an
+/// object this way and checks the marks of a built-in scheme before it validates the values.
+pub fn read_stored(map: &Map<String, Value>) -> Result<Scheme, Error> {
+    read_scheme(map)
+}
+
 /// A JSON value read like [`serde_json::Value`], except that a key given twice in one object is
 /// an error instead of the last one counting. The depth limit of `serde_json` applies.
 struct Strict(Value);

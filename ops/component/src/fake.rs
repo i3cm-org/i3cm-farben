@@ -74,8 +74,26 @@
 //!   no person (the carrier after `impersonate`, the [`AGENT`]), `settings.not_requested` (409) with
 //!   [`State::not_requested`] (code outside a request of the person).
 //!
-//! Host functions that no flow uses yet (`content`) are not modelled: they panic, so the step that
-//! first needs one has to model it against the kernel.
+//! - **Hooks.** The hooks of `i3cm/module.ts` on types (`create`, `update`, `delete`, `content`)
+//!   run as the kernel runs them ([`manifest_hooks`]; [`State::hooks`] switches them off for a
+//!   test). Phase `before` runs inside the `order` call before the operation, before its rights
+//!   and frozen checks, in the identity of the writing handle, on the state the call has reached.
+//!   Phase `commit` runs in [`Fake::end`], once per operation and object, in the identity of the
+//!   handle the operation ended on (the identity of the order), on the end state, before the checks
+//!   at the end of the order; `triggers` lists every event. A hook's handle only reads (`order` is
+//!   refused with `module.read_only`, reason `hook`); its calls are logged in
+//!   [`State::hook_calls`], apart from the operation's own. A refusing hook aborts the order, with
+//!   `params.hook` added as the kernel adds it. A write left out at a frozen object in a lifecycle
+//!   order runs no hook.
+//! - **Content.** An order writes content with `{"op": "content", "id", "mediaType", "filename"?,
+//!   "base64"}` (the kernel's inline form; tickets are not modelled), with `write` on the object
+//!   (a logo takes it from its scheme). The media type is stored as the kernel stores it (lower
+//!   case, without parameters, empty as `application/octet-stream`). A view of a `colors:Logo`
+//!   names `content` as `{"mediaType", "size", "filename"}` or `null` (no `sha256`); `content(id)`
+//!   answers the bytes with `read` on the object, `rights.denied` (404) without, `content.none`
+//!   (404) for an object without content, `module.content_too_large` above 16 MiB, and fails as
+//!   [`State::failures`] says under `"content"`. Linking a logo to its scheme needs `write` on the
+//!   scheme, not on the logo (the manifest's reading of `@partOf @inheritsRights`).
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -219,6 +237,8 @@ pub struct Obj {
     pub links: BTreeMap<String, Vec<String>>,
     pub frozen: bool,
     pub version: u64,
+    /// media type (stored form) and bytes of the content
+    pub content: Option<(String, Vec<u8>)>,
 }
 
 /// What the order calls change; copied for each call and kept only on success.
@@ -228,6 +248,8 @@ pub struct Store {
     pub frozen_skipped: u32,
     next: u64,
     txn: u64,
+    /// events of the open order for hooks of phase `commit`: object, event, explicit type
+    pub events: Vec<(String, String, String)>,
 }
 
 #[derive(Default)]
@@ -260,6 +282,135 @@ pub struct State {
     pub extra_rights: Vec<(String, Right)>,
     /// the code runs outside a request of the person (a schedule, a generator)
     pub not_requested: bool,
+    /// the hooks of the manifest run (on in [`Fake::tenant`])
+    pub hooks: bool,
+    /// a hook runs: its handle only reads, and its calls go to `hook_calls`
+    pub in_hook: bool,
+    /// the calls hooks made
+    pub hook_calls: Vec<Call>,
+}
+
+/// A hook of the manifest on a type: type, event, phase, operation.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HookEntry {
+    pub ty: String,
+    pub on: String,
+    pub phase: String,
+    pub op: String,
+}
+
+/// The value of `key: "…"` in a line of the manifest.
+fn string_in(line: &str, key: &str) -> Option<String> {
+    line.split(&format!("{key}: \""))
+        .nth(1)
+        .and_then(|r| r.split('"').next())
+        .map(str::to_string)
+}
+
+/// The hooks on types of `i3cm/module.ts` (lines with `type:`), comments ignored; a hook is read
+/// from one line, its phase `after` when none is given.
+pub fn manifest_hooks() -> Vec<HookEntry> {
+    let manifest = without_comments(include_str!("../../../i3cm/module.ts"));
+    let section = manifest
+        .split("export const hooks")
+        .nth(1)
+        .and_then(|s| s.split("\n];").next())
+        .unwrap_or_default()
+        .to_string();
+    section
+        .lines()
+        .filter_map(|l| {
+            Some(HookEntry {
+                ty: string_in(l, "type")?,
+                on: string_in(l, "on")?,
+                phase: string_in(l, "phase").unwrap_or_else(|| "after".into()),
+                op: string_in(l, "op")?,
+            })
+        })
+        .collect()
+}
+
+/// The hooks of the manifest for event `on` in `phase` on an object of type `ty`.
+pub fn hooks_for(on: &str, phase: &str, ty: &str) -> Vec<HookEntry> {
+    manifest_hooks()
+        .into_iter()
+        .filter(|h| h.on == on && h.phase == phase && is_a(ty, &h.ty))
+        .collect()
+}
+
+/// The media type as the kernel stores it: lower case, without parameters, empty as
+/// `application/octet-stream`.
+pub fn stored_media_type(m: &str) -> String {
+    let base = m
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if base.is_empty() {
+        "application/octet-stream".into()
+    } else {
+        base
+    }
+}
+
+/// The most bytes of content module code reads in one call (`MAX_MODULE_CONTENT`).
+pub const MAX_MODULE_CONTENT: usize = 16 << 20;
+
+/// Standard base64 with padding, as the kernel decodes `base64` of a content operation.
+pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
+    let value = |c: u8| -> Option<u32> {
+        Some(match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        } as u32)
+    };
+    let bytes = text.as_bytes();
+    if !bytes.len().is_multiple_of(4) {
+        return None;
+    }
+    let mut out = Vec::new();
+    for (i, chunk) in bytes.chunks(4).enumerate() {
+        let last = i + 1 == bytes.len() / 4;
+        let pad = chunk.iter().rev().take_while(|c| **c == b'=').count();
+        if pad > 2 || (pad > 0 && !last) {
+            return None;
+        }
+        let mut n = 0u32;
+        for c in &chunk[..4 - pad] {
+            n = (n << 6) | value(*c)?;
+        }
+        n <<= 6 * pad as u32;
+        let got = [(n >> 16) as u8, (n >> 8) as u8, n as u8];
+        out.extend_from_slice(&got[..3 - pad]);
+    }
+    Some(out)
+}
+
+/// Standard base64 with padding, for tests that write content.
+pub fn base64_encode(bytes: &[u8]) -> String {
+    const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(A[((n >> (18 - 6 * i)) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }
 
 /// A right of a profile: arts on types at a room path (`root`, `colors`, `colors-builtin`).
@@ -958,6 +1109,14 @@ impl Store {
             "types": [{ "type": o.ty, "implied": false }],
             "parts": parts, "frozen": o.frozen, "_version": o.version,
         });
+        if o.ty == "colors:Logo" {
+            v["content"] = match &o.content {
+                Some((mt, bytes)) => {
+                    json!({ "mediaType": mt, "size": bytes.len(), "filename": null })
+                }
+                None => Value::Null,
+            };
+        }
         if let Some(rights) = references {
             let mut references = Map::new();
             let mut cut = Vec::new();
@@ -1099,6 +1258,7 @@ impl Fake {
             state: Rc::new(RefCell::new(State {
                 may_impersonate: true,
                 lifecycle: true,
+                hooks: true,
                 modules: json!([
                     { "name": "base", "active": true, "mandatory": true, "color": null },
                     { "name": "tasks", "active": true, "mandatory": true, "color": { "start": 1 } },
@@ -1112,11 +1272,65 @@ impl Fake {
     }
 
     fn log(&self, function: &'static str, arg: impl Into<String>) {
-        self.state.borrow_mut().calls.push(Call {
+        let call = Call {
             who: self.me.clone(),
             function,
             arg: arg.into(),
-        });
+        };
+        let mut s = self.state.borrow_mut();
+        if s.in_hook {
+            s.hook_calls.push(call);
+        } else {
+            s.calls.push(call);
+        }
+    }
+
+    /// Runs hook operation `op` as `me` on a read-only handle; a refusal carries `params.hook`.
+    fn run_hook(&self, me: &str, op: &str, params: Value) -> Result<(), String> {
+        let was = std::mem::replace(&mut self.state.borrow_mut().in_hook, true);
+        let r = crate::run(&self.as_(me), op, &params.to_string());
+        self.state.borrow_mut().in_hook = was;
+        r.map(|_| ())
+            .map_err(|e| match serde_json::from_str::<Value>(&e) {
+                Ok(mut v) if v.is_object() => {
+                    if !v["params"].is_object() {
+                        v["params"] = json!({});
+                    }
+                    v["params"]["hook"] = json!(format!("colors:{op}"));
+                    v.to_string()
+                }
+                _ => e,
+            })
+    }
+
+    /// The hooks of phase `commit` for the events of an order, as the kernel notes them: once per
+    /// operation and object, in the order of their first event, every event in `triggers`.
+    fn commit_hooks(&self, me: &str, store: &Store) -> Result<(), String> {
+        let mut noted: Vec<(String, String, Value)> = Vec::new();
+        for (id, on, ty) in &store.events {
+            let mut seen: Vec<(String, String)> = Vec::new();
+            for h in hooks_for(on, "commit", ty) {
+                if seen.contains(&(h.op.clone(), h.ty.clone())) {
+                    continue;
+                }
+                seen.push((h.op.clone(), h.ty.clone()));
+                let p = json!({ "phase": "commit", "on": on, "type": h.ty, "id": id, "textType": null });
+                match noted.iter_mut().find(|(op, i, _)| *op == h.op && i == id) {
+                    Some((_, _, params)) => {
+                        params["triggers"].as_array_mut().expect("triggers").push(p)
+                    }
+                    None => {
+                        let mut params = p.clone();
+                        params["triggers"] = json!([p]);
+                        noted.push((h.op.clone(), id.clone(), params));
+                    }
+                }
+            }
+        }
+        for (op, _, params) in noted {
+            self.run_hook(me, &op, params)?;
+        }
+        Ok(())
     }
 
     /// Puts an object into the tenant directly, without hooks or checks.
@@ -1136,6 +1350,7 @@ impl Fake {
                 links: BTreeMap::new(),
                 frozen,
                 version,
+                content: None,
             },
         );
         id
@@ -1200,7 +1415,15 @@ impl Fake {
         if let Some(e) = aborted {
             return Err(e);
         }
-        if let Some(store) = open {
+        if let Some(mut store) = open {
+            if self.state.borrow().hooks {
+                // the hooks read the end state of the open order
+                self.state.borrow_mut().open = Some(store.clone());
+                let r = self.commit_hooks(&self.me, &store);
+                self.state.borrow_mut().open = None;
+                r?;
+            }
+            store.events.clear();
             store.check_end(store.txn)?;
             self.state.borrow_mut().store = store;
         }
@@ -1289,8 +1512,11 @@ impl Fake {
                             links: BTreeMap::new(),
                             frozen: false,
                             version: txn,
+                            content: None,
                         },
                     );
+                    s.events
+                        .push((id.clone(), "create".into(), s.objects[&id].ty.clone()));
                     written.push(id.clone());
                     local.insert(op["ref"].as_str().unwrap_or_default().into(), id);
                 }
@@ -1324,7 +1550,13 @@ impl Fake {
                             json!({ "reference": name, "from": f.ty, "to": t.ty }),
                         ));
                     }
-                    if !may(&rights, "write", &f.ty, &f.room) {
+                    // a logo is linked to its scheme with write on the scheme (its whole)
+                    let writes = if name == "colors:Logo.scheme" {
+                        s.can(&rights, "write", &to)
+                    } else {
+                        may(&rights, "write", &f.ty, &f.room)
+                    };
+                    if !writes {
                         return Err(denied("write", &from));
                     }
                     if s.frozen(&from, lifecycle)? {
@@ -1374,12 +1606,28 @@ impl Fake {
                         };
                     }
                     o.version = txn;
+                    s.events.push((id.clone(), "update".into(), ty));
                     written.push(id);
                 }
                 "delete" => {
                     let id = resolve(&local, &op["id"]);
                     let o = s.objects.get(&id).ok_or_else(|| not_found(&id))?;
                     let (room, ty) = (o.room.clone(), o.ty.clone());
+                    // hooks before the operation, before its rights and frozen checks, on the
+                    // state this call has reached
+                    if self.state.borrow().hooks {
+                        let hooks = hooks_for("delete", "before", &ty);
+                        if !hooks.is_empty() {
+                            self.state.borrow_mut().open = Some(s.clone());
+                        }
+                        for h in hooks {
+                            let params = json!({
+                                "phase": "before", "on": "delete", "type": h.ty, "id": id,
+                                "textType": null, "deleted": false, "op": op,
+                            });
+                            self.run_hook(&self.me, &h.op, params)?;
+                        }
+                    }
                     if !may(&rights, "delete", &ty, &room) {
                         return Err(denied("delete", &id));
                     }
@@ -1392,6 +1640,31 @@ impl Fake {
                             ts.retain(|t| *t != id);
                         }
                     }
+                }
+                "content" => {
+                    let id = resolve(&local, &op["id"]);
+                    if !s.objects.contains_key(&id) {
+                        return Err(not_found(&id));
+                    }
+                    let data = op["base64"]
+                        .as_str()
+                        .ok_or_else(|| kernel_error("content.source", 400, json!({})))?;
+                    let data = base64_decode(data)
+                        .ok_or_else(|| kernel_error("content.bad_base64", 400, json!({})))?;
+                    let mt = op["mediaType"].as_str().ok_or_else(|| {
+                        kernel_error("content.media_type_missing", 400, json!({}))
+                    })?;
+                    if !s.can(&rights, "write", &id) {
+                        return Err(denied("write", &id));
+                    }
+                    if s.frozen(&id, lifecycle)? {
+                        continue;
+                    }
+                    let o = s.objects.get_mut(&id).expect("object");
+                    o.content = Some((stored_media_type(mt), data));
+                    o.version = txn;
+                    let ty = o.ty.clone();
+                    s.events.push((id.clone(), "content".into(), ty));
                 }
                 "freeze" => {
                     let id = resolve(&local, &op["id"]);
@@ -1555,6 +1828,10 @@ impl Host for Fake {
             let e = kernel_error("module.read_only", 400, json!({ "reason": "data source" }));
             return Err(self.abort(e));
         }
+        if self.state.borrow().in_hook {
+            let e = kernel_error("module.read_only", 400, json!({ "reason": "hook" }));
+            return Err(self.abort(e));
+        }
         let ops: Value = serde_json::from_str(ops).expect("ops are JSON");
         let ops = ops.as_array().cloned().unwrap_or_default();
         self.apply(&ops)
@@ -1586,8 +1863,26 @@ impl Host for Fake {
         Ok(json!({ "colors": ROOM_CUSTOM, "colors-builtin": ROOM_BUILTIN }).to_string())
     }
 
-    fn content(&self, _id: &str) -> Result<Vec<u8>, String> {
-        unimplemented!("fake host: content is not modelled yet")
+    fn content(&self, id: &str) -> Result<Vec<u8>, String> {
+        self.log("content", id);
+        let rights = self.rights();
+        let s = self.state.borrow();
+        if let Some(e) = s.failures.get("content") {
+            return Err(e.clone());
+        }
+        let store = s.open.as_ref().unwrap_or(&s.store);
+        if !store.can(&rights, "read", id) {
+            return Err(kernel_error("rights.denied", 404, json!({})));
+        }
+        match &store.objects[id].content {
+            None => Err(kernel_error("content.none", 404, json!({}))),
+            Some((_, bytes)) if bytes.len() > MAX_MODULE_CONTENT => Err(kernel_error(
+                "module.content_too_large",
+                400,
+                json!({ "size": bytes.len() }),
+            )),
+            Some((_, bytes)) => Ok(bytes.clone()),
+        }
     }
 
     fn modules(&self) -> Result<String, String> {

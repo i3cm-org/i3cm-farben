@@ -195,6 +195,10 @@ fn setup_works_as_the_carrier_in_one_order() {
 #[test]
 fn setup_called_with_another_identity_still_works_as_the_carrier() {
     let f = Fake::tenant(PERSON);
+    // the kernel runs lifecycle hooks as the carrier, so `validate` at the end of the order runs
+    // as the carrier too; in a person's order it would refuse the built-in schemes
+    // (`tests_validate`), so this test of `setup` alone runs without the hooks
+    f.state.borrow_mut().hooks = false;
     run_setup(&f, "activate", &package()).unwrap();
     let calls = f.calls();
     assert_eq!(
@@ -945,9 +949,13 @@ fn refused(f: &Fake, ops: Value) -> String {
     e["error_id"].as_str().unwrap().to_string()
 }
 
+/// A built-in scheme with key `key` (`<family>-<edition>`), valid for the hook `validate`.
 fn scheme_create(name: &str, key: &str, room: &str) -> Value {
     let (ty, mut attrs) = setup::attributes(&package()[0]);
+    let (family, edition) = key.rsplit_once('-').expect("<family>-<edition>");
     attrs["key"] = json!(key);
+    attrs["family"] = json!(family);
+    attrs["edition"] = json!(edition.parse::<u32>().expect("edition"));
     json!({ "op": "create", "ref": name, "room": room, "types": { ty: attrs } })
 }
 
@@ -1057,9 +1065,9 @@ fn the_fake_kernel_answers_only_what_the_identity_may_read() {
 }
 
 #[test]
-#[should_panic(expected = "not modelled")]
+#[should_panic(expected = "modelled for read and history only")]
 fn host_functions_the_flows_do_not_use_are_not_modelled() {
-    let _ = Fake::tenant(CARRIER).content("x");
+    let _ = Fake::tenant(CARRIER).may("x", "write", None);
 }
 
 /// The references of the fake are those of `i3cm/types/colors.ts`: name, holder, target, list,
