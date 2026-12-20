@@ -47,8 +47,12 @@ The names and meanings are the texts of the `colors` module (keys `signal-<key>`
   a task, a step, a mailing that was sent. **`ok` is for a result that was checked and passed**:
   a job succeeded, a check passed, a connection is fine. **`approved` is for a person's
   approval.** Do not swap them.
-- **`warning` is for a state that needs action, `waiting` for one where it is someone else's
-  turn.** A blocked step needs action, so it is `warning`.
+- **`error` is for something that failed**: it is over and did not work, and someone has to act.
+  A failed job, a failed rendering, a mail that could not be sent are `error`.
+- **`warning` is for something that may still fail or looks wrong, but has not failed**: a
+  blocked step, a run that finished with warnings, a mailing where some recipients failed.
+- **`waiting` is for a state where it is someone else's turn.** Queued and other passing states
+  get `waiting` where the table says so, otherwise no signal.
 - **`info` and `hint` are for notes on a thing, not for its status:** `info` for a neutral remark
   with nothing to do, `hint` for something worth a look that is not an error.
 - **`critical` is reserved** for danger to data or security.
