@@ -1,19 +1,28 @@
-//! A fake kernel for the unit tests of the component's flows: a small store of objects in rooms
-//! with references, freezing and the answers of the host functions in the kernel's JSON form.
+//! A fake kernel for the unit tests of the component's flows. It fails where the kernel fails, so
+//! that a test that passes here does not hide a refusal of the kernel:
 //!
-//! It records every host call with the identity of the handle that made it, so a test can check
-//! which function ran in which order and as whom. It emulates what the flows rely on:
+//! - **Identities and rooms.** The carrier `colors:system` reads and writes `colors` and
+//!   `colors-builtin` and alone freezes in `colors-builtin` (the profile `colors:keeper`); a
+//!   person (`colors:designer`) reads both rooms and writes only in `colors`. Nobody of the module
+//!   reads the room [`ROOM_OTHER`] (a room of the tenant outside the module). `get` and `query`
+//!   answer only what the identity may read.
+//! - **Orders are all or nothing.** An order runs on a copy of the store and is kept only when it
+//!   succeeds: every refusal rolls back what the call did. At the end of the call the kernel's
+//!   checks run on the objects the call wrote: `@uniqueIn("room")` of `key`
+//!   (`integrity.not_unique`), one live `colors:Config` (`config.exists`), required references
+//!   and cardinalities (`integrity.violated`).
+//! - **References** are checked against [`REFERENCES`], which a test compares with
+//!   `i3cm/types/colors.ts`: the name, the direction (holder type at `from`), the type of the
+//!   target, single or list, and the cardinality of the other end.
+//! - **Frozen objects.** A write to one is left out and counted (`frozen_skipped`) in a lifecycle
+//!   order, as the kernel does for `activate` and `upgrade`, and refused with `object.frozen`
+//!   otherwise.
+//! - **Queries** take `{"equals": {…}}` (an array) and `{"where": "<attr> = <value>", "after",
+//!   "limit"}` (a page `{"items", "next"}`, `next` set when the page is full, as the kernel
+//!   pages by key).
 //!
-//! - `impersonate("system")` gives a handle of the module's carrier `colors:system`, only when the
-//!   test allows it (the operation lists the carrier);
-//! - `query` with `{"equals": …}` (an array, at most 200) and with `{"limit": …}` (a page),
-//!   over a type and its subtypes, readable objects only; views carry `rooms`, `parts` (each
-//!   attribute with the type that declares it) and `frozen`;
-//! - `order` with `create`, `link`, `freeze`, `update` and `delete`: local names, `@uniqueIn`
-//!   of `key` per room (reported as a conflict, noted for the test), one live `colors:Config`
-//!   (`config.exists`), writes in `colors-builtin` only by the carrier (`rights.denied`), and
-//!   frozen objects: in a lifecycle order (`lifecycle`) a write to one is left out and counted as
-//!   `frozen_skipped`, otherwise `object.frozen`.
+//! Host functions that no flow uses yet (`ends`, `content`, `modules`, `person_settings`) are not
+//! modelled: they panic, so the step that first needs one has to model it against the kernel.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -27,6 +36,8 @@ pub const CARRIER: &str = "colors:system";
 pub const PERSON: &str = "person:ada";
 pub const ROOM_CUSTOM: &str = "00000000-0000-4000-8000-00000000c010";
 pub const ROOM_BUILTIN: &str = "00000000-0000-4000-8000-00000000b111";
+/// A room of the tenant that no identity of the module can read.
+pub const ROOM_OTHER: &str = "00000000-0000-4000-8000-0000000000ff";
 
 /// Attributes `colors:Scheme` declares; the rest of a scheme's attributes belong to its subtype.
 const SCHEME_ATTRIBUTES: [&str; 9] = [
@@ -39,6 +50,85 @@ const SCHEME_ATTRIBUTES: [&str; 9] = [
     "format",
     "builtin",
     "edition",
+];
+
+/// A reference of the model: name, type of the holder (the datum end), type of the target, a
+/// list, required (exactly one target), and the most holders one target may have (`None`: any).
+pub type Reference = (
+    &'static str,
+    &'static str,
+    &'static str,
+    bool,
+    bool,
+    Option<usize>,
+);
+
+/// The references of the colors module and the one of `base` it links (`colorScheme`).
+pub const REFERENCES: [Reference; 8] = [
+    (
+        "colors:Scheme.origin",
+        "colors:Scheme",
+        "colors:Scheme",
+        false,
+        false,
+        None,
+    ),
+    (
+        "colors:Scheme.supersedes",
+        "colors:Scheme",
+        "colors:Scheme",
+        false,
+        false,
+        Some(1),
+    ),
+    (
+        "colors:Logo.scheme",
+        "colors:Logo",
+        "colors:BaseScheme",
+        false,
+        true,
+        Some(1),
+    ),
+    (
+        "colors:Config.allowed",
+        "colors:Config",
+        "colors:BaseScheme",
+        true,
+        false,
+        None,
+    ),
+    (
+        "colors:Config.signal",
+        "colors:Config",
+        "colors:SignalScheme",
+        false,
+        true,
+        None,
+    ),
+    (
+        "colors:Config.contrastScheme",
+        "colors:Config",
+        "colors:BaseScheme",
+        false,
+        false,
+        None,
+    ),
+    (
+        "colors:Settings.scheme",
+        "colors:Settings",
+        "colors:BaseScheme",
+        false,
+        false,
+        None,
+    ),
+    (
+        "base:ModuleConfig.colorScheme",
+        "base:ModuleConfig",
+        "*",
+        false,
+        false,
+        None,
+    ),
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -59,21 +149,55 @@ pub struct Obj {
     pub version: u64,
 }
 
-#[derive(Default)]
-pub struct State {
+/// What the order calls change; copied for each call and kept only on success.
+#[derive(Clone, Default)]
+pub struct Store {
     pub objects: BTreeMap<String, Obj>,
-    pub calls: Vec<Call>,
-    pub may_impersonate: bool,
-    pub lifecycle: bool,
     pub frozen_skipped: u32,
-    pub not_unique: Vec<String>,
-    /// an error the next `order` call answers with
-    pub fail_order: Option<String>,
     next: u64,
     txn: u64,
 }
 
-impl State {
+#[derive(Default)]
+pub struct State {
+    pub store: Store,
+    pub calls: Vec<Call>,
+    pub may_impersonate: bool,
+    pub lifecycle: bool,
+    /// an error the next `order` call answers with
+    pub fail_order: Option<String>,
+    /// answers given instead of the model's: `"rooms"` or `"query <type>"`
+    pub answers: BTreeMap<String, String>,
+    /// the most objects a page of `query` holds, below the `limit` asked for
+    pub page_cap: Option<usize>,
+}
+
+/// Whether type `ty` is `of` or one of its subtypes.
+pub fn is_a(ty: &str, of: &str) -> bool {
+    ty == of
+        || of == "*"
+        || (of == "colors:Scheme" && (ty == "colors:BaseScheme" || ty == "colors:SignalScheme"))
+        || (of == "base:ModuleConfig" && ty == "colors:Config")
+        || (of == "base:PersonSettings" && ty == "colors:Settings")
+}
+
+fn readable(me: &str, room: &str) -> bool {
+    (me == CARRIER || me == PERSON) && (room == ROOM_CUSTOM || room == ROOM_BUILTIN)
+}
+
+fn writable(me: &str, room: &str) -> bool {
+    match me {
+        CARRIER => room == ROOM_CUSTOM || room == ROOM_BUILTIN,
+        PERSON => room == ROOM_CUSTOM,
+        _ => false,
+    }
+}
+
+fn kernel_error(id: &str, status: u16, params: Value) -> String {
+    json!({ "error_id": id, "description": id, "params": params, "status": status }).to_string()
+}
+
+impl Store {
     fn new_id(&mut self) -> String {
         self.next += 1;
         format!("00000000-0000-4000-8000-{:012x}", self.next)
@@ -116,7 +240,7 @@ impl State {
         let references: Map<String, Value> = o
             .links
             .iter()
-            .map(|(r, ts)| (end_of(r).to_string(), json!(ts)))
+            .map(|(r, ts)| (r.rsplit('.').next().unwrap_or(r).to_string(), json!(ts)))
             .collect();
         json!({
             "id": id, "room": o.room, "rooms": [o.room],
@@ -125,22 +249,76 @@ impl State {
             "references": references,
         })
     }
-}
 
-/// The end a reference name declares: `colors:Scheme.supersedes` is `supersedes`.
-fn end_of(reference: &str) -> &str {
-    reference.rsplit('.').next().unwrap_or(reference)
-}
+    /// A write to `id` that touches a frozen object: `Ok(true)` when it is left out (lifecycle).
+    fn frozen(&mut self, id: &str, lifecycle: bool) -> Result<bool, String> {
+        if self.objects.get(id).is_some_and(|o| o.frozen) {
+            if lifecycle {
+                self.frozen_skipped += 1;
+                return Ok(true);
+            }
+            return Err(kernel_error("object.frozen", 409, json!({ "id": id })));
+        }
+        Ok(false)
+    }
 
-/// Whether type `ty` is `of` or one of its subtypes.
-pub fn is_a(ty: &str, of: &str) -> bool {
-    ty == of
-        || (of == "colors:Scheme" && (ty == "colors:BaseScheme" || ty == "colors:SignalScheme"))
-        || (of == "base:ModuleConfig" && ty == "colors:Config")
-}
-
-fn kernel_error(id: &str, status: u16, params: Value) -> String {
-    json!({ "error_id": id, "description": id, "params": params, "status": status }).to_string()
+    /// The checks the kernel runs at the end of an order, over the objects the order wrote
+    /// (`txn`): unique keys per room, one configuration, required references and cardinalities.
+    fn check_end(&self, txn: u64) -> Result<(), String> {
+        let touched = |o: &Obj| o.version == txn;
+        for (id, o) in self.objects.iter().filter(|(_, o)| touched(o)) {
+            let Some(k) = o.attrs.get("key").and_then(Value::as_str) else {
+                continue;
+            };
+            if let Some((existing, _)) = self.objects.iter().find(|(other, p)| {
+                *other != id
+                    && p.room == o.room
+                    && is_a(&p.ty, "colors:Scheme")
+                    && p.attrs.get("key").and_then(Value::as_str) == Some(k)
+            }) {
+                return Err(kernel_error(
+                    "integrity.not_unique",
+                    409,
+                    json!({ "existing": existing, "attribute": "key", "value": k }),
+                ));
+            }
+        }
+        let configs = self.ids_of("colors:Config");
+        if configs.len() > 1 && configs.iter().any(|id| touched(&self.objects[id])) {
+            return Err(kernel_error(
+                "config.exists",
+                409,
+                json!({ "type": "colors:Config" }),
+            ));
+        }
+        let violated = |id: &str, name: &str| {
+            kernel_error(
+                "integrity.violated",
+                409,
+                json!({ "reason": "cardinality.violated", "id": id, "reference": name }),
+            )
+        };
+        for (name, holder, _, list, required, most) in REFERENCES {
+            let mut held: BTreeMap<&String, Vec<&Obj>> = BTreeMap::new();
+            for (id, o) in self.objects.iter().filter(|(_, o)| is_a(&o.ty, holder)) {
+                let targets = o.links.get(name).map_or(0, Vec::len);
+                if touched(o) && ((required && targets == 0) || (!list && targets > 1)) {
+                    return Err(violated(id, name));
+                }
+                for t in o.links.get(name).into_iter().flatten() {
+                    held.entry(t).or_default().push(o);
+                }
+            }
+            if let Some(m) = most
+                && let Some((t, _)) = held
+                    .iter()
+                    .find(|(_, hs)| hs.len() > m && hs.iter().any(|h| touched(h)))
+            {
+                return Err(violated(t, name));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone)]
@@ -150,7 +328,8 @@ pub struct Fake {
 }
 
 impl Fake {
-    /// A tenant with the module's two rooms and nothing in them; the handle acts as `me`.
+    /// A tenant with the module's rooms and nothing in them; the handle acts as `me`, and its
+    /// orders are lifecycle orders.
     pub fn tenant(me: &str) -> Fake {
         Fake {
             state: Rc::new(RefCell::new(State {
@@ -173,10 +352,11 @@ impl Fake {
     /// Puts an object into the tenant directly, without hooks or checks.
     pub fn put(&self, ty: &str, room: &str, attrs: Value, frozen: bool) -> String {
         let mut s = self.state.borrow_mut();
-        let id = s.new_id();
-        s.txn += 1;
-        let version = s.txn;
-        s.objects.insert(
+        let store = &mut s.store;
+        let id = store.new_id();
+        store.txn += 1;
+        let version = store.txn;
+        store.objects.insert(
             id.clone(),
             Obj {
                 ty: ty.into(),
@@ -193,7 +373,7 @@ impl Fake {
     /// Links `from` to `to` directly.
     pub fn put_link(&self, reference: &str, from: &str, to: &str) {
         let mut s = self.state.borrow_mut();
-        let o = s.objects.get_mut(from).expect("object");
+        let o = s.store.objects.get_mut(from).expect("object");
         o.links.entry(reference.into()).or_default().push(to.into());
     }
 
@@ -201,51 +381,41 @@ impl Fake {
         self.state.borrow().calls.clone()
     }
 
+    pub fn store(&self) -> Store {
+        self.state.borrow().store.clone()
+    }
+
+    fn answer(&self, key: &str) -> Option<String> {
+        self.state.borrow().answers.get(key).cloned()
+    }
+
     fn apply(&self, ops: &[Value]) -> Result<Value, String> {
-        let mut s = self.state.borrow_mut();
+        let lifecycle = self.state.borrow().lifecycle;
+        let mut s = self.state.borrow().store.clone();
         s.txn += 1;
         let txn = s.txn;
-        let carrier = self.me == CARRIER;
+        let me = self.me.as_str();
         let mut local: BTreeMap<String, String> = BTreeMap::new();
         let mut freeze = Vec::new();
-        let mut conflicts = Vec::new();
         let resolve = |local: &BTreeMap<String, String>, v: &Value| -> String {
             let x = v.as_str().unwrap_or_default();
             local.get(x).cloned().unwrap_or_else(|| x.to_string())
         };
-        // a write to a frozen object: left out in a lifecycle order, refused otherwise
-        let frozen = |s: &mut State, id: &str| -> Result<bool, String> {
-            if s.objects.get(id).is_some_and(|o| o.frozen) {
-                if s.lifecycle {
-                    s.frozen_skipped += 1;
-                    return Ok(true);
-                }
-                return Err(kernel_error("object.frozen", 409, json!({ "id": id })));
-            }
-            Ok(false)
+        let denied = |what: &str, id: &str| {
+            kernel_error("rights.denied", 404, json!({ "art": what, "id": id }))
         };
+        let not_found = |id: &str| kernel_error("object.not_found", 404, json!({ "id": id }));
         for op in ops {
             match op["op"].as_str().unwrap_or_default() {
                 "create" => {
                     let room = resolve(&local, &op["room"]);
                     let types = op["types"].as_object().cloned().unwrap_or_default();
+                    if types.len() != 1 {
+                        return Err(kernel_error("order.bad_op", 400, json!({ "op": "create" })));
+                    }
                     let (ty, attrs) = types.into_iter().next().expect("one type");
-                    if room == ROOM_BUILTIN && !carrier {
-                        return Err(kernel_error(
-                            "rights.denied",
-                            404,
-                            json!({ "type": ty, "room": room }),
-                        ));
-                    }
-                    if ty == "colors:Config" && !s.ids_of("colors:Config").is_empty() {
-                        return Err(kernel_error("config.exists", 409, json!({})));
-                    }
-                    let attrs = attrs.as_object().cloned().unwrap_or_default();
-                    if let Some(key) = attrs.get("key").and_then(Value::as_str)
-                        && let Some(existing) = s.by_key(&room, key)
-                    {
-                        conflicts.push(json!({ "error_id": "integrity.not_unique", "id": existing, "attribute": "key", "room": room }));
-                        s.not_unique.push(key.to_string());
+                    if !writable(me, &room) {
+                        return Err(denied("create", &room));
                     }
                     let id = s.new_id();
                     s.objects.insert(
@@ -253,7 +423,7 @@ impl Fake {
                         Obj {
                             ty,
                             room,
-                            attrs,
+                            attrs: attrs.as_object().cloned().unwrap_or_default(),
                             links: BTreeMap::new(),
                             frozen: false,
                             version: txn,
@@ -262,26 +432,57 @@ impl Fake {
                     local.insert(op["ref"].as_str().unwrap_or_default().into(), id);
                 }
                 "link" => {
+                    let name = op["reference"].as_str().unwrap_or_default();
+                    let Some((_, holder, target, ..)) =
+                        REFERENCES.iter().find(|r| r.0 == name).copied()
+                    else {
+                        return Err(kernel_error(
+                            "reference.unknown",
+                            400,
+                            json!({ "reference": name }),
+                        ));
+                    };
                     let from = resolve(&local, &op["from"]);
                     let to = resolve(&local, &op["to"]);
-                    if !s.objects.contains_key(&to) {
-                        return Err(kernel_error("object.not_found", 404, json!({ "id": to })));
+                    let (Some(f), Some(t)) = (s.objects.get(&from), s.objects.get(&to)) else {
+                        return Err(not_found(if s.objects.contains_key(&from) {
+                            &to
+                        } else {
+                            &from
+                        }));
+                    };
+                    if !readable(me, &t.room) {
+                        return Err(not_found(&to));
                     }
-                    if frozen(&mut s, &from)? {
+                    if !is_a(&f.ty, holder) || !is_a(&t.ty, target) {
+                        return Err(kernel_error(
+                            "reference.wrong_type",
+                            400,
+                            json!({ "reference": name, "from": f.ty, "to": t.ty }),
+                        ));
+                    }
+                    if !writable(me, &f.room) {
+                        return Err(denied("write", &from));
+                    }
+                    if s.frozen(&from, lifecycle)? {
                         continue;
                     }
-                    let o = s.objects.get_mut(&from).ok_or_else(|| {
-                        kernel_error("object.not_found", 404, json!({ "id": from }))
-                    })?;
-                    o.links
-                        .entry(op["reference"].as_str().unwrap_or_default().into())
-                        .or_default()
-                        .push(to);
+                    let o = s.objects.get_mut(&from).expect("object");
+                    o.links.entry(name.into()).or_default().push(to);
                     o.version = txn;
                 }
                 "update" => {
                     let id = resolve(&local, &op["id"]);
-                    if frozen(&mut s, &id)? {
+                    let room = s
+                        .objects
+                        .get(&id)
+                        .ok_or_else(|| not_found(&id))?
+                        .room
+                        .clone();
+                    if !writable(me, &room) {
+                        return Err(denied("write", &id));
+                    }
+                    if s.frozen(&id, lifecycle)? {
                         continue;
                     }
                     let o = s.objects.get_mut(&id).expect("object");
@@ -294,12 +495,38 @@ impl Fake {
                 }
                 "delete" => {
                     let id = resolve(&local, &op["id"]);
-                    if frozen(&mut s, &id)? {
+                    let room = s
+                        .objects
+                        .get(&id)
+                        .ok_or_else(|| not_found(&id))?
+                        .room
+                        .clone();
+                    if !writable(me, &room) {
+                        return Err(denied("delete", &id));
+                    }
+                    if s.frozen(&id, lifecycle)? {
                         continue;
                     }
                     s.objects.remove(&id);
+                    for o in s.objects.values_mut() {
+                        for ts in o.links.values_mut() {
+                            ts.retain(|t| *t != id);
+                        }
+                    }
                 }
-                "freeze" => freeze.push(resolve(&local, &op["id"])),
+                "freeze" => {
+                    let id = resolve(&local, &op["id"]);
+                    let room = s
+                        .objects
+                        .get(&id)
+                        .ok_or_else(|| not_found(&id))?
+                        .room
+                        .clone();
+                    if !(me == CARRIER && room == ROOM_BUILTIN) {
+                        return Err(denied("freeze", &id));
+                    }
+                    freeze.push(id);
+                }
                 other => {
                     return Err(kernel_error("order.bad_op", 400, json!({ "op": other })));
                 }
@@ -313,10 +540,29 @@ impl Fake {
                 o.version = txn;
             }
         }
+        s.check_end(txn)?;
+        self.state.borrow_mut().store = s;
         let mut out: Map<String, Value> = local.into_iter().map(|(k, v)| (k, json!(v))).collect();
-        out.insert("conflicts".into(), Value::Array(conflicts));
+        out.insert("conflicts".into(), json!([]));
         Ok(Value::Object(out))
     }
+}
+
+/// A condition of the form `<attr> = <value>` (`true`, `false`, a number or `'text'`); empty
+/// means all.
+fn condition(w: &str) -> Result<Option<(String, Value)>, String> {
+    if w.trim().is_empty() {
+        return Ok(None);
+    }
+    let bad = || kernel_error("query.bad_filter", 400, json!({ "where": w }));
+    let (attr, value) = w.split_once('=').ok_or_else(bad)?;
+    let value = value.trim();
+    let value = if let Some(t) = value.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')) {
+        json!(t)
+    } else {
+        serde_json::from_str(value).map_err(|_| bad())?
+    };
+    Ok(Some((attr.trim().to_string(), value)))
 }
 
 impl Host for Fake {
@@ -328,64 +574,67 @@ impl Host for Fake {
     fn get(&self, id: &str) -> Result<String, String> {
         self.log("get", id);
         let s = self.state.borrow();
-        if s.objects.contains_key(id) {
-            Ok(s.view(id).to_string())
-        } else {
-            Err(kernel_error("object.not_found", 404, json!({ "id": id })))
+        match s.store.objects.get(id) {
+            Some(o) if readable(&self.me, &o.room) => Ok(s.store.view(id).to_string()),
+            _ => Err(kernel_error("object.not_found", 404, json!({ "id": id }))),
         }
     }
 
     fn query(&self, ty: &str, filter: &str) -> Result<String, String> {
         self.log("query", format!("{ty} {filter}"));
-        let f: Value = serde_json::from_str(filter).unwrap_or(Value::Null);
+        if let Some(a) = self.answer(&format!("query {ty}")) {
+            return Ok(a);
+        }
+        let f: Value = serde_json::from_str(filter)
+            .map_err(|_| kernel_error("query.bad_filter", 400, json!({})))?;
         let s = self.state.borrow();
-        let ids = s.ids_of(ty);
+        let store = &s.store;
+        let visible: Vec<String> = store
+            .ids_of(ty)
+            .into_iter()
+            .filter(|id| readable(&self.me, &store.objects[id].room))
+            .collect();
         if let Some(eq) = f.get("equals").and_then(Value::as_object) {
-            let found: Vec<Value> = ids
+            let found: Vec<Value> = visible
                 .iter()
                 .filter(|id| {
-                    let o = &s.objects[*id];
-                    eq.iter().all(|(k, v)| o.attrs.get(k) == Some(v))
+                    eq.iter()
+                        .all(|(k, v)| store.objects[*id].attrs.get(k) == Some(v))
                 })
                 .take(200)
-                .map(|id| s.view(id))
+                .map(|id| store.view(id))
                 .collect();
             return Ok(Value::Array(found).to_string());
         }
-        let limit = f.get("limit").and_then(Value::as_u64).unwrap_or(100) as usize;
-        let items: Vec<Value> = ids.iter().take(limit).map(|id| s.view(id)).collect();
-        let next = if ids.len() > limit {
-            json!(ids[limit - 1])
-        } else {
-            Value::Null
+        let cond = condition(f.get("where").and_then(Value::as_str).unwrap_or_default())?;
+        let after = f.get("after").and_then(Value::as_str).unwrap_or_default();
+        let mut limit = f
+            .get("limit")
+            .and_then(Value::as_u64)
+            .unwrap_or(100)
+            .clamp(1, 500) as usize;
+        if let Some(cap) = s.page_cap {
+            limit = limit.min(cap);
+        }
+        let page: Vec<&String> = visible
+            .iter()
+            .filter(|id| id.as_str() > after)
+            .filter(|id| {
+                cond.as_ref()
+                    .is_none_or(|(k, v)| store.objects[*id].attrs.get(k) == Some(v))
+            })
+            .take(limit)
+            .collect();
+        let next = match page.last() {
+            Some(last) if page.len() == limit => json!(last),
+            _ => Value::Null,
         };
+        let items: Vec<Value> = page.iter().map(|id| store.view(id)).collect();
         Ok(json!({ "items": items, "next": next }).to_string())
     }
 
-    fn ends(&self, id: &str, end: &str, offset: u32, limit: u32) -> Result<String, String> {
-        self.log("ends", format!("{id} {end}"));
-        let s = self.state.borrow();
-        let mut out = Vec::new();
-        for (other, o) in &s.objects {
-            for (reference, targets) in &o.links {
-                if targets.iter().any(|t| t == id) && reference.ends_with(&format!(".{end}")) {
-                    out.push(other.clone());
-                }
-            }
-        }
-        if let Some(o) = s.objects.get(id) {
-            for (reference, targets) in &o.links {
-                if end_of(reference) == end {
-                    out.extend(targets.iter().cloned());
-                }
-            }
-        }
-        let page: Vec<String> = out
-            .into_iter()
-            .skip(offset as usize)
-            .take(limit as usize)
-            .collect();
-        Ok(json!(page).to_string())
+    fn ends(&self, _id: &str, _end: &str, _offset: u32, _limit: u32) -> Result<String, String> {
+        unimplemented!("fake host: ends is not modelled yet")
     }
 
     fn order(&self, ops: &str) -> Result<String, String> {
@@ -400,7 +649,8 @@ impl Host for Fake {
 
     fn impersonate(&self, carrier: &str) -> Result<Self, String> {
         self.log("impersonate", carrier);
-        if !self.state.borrow().may_impersonate {
+        let named = carrier == "system" || carrier == CARRIER;
+        if !self.state.borrow().may_impersonate || !named {
             return Err(kernel_error(
                 "module.impersonate_denied",
                 404,
@@ -415,24 +665,21 @@ impl Host for Fake {
 
     fn rooms(&self) -> Result<String, String> {
         self.log("rooms", "");
+        if let Some(a) = self.answer("rooms") {
+            return Ok(a);
+        }
         Ok(json!({ "colors": ROOM_CUSTOM, "colors-builtin": ROOM_BUILTIN }).to_string())
     }
 
-    fn content(&self, id: &str) -> Result<Vec<u8>, String> {
-        self.log("content", id);
-        Err(kernel_error("object.not_found", 404, json!({ "id": id })))
+    fn content(&self, _id: &str) -> Result<Vec<u8>, String> {
+        unimplemented!("fake host: content is not modelled yet")
     }
 
     fn modules(&self) -> Result<String, String> {
-        self.log("modules", "");
-        Ok("[]".into())
+        unimplemented!("fake host: modules is not modelled yet")
     }
 
     fn person_settings(&self) -> Result<String, String> {
-        self.log("person-settings", "");
-        if self.me == CARRIER {
-            return Err(kernel_error("settings.not_person", 409, json!({})));
-        }
-        Ok(json!({ "module": "colors", "type": "colors:Settings", "id": null, "version": 0, "values": {} }).to_string())
+        unimplemented!("fake host: person_settings is not modelled yet")
     }
 }

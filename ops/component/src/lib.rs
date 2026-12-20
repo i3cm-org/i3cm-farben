@@ -24,8 +24,13 @@ use serde_json::{Map, Value, json};
 
 use crate::host::Host;
 
-/// Every operation `run` dispatches.
+/// Every operation `run` dispatches; equal to the operations of `i3cm/module.ts` (a test compares
+/// them).
 pub const OPERATIONS: [&str; 1] = ["setup"];
+
+/// The operations a request or other module code may call (not `hookOnly`); named in the error of
+/// an unknown operation.
+pub const CALLABLE: [&str; 0] = [];
 
 /// The version of the module: the version of the Cargo workspace, equal to `version` in
 /// `i3cm/module.ts` and to the release tag (CI compares them).
@@ -40,21 +45,15 @@ pub fn run<H: Host>(conn: &H, op: &str, params: &str) -> Result<String, String> 
         _ => {
             let mut p = Map::new();
             p.insert("op".into(), json!(op));
-            Err(error::error(
-                "colors.unknown_operation",
-                &format!(
-                    "call one of the operations of the module: {}",
-                    OPERATIONS.join(", ")
-                ),
-                None,
-                None,
-                p,
-            ))
+            p.insert("operations".into(), json!(CALLABLE));
+            Err(error::error("colors.unknown_operation", None, None, p))
         }
     }
 }
 
-/// The built-in schemes this package carries.
+/// The built-in schemes this package carries. With the feature `test-package` (runtime tests on
+/// throwaway tenants only, never released) a second edition of `standard` is added, and `setup`
+/// answers with `"testPackage": true`.
 pub fn package() -> Vec<Scheme> {
     let schemes = colors_logic::builtin();
     if cfg!(feature = "test-package") {

@@ -11,7 +11,8 @@ that concerns a field names it in `field` (`colors[3].l`, `modules[2].name`); wh
 concerns another object, `target` carries its id, which a page turns into a link. Both are fields
 of their own, not only part of the hint; the module's texts use them as the variables `$field` and
 `$target` (a text shows `$field`; `$target` is the link). Only `colors.logo_type` and
-`colors.logo_size`, which concern the file as a whole, have no `field`.
+`colors.logo_size`, which concern the file as a whole, and the component's own errors
+`colors.unknown_operation` and `colors.kernel_answer` have no `field`.
 
 `field` names a place in two notations. Reading a [`preview`](#preview) definition names entries
 of a list by their index (`colors[3].l`, `classes[0].darkLock`, `shadeRules[1].chroma`), because
@@ -274,9 +275,10 @@ The component itself rejects:
 
 | Error | When |
 |---|---|
-| `colors.unknown_operation` | an operation name the module does not have (`params.op`) |
+| `colors.unknown_operation` | an operation name the module does not have (`params.op`; `params.operations` lists the operations a request may call, none so far). The kernel refuses an operation the manifest does not declare itself, so this error means the manifest and the component disagree |
 | `colors.lifecycle_event` | `setup` called for another event than `activate` or `upgrade` (`field: "on"`); the kernel runs it only as the lifecycle hook |
-| `colors.kernel_answer` | an answer of the kernel without the form the module expects (`params.function`) |
+| `colors.kernel_answer` | an answer of the kernel without the form the module expects (`params.function`: `rooms` or `query`), also an object with `builtin: true` in `colors-builtin` without a readable `key`, `family` or `edition` |
+| `colors.builtin_missing` | `setup` would have to create the tenant's configuration, but for one of its references no built-in scheme of the family lives in `colors-builtin` (`field`: `colorScheme`, `allowed`, `signal` or `contrastScheme`; `params.family`), because another built-in object holds the key of the edition ([`setup`](#setup)) |
 
 In addition the kernel's own errors apply: `config.exists` (a second `colors:Config`),
 `settings.exists` and `object.frozen` (a frozen built-in scheme). Every error carries a `hint`
@@ -293,20 +295,24 @@ Every error of the module is a JSON object in the kernel's form:
 ```json
 {"error_id": "colors.in_use", "description": "The scheme is still chosen in a configuration (allowed[1]) and cannot be deleted.",
  "params": {"field": "allowed[1]", "target": "<id of the configuration>"},
- "hint": "choose another scheme for allowed[1] in the configuration first", "status": 409}
+ "hint": "choose another scheme for allowed[1] in the tenant's configuration first", "status": 409}
 ```
 
 - `description` is the English text of the error from the module's texts (`error-<name>` in
   `i3cm/i18n/en.ftl`, `colors.in_use` is `error-in-use`), with the field put in. The module's
   pages show the text of the person's language instead.
 - `params` carries `field` and `target` where the error has them, and further values such as `op`.
-- `hint` names the next step in English.
+- `hint` names the next step in English. An error of a computation carries the concrete step the
+  computation names; the component's own errors carry the text `error-<name>-hint`, so each
+  hint has one source.
 - `status` is the HTTP status the request answers with: 409 when other objects stand in the way
-  (`colors.builtin_readonly`, `colors.in_use`), 404 when something cannot be read
-  (`colors.no_access`), 422 for values that break a rule (every other validation error,
-  `colors.config_scheme`, `colors.not_allowed`, `colors.format`), and 400 for a request that
-  cannot be read (`colors.definition`, `colors.too_large`, `colors.unknown_operation`,
-  `colors.lifecycle_event`, `colors.kernel_answer`).
+  (`colors.builtin_readonly`, `colors.in_use`, `colors.builtin_missing`), 404 when something
+  cannot be found or read (`colors.no_access`, `colors.unknown_operation`, as the kernel answers
+  an unknown operation), 422 for values that break a rule (every other validation error,
+  `colors.config_scheme`, `colors.not_allowed`, `colors.format`), and 400, the kernel's default,
+  for everything else: a definition that cannot be read or is too large (`colors.definition`,
+  `colors.too_large`) and a fault in the interplay with the kernel (`colors.lifecycle_event`,
+  `colors.kernel_answer`). A test keeps every error of the texts in this table.
 
 An error of the kernel that stops a flow (a refused order, a missing right) is returned
 unchanged and keeps its status.
@@ -317,7 +323,9 @@ unchanged and keeps its status.
 it once per tenant when the module is activated there, which for a mandatory module is the
 creation of the tenant or the first start with the module, and again whenever a higher module
 version reaches the tenant. It works as the module's system account (`colors:system`, by
-`impersonate`), which alone may create and freeze schemes in `colors-builtin`, and it writes
+`impersonate`; the kernel runs lifecycle hooks as that account already, and `setup` names it
+explicitly so that it does not depend on that), the only account the module's profiles let create
+and freeze schemes in `colors-builtin`, and it writes
 everything in one order: either all of it lands or nothing. Running it twice has the same effect
 as running it once. It looks for built-in schemes only in the room `colors-builtin` and only among objects with `builtin: true`, by the key `<family>-<edition>`; a custom scheme in the room `colors` that happens to carry the same key or family never counts. It does the following:
 
@@ -334,8 +342,11 @@ as running it once. It looks for built-in schemes only in the room `colors-built
 How it runs, in this order:
 
 1. `rooms()` gives the ids of the rooms `colors` and `colors-builtin`.
-2. One query reads the schemes with `builtin: true`; only those that lie in `colors-builtin`
-   count, per family the one with the highest `edition` is the tenant's newest.
+2. A paged query (`where: "builtin = true"`, following `next` to the last page) reads the schemes
+   with `builtin: true`; only those that lie in `colors-builtin` count, per family the one with
+   the highest `edition` is the tenant's newest. An object there with `builtin: true` but without
+   a readable `key`, `family` or `edition` stops the run with `colors.kernel_answer` instead of
+   being passed over.
 3. One query asks whether a `colors:Config` lives.
 4. If anything is missing, one order creates each missing edition in `colors-builtin` with the
    attributes of the package unchanged, links `supersedes` where the tenant had an earlier
@@ -343,8 +354,24 @@ How it runs, in this order:
    `signal`, `contrastScheme`) to the newest editions after this run. If nothing is missing, it
    writes nothing.
 
+Two states it does not repair, and says so:
+
+- **Key taken.** If another built-in object in `colors-builtin` (another family, or a lower
+  edition) already holds the key of the edition to create, the edition is not created and the
+  answer names it under `skipped` with the reason `key taken`. If that leaves a family of the
+  configuration without any edition and the tenant has no configuration yet, `setup` refuses
+  with `colors.builtin_missing` rather than create a configuration with a reference missing.
+- **Not frozen.** A built-in scheme in `colors-builtin` that is not frozen (no version of the
+  module leaves one so; it can only come from a hand-made change) stays as it is: freezing is a
+  write to an existing object and cannot be undone. The answer names it under `unfrozen`.
+
 It never writes an existing object: no update, no link that starts at it, no freeze. Frozen
 built-in schemes keep their data in any case: the kernel leaves out every write a lifecycle hook
-tries on a frozen object and reports it as `frozenSkipped`, so a sync that reports
-`frozenSkipped` for `colors` points to a fault of the module. The answer of the hook is
-`{"created": ["<key>", …], "config": true | false}`.
+tries on a frozen object and reports it as `frozenSkipped` in the answer of the sync, so a sync
+that reports `frozenSkipped` for `colors` points to a fault of the module. The answer of the hook
+always has the same form, empty lists included:
+`{"created": ["<key>", …], "skipped": [{"key": "<key>", "reason": "key taken"}, …],
+"unfrozen": ["<key>", …], "config": true | false}`. The kernel reads only `more` and `state` from
+a hook's answer; the rest is for the log of the sync. A package built with the feature
+`test-package` (runtime tests on throwaway tenants only, never released) adds
+`"testPackage": true`.

@@ -37,11 +37,14 @@ jobs:
       # the component the package carries (module.wasm)
       module-wasm: colors_component.wasm
       # natively the whole workspace (the component's flows run against a fake host); then the
-      # component for the kernel, without local paths in it
+      # component for the kernel, without local paths in it (checked), and never with the feature
+      # test-package
       build-command: >-
         cargo build --locked --workspace &&
         RUSTFLAGS="--remap-path-prefix=$HOME=/build --remap-path-prefix=$GITHUB_WORKSPACE=/src"
-        cargo build --locked --release --target wasm32-wasip2 -p colors-component
+        cargo build --locked --release --target wasm32-wasip2 -p colors-component &&
+        { ! grep -a -q -F -e "$HOME/" -e "$GITHUB_WORKSPACE" target/wasm32-wasip2/release/colors_component.wasm
+        || { echo "::error::colors_component.wasm contains a local path"; exit 1; }; }
       # also the flows with the test package (a second edition of standard), used for runtime
       # tests of upgrades
       test-command: "cargo test --locked --workspace && cargo test --locked -p colors-component --features test-package"
@@ -95,7 +98,8 @@ jobs:
           git -C "$k" show "$KERNEL_TAG:wit/module.wit" | cmp - ops/wit/module.wit
           url="$KERNEL_REPO/releases/download/$KERNEL_TAG/i3cm-wit-${KERNEL_TAG#v}.tar.gz"
           if curl -fsSL --proto '=https' -o "$RUNNER_TEMP/wit.tar.gz" "$url"; then
-            curl -fsSL --proto '=https' -o "$RUNNER_TEMP/wit.sha256" "$url.sha256"
+            curl -fsSL --proto '=https' -o "$RUNNER_TEMP/wit.sha256" "$url.sha256" ||
+              { echo "::error::release $KERNEL_TAG carries a WIT archive without checksum"; exit 1; }
             echo "$(cut -d' ' -f1 "$RUNNER_TEMP/wit.sha256")  $RUNNER_TEMP/wit.tar.gz" | sha256sum -c -
             tar -xzOf "$RUNNER_TEMP/wit.tar.gz" --wildcards '*wit/module.wit' | cmp - ops/wit/module.wit
           else

@@ -2,14 +2,20 @@
 //! of the package and, if it has none, its configuration.
 //!
 //! - Built-in schemes are looked for only in the room `colors-builtin` and only among objects with
-//!   `builtin: true`; a custom scheme in `colors` never counts, whatever its key or family.
+//!   `builtin: true`; a custom scheme in `colors` never counts, whatever its key or family. The
+//!   search pages through all of them; an object there that lacks `key`, `family` or `edition`
+//!   stops the run with `colors.kernel_answer` instead of being passed over.
 //! - Per family the newest edition of the package is created when the tenant has no edition of
 //!   that family or only older ones. It supersedes the newest edition the tenant had (none in a
 //!   fresh tenant); editions in between are not created. Each new edition is frozen in the same
 //!   order. An existing scheme is never written: no update, no link at its own ends, no freeze.
+//!   If another built-in object already holds the key of the new edition, the edition is not
+//!   created and the answer names it under `skipped`.
 //! - Without a live `colors:Config` it creates one: default `standard`, allowed `office` and
 //!   `contrast`, signal `signal-standard`, contrast scheme `contrast`, each the newest edition in
-//!   the tenant after this run. An existing configuration is left as it is.
+//!   the tenant after this run. If one of them has no edition, it refuses with
+//!   `colors.builtin_missing` rather than create a configuration with a reference missing. An
+//!   existing configuration is left as it is.
 //!
 //! Everything happens as the module's carrier and in one `order` call; a run that finds nothing
 //! to do writes nothing. Running it twice has the effect of running it once.
@@ -35,6 +41,8 @@ pub const LINK_COLOR_SCHEME: &str = "base:ModuleConfig.colorScheme";
 pub const LINK_ALLOWED: &str = "colors:Config.allowed";
 pub const LINK_SIGNAL: &str = "colors:Config.signal";
 pub const LINK_CONTRAST: &str = "colors:Config.contrastScheme";
+/// Objects per page of the search for built-in schemes (the kernel's most).
+pub const PAGE: u32 = 500;
 
 /// The tenant's configuration from the factory: per reference the family whose newest edition it
 /// names, in the order the links are made.
@@ -46,6 +54,9 @@ pub const DEFAULTS: [(&str, &str); 5] = [
     (LINK_CONTRAST, "contrast"),
 ];
 
+/// Why an edition of the package was not created.
+pub const KEY_TAKEN: &str = "key taken";
+
 /// A built-in scheme that lives in the tenant.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Edition {
@@ -53,15 +64,17 @@ pub struct Edition {
     pub key: String,
     pub family: String,
     pub edition: u64,
+    pub frozen: bool,
 }
 
 /// What a run does: the editions of the package to create, each with the id of the edition it
-/// supersedes, and per family the newest edition after the run (an id, or the local name of a
-/// scheme created in this run).
+/// supersedes; per family the newest edition after the run (an id, or the local name of a scheme
+/// created in this run); and the editions not created because their key is taken.
 #[derive(Debug, PartialEq)]
 pub struct Plan<'a> {
     pub create: Vec<(&'a Scheme, Option<String>)>,
     pub newest: BTreeMap<String, String>,
+    pub skipped: Vec<String>,
 }
 
 /// The edition of a scheme of the package.
@@ -85,8 +98,11 @@ pub fn plan<'a>(package: &'a [Scheme], tenant: &[Edition]) -> Plan<'a> {
             families.push(s.family());
         }
     }
-    let mut create = Vec::new();
-    let mut newest = BTreeMap::new();
+    let mut plan = Plan {
+        create: Vec::new(),
+        newest: BTreeMap::new(),
+        skipped: Vec::new(),
+    };
     for family in families {
         let Some(offered) = package
             .iter()
@@ -99,24 +115,29 @@ pub fn plan<'a>(package: &'a [Scheme], tenant: &[Edition]) -> Plan<'a> {
             .iter()
             .filter(|e| e.family == family)
             .max_by_key(|e| e.edition);
-        let taken = tenant.iter().any(|e| e.key == offered.key());
-        match held {
-            Some(h) if h.edition >= edition_of(offered) || taken => {
-                newest.insert(family.to_string(), h.id.clone());
-            }
-            _ if taken => {}
-            _ => {
-                newest.insert(family.to_string(), local_name(offered));
-                create.push((offered, held.map(|h| h.id.clone())));
+        if let Some(h) = held {
+            plan.newest.insert(family.to_string(), h.id.clone());
+            if h.edition >= edition_of(offered) {
+                continue;
             }
         }
+        if tenant.iter().any(|e| e.key == offered.key()) {
+            plan.skipped.push(offered.key().to_string());
+            continue;
+        }
+        plan.newest.insert(family.to_string(), local_name(offered));
+        plan.create.push((offered, held.map(|h| h.id.clone())));
     }
-    Plan { create, newest }
+    plan
 }
 
 /// The operations of the order that carries out a plan; `config` is the id of the room `colors`
-/// when the tenant has no configuration yet.
-pub fn operations(plan: &Plan, builtin_room: &str, config: Option<&str>) -> Vec<Value> {
+/// and the links of a new configuration, when the tenant has none yet.
+pub fn operations(
+    plan: &Plan,
+    builtin_room: &str,
+    config: Option<(&str, &[(&str, String)])>,
+) -> Vec<Value> {
     let mut ops = Vec::new();
     for (scheme, supersedes) in &plan.create {
         let name = local_name(scheme);
@@ -131,17 +152,32 @@ pub fn operations(plan: &Plan, builtin_room: &str, config: Option<&str>) -> Vec<
         }
         ops.push(json!({ "op": "freeze", "id": name }));
     }
-    if let Some(room) = config {
+    if let Some((room, links)) = config {
         ops.push(json!({ "op": "create", "ref": "config", "room": room, "types": { CONFIG: {} } }));
-        for (reference, family) in DEFAULTS {
-            if let Some(target) = plan.newest.get(family) {
-                ops.push(
-                    json!({ "op": "link", "reference": reference, "from": "config", "to": target }),
-                );
-            }
+        for (reference, target) in links {
+            ops.push(
+                json!({ "op": "link", "reference": reference, "from": "config", "to": target }),
+            );
         }
     }
     ops
+}
+
+/// The links of a new configuration, or `colors.builtin_missing` naming the first reference
+/// that has no edition to point to.
+pub fn config_links(plan: &Plan) -> Result<Vec<(&'static str, String)>, String> {
+    DEFAULTS
+        .iter()
+        .map(|(reference, family)| match plan.newest.get(*family) {
+            Some(target) => Ok((*reference, target.clone())),
+            None => {
+                let field = reference.rsplit('.').next().unwrap_or(reference);
+                let mut params = Map::new();
+                params.insert("family".into(), json!(family));
+                Err(error("colors.builtin_missing", Some(field), None, params))
+            }
+        })
+        .collect()
 }
 
 /// The explicit type and the attributes of a scheme of the package, as an order creates it. The
@@ -180,44 +216,78 @@ pub fn object_attributes(view: &Value) -> Map<String, Value> {
     out
 }
 
-/// A built-in scheme of the tenant from its view, if it lies in `room`.
-pub fn edition_in(view: &Value, room: &str) -> Option<Edition> {
+/// A built-in scheme of the tenant from its view: `None` when it does not lie in `room` or is not
+/// built in, `colors.kernel_answer` when it is a built-in object there without a readable `key`,
+/// `family` or `edition`.
+pub fn edition_in(view: &Value, room: &str) -> Result<Option<Edition>, String> {
     let in_room = view
         .get("rooms")
         .and_then(Value::as_array)
         .is_some_and(|rs| rs.iter().any(|r| r.as_str() == Some(room)));
-    if !in_room {
-        return None;
-    }
     let attrs = object_attributes(view);
-    if attrs.get("builtin").and_then(Value::as_bool) != Some(true) {
-        return None;
+    if !in_room || attrs.get("builtin").and_then(Value::as_bool) != Some(true) {
+        return Ok(None);
     }
-    let edition = match attrs.get("edition")? {
-        Value::Number(n) => n.as_u64()?,
-        Value::String(s) => s.parse().ok()?,
-        _ => return None,
+    let edition = match attrs.get("edition") {
+        Some(Value::Number(n)) => n.as_u64(),
+        Some(Value::String(s)) => s.parse().ok(),
+        _ => None,
     };
-    Some(Edition {
-        id: view.get("id")?.as_str()?.to_string(),
-        key: attrs.get("key")?.as_str()?.to_string(),
-        family: attrs.get("family")?.as_str()?.to_string(),
-        edition,
-    })
+    let text = |k: &str| attrs.get(k).and_then(Value::as_str).map(str::to_string);
+    let id = view.get("id").and_then(Value::as_str).map(str::to_string);
+    match (id, text("key"), text("family"), edition) {
+        (Some(id), Some(key), Some(family), Some(edition)) => Ok(Some(Edition {
+            id,
+            key,
+            family,
+            edition,
+            frozen: view.get("frozen").and_then(Value::as_bool) == Some(true),
+        })),
+        _ => Err(kernel_answer("query")),
+    }
 }
 
 fn parse(text: &str, function: &str) -> Result<Value, String> {
     serde_json::from_str(text).map_err(|_| kernel_answer(function))
 }
 
+/// All built-in schemes in `room`, page by page.
+fn builtins<H: Host>(sys: &H, room: &str) -> Result<Vec<Edition>, String> {
+    let mut out = Vec::new();
+    let mut after: Option<String> = None;
+    loop {
+        let mut filter = json!({ "where": "builtin = true", "limit": PAGE });
+        if let Some(a) = &after {
+            filter["after"] = json!(a);
+        }
+        let page = parse(&sys.query(SCHEME, &filter.to_string())?, "query")?;
+        let items = page
+            .get("items")
+            .and_then(Value::as_array)
+            .ok_or_else(|| kernel_answer("query"))?;
+        for v in items {
+            if let Some(e) = edition_in(v, room)? {
+                out.push(e);
+            }
+        }
+        match page.get("next") {
+            None | Some(Value::Null) => return Ok(out),
+            Some(Value::String(n)) if after.as_deref() != Some(n) && !items.is_empty() => {
+                after = Some(n.clone());
+            }
+            _ => return Err(kernel_answer("query")),
+        }
+    }
+}
+
 /// The hook: `params` are the kernel's (`on`, `module`, `version` or `from` and `to`), `package`
-/// the built-in schemes the package carries. Answers `{"created": [keys], "config": bool}`.
+/// the built-in schemes the package carries. Answers
+/// `{"created": [keys], "skipped": [{"key", "reason"}], "unfrozen": [keys], "config": bool}`.
 pub fn setup<H: Host>(conn: &H, params: &Value, package: &[Scheme]) -> Result<String, String> {
     let on = params.get("on").and_then(Value::as_str).unwrap_or_default();
     if on != "activate" && on != "upgrade" {
         return Err(error(
             "colors.lifecycle_event",
-            "setup runs only as the hook of activate and upgrade; nothing to do",
             Some("on"),
             None,
             Map::new(),
@@ -235,19 +305,7 @@ pub fn setup<H: Host>(conn: &H, params: &Value, package: &[Scheme]) -> Result<St
     let builtin_room = room(ROOM_BUILTIN)?;
     let custom_room = room(ROOM_CUSTOM)?;
 
-    let found = parse(
-        &sys.query(
-            SCHEME,
-            &json!({ "equals": { "builtin": true } }).to_string(),
-        )?,
-        "query",
-    )?;
-    let tenant: Vec<Edition> = found
-        .as_array()
-        .ok_or_else(|| kernel_answer("query"))?
-        .iter()
-        .filter_map(|v| edition_in(v, &builtin_room))
-        .collect();
+    let tenant = builtins(&sys, &builtin_room)?;
     let plan = plan(package, &tenant);
 
     let configs = parse(
@@ -259,15 +317,38 @@ pub fn setup<H: Host>(conn: &H, params: &Value, package: &[Scheme]) -> Result<St
         .and_then(Value::as_array)
         .ok_or_else(|| kernel_answer("query"))?
         .is_empty();
+    let links = if has_config {
+        None
+    } else {
+        Some(config_links(&plan)?)
+    };
 
     let ops = operations(
         &plan,
         &builtin_room,
-        (!has_config).then_some(custom_room.as_str()),
+        links.as_deref().map(|l| (custom_room.as_str(), l)),
     );
     if !ops.is_empty() {
         sys.order(&Value::Array(ops).to_string())?;
     }
     let created: Vec<&str> = plan.create.iter().map(|(s, _)| s.key()).collect();
-    Ok(json!({ "created": created, "config": !has_config }).to_string())
+    let skipped: Vec<Value> = plan
+        .skipped
+        .iter()
+        .map(|k| json!({ "key": k, "reason": KEY_TAKEN }))
+        .collect();
+    let unfrozen: Vec<&str> = tenant
+        .iter()
+        .filter(|e| !e.frozen)
+        .map(|e| e.key.as_str())
+        .collect();
+    #[allow(unused_mut)]
+    let mut out = json!({
+        "created": created, "skipped": skipped, "unfrozen": unfrozen, "config": !has_config,
+    });
+    #[cfg(feature = "test-package")]
+    {
+        out["testPackage"] = json!(true);
+    }
+    Ok(out.to_string())
 }

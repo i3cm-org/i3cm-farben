@@ -11,7 +11,9 @@ crate-type = ["cdylib"]
 
 [features]
 # A test package for runtime tests of upgrades: the built-in schemes plus a second edition of
-# `standard` (key `standard-2`, the values of the first). Never part of a release.
+# `standard` (key `standard-2`, the values of the first). Throwaway tenants only: a tenant that
+# has seen it keeps the test edition for good. Never part of a release; CI never packs with it,
+# and `setup` answers `"testPackage": true` with it.
 test-package = []
 
 [dependencies]

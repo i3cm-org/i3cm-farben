@@ -9,12 +9,12 @@ The module's operations and hooks are a WebAssembly component for the kernel's w
 `i3cm:module`. The kernel publishes its WIT interfaces per kernel version and advises module
 repositories to pin them by version and SHA-256 instead of copying them unchecked. Its suggested
 way to fetch them (`wit-deps` with the WIT archive of a release) has not been tried, and the
-kernel's releases up to 0.12.8 carry no WIT archive yet.
+kernel's releases carry no WIT archive so far.
 
 The flows of the component (which host function runs in which order, as which account, with
 which operations in an order) decide whether built-in schemes stay unchanged and whether a
-second run of `setup` writes nothing. Builds and tests of this repository run on a build host and
-in CI only, and a kernel is not at hand there.
+second run of `setup` writes nothing. Tests run in CI and on a build host, where no kernel is at
+hand.
 
 ## Decision
 
@@ -28,8 +28,13 @@ in CI only, and a kernel is not at hand there.
 3. The component's flows are written against a trait `Host`, one method per host function. The
    binding to the kernel implements it without logic of its own and exists only on `wasm32`.
    The unit tests run the flows natively against a fake host that records every call with the
-   account of its handle and emulates the parts of the kernel the flows rely on (rooms, queries,
-   orders with local names, unique keys per room, one configuration per tenant, freezing).
+   account of its handle and fails where the kernel fails: an order is all or nothing and rolls
+   back on any refusal; unique keys per room, one configuration per tenant, required references
+   and cardinalities are checked at the end of an order; links are checked against the
+   references of the types (a test compares the fake's table with `i3cm/types/colors.ts`);
+   queries and reads answer only what the identity may read; a write to a frozen object is left
+   out in a lifecycle order and refused otherwise. Host functions no flow uses yet are not
+   modelled and panic, so the step that first needs one models it against the kernel.
 4. All color rules and checks stay in the logic crate, which makes no host calls.
 
 ## Alternatives considered

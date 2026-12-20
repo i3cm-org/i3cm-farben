@@ -45,6 +45,32 @@ run is in the audit trail (action `lifecycle`, identity `colors:system`). A sync
 `frozenSkipped` for `colors` means the hook tried to write a frozen built-in scheme, which it
 never should: report it as a fault of the module.
 
+A successful run answers `{"created": [...], "skipped": [...], "unfrozen": [...], "config": true |
+false}` and the kernel records the module's version for the tenant (`GET /v1/modules`).
+`created` lists the keys of the new built-in schemes, `config` whether the configuration was
+created. `skipped` lists editions not created because another built-in object holds their key,
+`unfrozen` built-in schemes that are not frozen; the module repairs neither, and both should be
+empty ([`setup`](../developer/operations.md#setup)). An answer with `"testPackage": true` comes
+from a test build: such a package belongs on throwaway tenants only and is never released; a
+tenant that has seen it keeps its test edition and is to be discarded.
+
+### If setup fails
+
+A failed run leaves the module held in that tenant: its operations answer
+`module.upgrade_pending`, and the kernel tries again at every start. The error of the run is in
+the log of the sync. The usual causes:
+
+- **`config.exists`:** the tenant has a configuration of the module that the module's system
+  account cannot see, because it was moved out of the room `colors` or hidden. `setup` then finds
+  none, creates one, and the kernel refuses the second. Remedy: move the configuration back into
+  the room `colors`, or make it visible to the module again; the next start completes the run.
+- **`colors.builtin_missing`:** another built-in object in `colors-builtin` holds the key of an
+  edition the configuration needs. Remedy: give that object another key or delete it.
+- **`integrity.not_unique`** or **`colors.kernel_answer`:** an object in `colors-builtin` that
+  was changed by hand, or a kernel older than the module requires. Remedy: check the kernel
+  version against `minKernel`, otherwise report it to the maintainers of the module with both
+  versions.
+
 What an upgrade brings in detail:
 
 - **New edition of a built-in scheme:** the newest edition is created as a new object. The previous edition stays, and references to it resolve to the newest edition ([decision 0018](../decisions/0018-families-and-editions.md)). Editions between the one a tenant has and the newest are not created.

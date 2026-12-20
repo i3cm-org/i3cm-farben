@@ -55,7 +55,9 @@ checksum; CI compares it with the kernel tag):
 `target/wasm32-wasip2/release/colors_component.wasm`, which the package carries as its module code.
 `cargo test -p colors-component` runs its flows natively against a fake kernel;
 `--features test-package` adds a second edition of `standard` to the built-in schemes, for
-runtime tests of upgrades (never released). The module needs kernel 0.12.7 or later.
+runtime tests of upgrades on throwaway tenants only; it is never released, CI never packs with
+it, and `setup` answers `"testPackage": true` with it. A tenant that has seen a test package keeps
+its test edition and is to be discarded. The module needs kernel 0.12.7 or later.
 
 The declarative part lives in [`i3cm/`](i3cm): the manifest [`module.ts`](i3cm/module.ts), the
 types in [`types/colors.ts`](i3cm/types/colors.ts), the view in

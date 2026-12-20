@@ -61,7 +61,9 @@ lifecycle. The kernel calls its export `run(conn, op, params)`, which dispatches
 operation's name. The flows of the component (which host function runs in which order and as
 which account) are written against a trait `Host` with one method per host function. In the
 component the WIT binding implements it and does nothing else; natively the unit tests run the
-flows against a fake kernel that records every call and the account that made it
+flows against a fake kernel that records every call and the account that made it, and that
+fails where the kernel fails (orders all or nothing, the checks at the end of an order, links
+checked against the types, reads limited to what the account may read)
 ([decision 0023](decisions/0023-pinned-wit-file-and-fake-host.md)). The version of the module is
 one value: the Cargo workspace, `version` in `i3cm/module.ts` and the release tag, compared in
 CI.
