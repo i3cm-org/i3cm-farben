@@ -4,9 +4,9 @@
 
 `colors` is a mandatory module. It is part of the module set of an i3cm image and is active in
 every tenant. There is nothing to install separately and nothing to activate. Since 0.8.0 its
-package carries the WebAssembly component with the lifecycle hook `setup`, and since 0.9.0 the
-operations `check`, `preview` and `clone`; `resolve`, the hooks on saving and the content of the
-pages follow (see the [status](../../README.md)). Until the pages
+package carries the WebAssembly component with the lifecycle hook `setup`, since 0.9.0 the
+operations `check`, `preview` and `clone`, and since 0.10.0 `resolve`; the hooks on saving and the
+content of the pages follow (see the [status](../../README.md)). Until the pages
 have content, the package goes into no image.
 
 | Need | Value |
@@ -81,6 +81,16 @@ The usual causes:
 - **`colors.kernel_answer`:** a kernel older than the module requires, or a built-in scheme
   without its key, family or edition. Remedy: check the kernel version against `minKernel`,
   otherwise report it to the maintainers of the module with both versions.
+
+### If `resolve` answers `colors.no_access`
+
+`resolve` gives every account the colors of its scheme; it answers `colors.no_access` only when
+the module's own account can read neither a scheme the configuration names nor any built-in
+edition of `standard` or `signal-standard`. Built-in schemes cannot be deleted, so they were moved
+out of the room `colors-builtin` or hidden, by an account with rights beyond the module's
+profiles. Remedy: move them back into `colors-builtin`, or make them visible to the module again;
+the next call of `resolve` works. Running `setup` again does not help: it runs only for a higher
+version of the module, and it would not find the moved schemes either.
 
 What an upgrade brings in detail:
 

@@ -51,11 +51,31 @@
 //! - **Modules.** `modules()` answers [`State::modules`] in the kernel's form
 //!   `[{"name", "active", "mandatory", "color"}]`, for every identity and also on a read-only
 //!   handle (it needs no right); [`State::failures`] lets it fail.
-//! - **References.** `get` names the filled reference ends of the holder (`references`), readable
-//!   targets only; `query` names them only with `"references": true` in a paged filter.
+//! - **References.** `get` names the filled reference ends of an object (`references`), on both
+//!   sides: the ends it holds (`allowed`) and the ends where it is the target (`logo` of a scheme
+//!   a logo names, `chosenBy`), readable objects only, at most 100 per end; an end with more
+//!   readable ones is named in `referencesTruncated` (the kernel's `references_in`). `query` names
+//!   them only with `"references": true` in a paged filter. Not modelled: the kernel stops scanning
+//!   an end after five pages of unreadable objects. `ends(id, end, offset, limit)` reads one end as
+//!   the kernel's `end_ids_in` does: `object.not_found` for an object the identity cannot read,
+//!   `reference.unknown_end` for an end its type does not have, and `offset` and `limit` (1 to 500)
+//!   count the links before the unreadable ones are left out, so a page can be short or empty
+//!   with more to come. The links of an end come in the order they were made.
+//! - **Parts inherit rights.** A `colors:Logo` (`@partOf @inheritsRights`) may be read by whoever
+//!   may read the scheme it belongs to, as the kernel lets a part take the rights of its whole.
+//! - **Personal rooms and settings.** Each person ([`is_person`]) has a room of their own
+//!   ([`personal_room`]) where `base:self` lets only them read, write and create settings
+//!   (`base:PersonSettings` and its subtypes); rights at the root, the guardian's included, do not
+//!   reach it, and neither does the carrier. `person_settings()` answers as the kernel's
+//!   `settings_for_code`: `{"module", "type", "id", "version", "values"}` with `id` null, `version` 0
+//!   and `values` `{}` before the person first wrote them, else the attributes of the settings as
+//!   stored (`mode` a string, `highContrast` a boolean; the reference `scheme` is no attribute and
+//!   not among them), read in the open order; `settings.not_person` (409) for an identity that is
+//!   no person (the carrier after `impersonate`, the [`AGENT`]), `settings.not_requested` (409) with
+//!   [`State::not_requested`] (code outside a request of the person).
 //!
-//! Host functions that no flow uses yet (`ends`, `content`, `person_settings`) are not modelled:
-//! they panic, so the step that first needs one has to model it against the kernel.
+//! Host functions that no flow uses yet (`content`) are not modelled: they panic, so the step that
+//! first needs one has to model it against the kernel.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -71,6 +91,8 @@ pub const PERSON: &str = "person:ada";
 pub const READER: &str = "person:ben";
 /// A person without any profile of the module.
 pub const OUTSIDER: &str = "person:cyd";
+/// An agent account with `colors:reader`: no person, so it has no settings.
+pub const AGENT: &str = "agent:ida";
 /// A tenant administrator: the kernel's guardian profile `base:admin`, here as its rights on
 /// objects: everything at the root, `history` and reading rooms included, but no `freeze`.
 pub const GUARDIAN: &str = "person:gus";
@@ -93,7 +115,8 @@ const SCHEME_ATTRIBUTES: [&str; 9] = [
 ];
 
 /// A reference of the model: name, type of the holder (the datum end), type of the target, a
-/// list, required (exactly one target), and the most holders one target may have (`None`: any).
+/// list, required (exactly one target), the most holders one target may have (`None`: any), and
+/// the name of the end at the target.
 pub type Reference = (
     &'static str,
     &'static str,
@@ -101,6 +124,7 @@ pub type Reference = (
     bool,
     bool,
     Option<usize>,
+    &'static str,
 );
 
 /// The references of the colors module and the one of `base` it links (`colorScheme`).
@@ -112,6 +136,7 @@ pub const REFERENCES: [Reference; 8] = [
         false,
         false,
         None,
+        "clones",
     ),
     (
         "colors:Scheme.supersedes",
@@ -120,6 +145,7 @@ pub const REFERENCES: [Reference; 8] = [
         false,
         false,
         Some(1),
+        "supersededBy",
     ),
     (
         "colors:Logo.scheme",
@@ -128,6 +154,7 @@ pub const REFERENCES: [Reference; 8] = [
         false,
         true,
         Some(1),
+        "logo",
     ),
     (
         "colors:Config.allowed",
@@ -136,6 +163,7 @@ pub const REFERENCES: [Reference; 8] = [
         true,
         false,
         None,
+        "allowedIn",
     ),
     (
         "colors:Config.signal",
@@ -144,6 +172,7 @@ pub const REFERENCES: [Reference; 8] = [
         false,
         true,
         None,
+        "signalOf",
     ),
     (
         "colors:Config.contrastScheme",
@@ -152,6 +181,7 @@ pub const REFERENCES: [Reference; 8] = [
         false,
         false,
         None,
+        "contrastOf",
     ),
     (
         "colors:Settings.scheme",
@@ -160,6 +190,7 @@ pub const REFERENCES: [Reference; 8] = [
         false,
         false,
         None,
+        "chosenBy",
     ),
     (
         "base:ModuleConfig.colorScheme",
@@ -168,6 +199,7 @@ pub const REFERENCES: [Reference; 8] = [
         false,
         false,
         None,
+        "colorSchemeOf",
     ),
 ];
 
@@ -210,7 +242,10 @@ pub struct State {
     pub read_only: bool,
     /// what `modules()` answers
     pub modules: Value,
-    /// host functions that fail with the given error: `"modules"`
+    /// host functions that fail with the given error: `"modules"`, `"person_settings"` (after the
+    /// checks for a person and a request), or `"get <id>"` for a `get`
+    /// of one object the kernel refuses although a list named it (a case the kernel's own checks
+    /// should never give; it stands for any refusal between listing and reading)
     pub failures: BTreeMap<String, String>,
     pub calls: Vec<Call>,
     pub may_impersonate: bool,
@@ -223,6 +258,8 @@ pub struct State {
     pub page_cap: Option<usize>,
     /// rights an identity holds beside those of its profile in the manifest
     pub extra_rights: Vec<(String, Right)>,
+    /// the code runs outside a request of the person (a schedule, a generator)
+    pub not_requested: bool,
 }
 
 /// A right of a profile: arts on types at a room path (`root`, `colors`, `colors-builtin`).
@@ -331,10 +368,33 @@ fn profile_of(me: &str) -> &'static str {
     match me {
         CARRIER => "colors:keeper",
         PERSON => "colors:designer",
-        READER => "colors:reader",
+        READER | AGENT => "colors:reader",
         GUARDIAN => "base:admin",
         _ => "",
     }
+}
+
+/// Whether an identity of the tests is a person's account (agents, drones and carriers are not).
+pub fn is_person(me: &str) -> bool {
+    me.starts_with("person:")
+}
+
+/// The prefix of the id of a person's own room.
+pub const PERSONAL: &str = "self:";
+
+/// The id of a person's own room in the fake.
+pub fn personal_room(me: &str) -> String {
+    format!("{PERSONAL}{me}")
+}
+
+/// The right `base:self` gives a person in their own room: `read`, `write`, `create` and
+/// `history` on `base:PersonSettings` (the kernel adds its subtypes to the right).
+pub fn self_right(me: &str) -> Right {
+    Right::new(
+        &["read", "write", "create", "history"],
+        &["base:PersonSettings", "colors:Settings"],
+        &personal_room(me),
+    )
 }
 
 /// The path of a room of the fake.
@@ -357,16 +417,26 @@ fn room_id(room: &str) -> String {
 }
 
 /// Whether `rights` grant `art` on the explicit type `ty` in `room`; the art `*` grants every art
-/// but `backup`, as in the kernel.
+/// but `backup`, as in the kernel. A right acts at the root (not in a person's own room, which
+/// lies outside the tree), at the path of a room of the module, or at the room it names.
 fn may(rights: &[Right], art: &str, ty: &str, room: &str) -> bool {
+    let personal = room.starts_with(PERSONAL);
     rights.iter().any(|r| {
         r.arts
             .iter()
             .any(|a| a == art || (a == "*" && art != "backup"))
             && r.types.iter().any(|t| t == ty || t == "*")
-            && (r.room == "root" || r.room == path_of(room))
+            && ((r.room == "root" && !personal) || r.room == path_of(room) || r.room == room)
     })
 }
+
+/// The name of the end at the target of reference `name`.
+fn target_end(name: &str) -> Option<&'static str> {
+    REFERENCES.iter().find(|r| r.0 == name).map(|r| r.6)
+}
+
+/// The most targets per end `get` names, as the kernel (`REFS_PER_END`).
+pub const REFS_PER_END: usize = 100;
 
 /// Whether a view names the rooms of the module to the holder of `rights`: the kernel names only
 /// rooms the caller may read as objects, by an assignment at the room or `read` on `base:Room` at
@@ -812,10 +882,62 @@ impl Store {
             .map(|(id, _)| id.clone())
     }
 
+    /// Whether `rights` grant `art` on object `id`: on its type in its room, or, for a part that
+    /// inherits the rights of its whole (`colors:Logo`), any art but `create` on the whole.
+    pub fn can(&self, rights: &[Right], art: &str, id: &str) -> bool {
+        let Some(o) = self.objects.get(id) else {
+            return false;
+        };
+        if may(rights, art, &o.ty, &o.room) {
+            return true;
+        }
+        art != "create"
+            && o.ty == "colors:Logo"
+            && o.links
+                .get("colors:Logo.scheme")
+                .and_then(|w| w.first())
+                .is_some_and(|w| w != id && self.can(rights, art, w))
+    }
+
+    /// The ends object `id` has by its type, each with every object linked there, in the order
+    /// the links were made at a holder end and in id order of the holders at a target end.
+    pub fn ends_of(&self, id: &str) -> BTreeMap<String, Vec<String>> {
+        let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let Some(o) = self.objects.get(id) else {
+            return out;
+        };
+        for (name, holder, target, ..) in REFERENCES {
+            if is_a(&o.ty, holder) {
+                let end = name.rsplit('.').next().unwrap_or(name).to_string();
+                out.entry(end)
+                    .or_default()
+                    .extend(o.links.get(name).into_iter().flatten().cloned());
+            }
+            if is_a(&o.ty, target) {
+                let linked: Vec<String> = self
+                    .objects
+                    .iter()
+                    .flat_map(|(h, p)| {
+                        let n = p
+                            .links
+                            .get(name)
+                            .map_or(0, |ts| ts.iter().filter(|t| *t == id).count());
+                        std::iter::repeat_n(h.clone(), n)
+                    })
+                    .collect();
+                out.entry(target_end(name).unwrap_or_default().to_string())
+                    .or_default()
+                    .extend(linked);
+            }
+        }
+        out
+    }
+
     /// The view of an object, as `get` and `query` answer it; `rooms` names the object's room only
     /// when the caller may read the room ([`names_rooms`]), as in the kernel. With `references`
-    /// (the rights of the caller) the filled ends of the holder whose targets the caller may read,
-    /// as `get` names them and `query` with `"references": true`; `None`: no `references`.
+    /// (the rights of the caller) the filled ends of the object whose other objects the caller may
+    /// read, at most [`REFS_PER_END`] each, and `referencesTruncated` for the ends with more, as
+    /// `get` names them and `query` with `"references": true`; `None`: no `references`.
     pub fn view(&self, id: &str, rooms: bool, references: Option<&[Right]>) -> Value {
         let o = &self.objects[id];
         let mut parts = Vec::new();
@@ -837,23 +959,25 @@ impl Store {
             "parts": parts, "frozen": o.frozen, "_version": o.version,
         });
         if let Some(rights) = references {
-            let references: Map<String, Value> = o
-                .links
-                .iter()
-                .map(|(r, ts)| {
-                    let seen: Vec<&String> = ts
-                        .iter()
-                        .filter(|t| {
-                            self.objects
-                                .get(*t)
-                                .is_some_and(|x| may(rights, "read", &x.ty, &x.room))
-                        })
-                        .collect();
-                    (r.rsplit('.').next().unwrap_or(r).to_string(), json!(seen))
-                })
-                .filter(|(_, ts)| ts.as_array().is_some_and(|a| !a.is_empty()))
-                .collect();
+            let mut references = Map::new();
+            let mut cut = Vec::new();
+            for (end, ids) in self.ends_of(id) {
+                let mut seen: Vec<String> = ids
+                    .into_iter()
+                    .filter(|t| self.can(rights, "read", t))
+                    .collect();
+                if seen.len() > REFS_PER_END {
+                    seen.truncate(REFS_PER_END);
+                    cut.push(end.clone());
+                }
+                if !seen.is_empty() {
+                    references.insert(end, json!(seen));
+                }
+            }
             v["references"] = Value::Object(references);
+            if !cut.is_empty() {
+                v["referencesTruncated"] = json!(cut);
+            }
         }
         v
     }
@@ -938,7 +1062,7 @@ impl Store {
                 json!({ "reason": "cardinality.violated", "id": id, "reference": name }),
             )
         };
-        for (name, holder, _, list, required, most) in REFERENCES {
+        for (name, holder, _, list, required, most, _) in REFERENCES {
             let mut held: BTreeMap<&String, Vec<&Obj>> = BTreeMap::new();
             for (id, o) in self.objects.iter().filter(|(_, o)| is_a(&o.ty, holder)) {
                 let targets = o.links.get(name).map_or(0, Vec::len);
@@ -1094,6 +1218,9 @@ impl Fake {
     /// The rights of the handle's identity: its profile in the manifest and any extra ones.
     pub fn rights(&self) -> Vec<Right> {
         let mut rights = profile_rights(profile_of(&self.me));
+        if is_person(&self.me) {
+            rights.push(self_right(&self.me));
+        }
         let s = self.state.borrow();
         rights.extend(
             s.extra_rights
@@ -1323,12 +1450,16 @@ impl Host for Fake {
         self.log("get", id);
         let rights = self.rights();
         let s = self.state.borrow();
+        if let Some(e) = s.failures.get(&format!("get {id}")) {
+            return Err(e.clone());
+        }
         let store = s.open.as_ref().unwrap_or(&s.store);
-        match store.objects.get(id) {
-            Some(o) if may(&rights, "read", &o.ty, &o.room) => Ok(store
+        if store.can(&rights, "read", id) {
+            Ok(store
                 .view(id, names_rooms(&rights), Some(&rights))
-                .to_string()),
-            _ => Err(kernel_error("object.not_found", 404, json!({ "id": id }))),
+                .to_string())
+        } else {
+            Err(kernel_error("object.not_found", 404, json!({ "id": id })))
         }
     }
 
@@ -1346,10 +1477,7 @@ impl Host for Fake {
         let visible: Vec<String> = store
             .ids_of(ty)
             .into_iter()
-            .filter(|id| {
-                let o = &store.objects[id];
-                may(&rights, "read", &o.ty, &o.room)
-            })
+            .filter(|id| store.can(&rights, "read", id))
             .collect();
         if let Some(eq) = f.get("equals").and_then(Value::as_object) {
             let found: Vec<Value> = visible
@@ -1392,8 +1520,29 @@ impl Host for Fake {
         Ok(json!({ "items": items, "next": next }).to_string())
     }
 
-    fn ends(&self, _id: &str, _end: &str, _offset: u32, _limit: u32) -> Result<String, String> {
-        unimplemented!("fake host: ends is not modelled yet")
+    fn ends(&self, id: &str, end: &str, offset: u32, limit: u32) -> Result<String, String> {
+        self.log("ends", format!("{id} {end} {offset} {limit}"));
+        let rights = self.rights();
+        let s = self.state.borrow();
+        let store = s.open.as_ref().unwrap_or(&s.store);
+        if !store.can(&rights, "read", id) {
+            return Err(kernel_error("object.not_found", 404, json!({ "id": id })));
+        }
+        let Some(linked) = store.ends_of(id).remove(end) else {
+            return Err(kernel_error(
+                "reference.unknown_end",
+                400,
+                json!({ "end": end }),
+            ));
+        };
+        // the page is cut from the links first; unreadable objects are left out afterwards
+        let page: Vec<String> = linked
+            .into_iter()
+            .skip(offset as usize)
+            .take(limit.clamp(1, 500) as usize)
+            .filter(|t| store.can(&rights, "read", t))
+            .collect();
+        Ok(json!(page).to_string())
     }
 
     fn order(&self, ops: &str) -> Result<String, String> {
@@ -1461,12 +1610,37 @@ impl Host for Fake {
         let store = s.open.as_ref().unwrap_or(&s.store);
         // `history`, like `read`, on a type of the object in its room; nothing for an object the
         // identity cannot read
-        Ok(store.objects.get(id).is_some_and(|o| {
-            may(&rights, "read", &o.ty, &o.room) && may(&rights, art, &o.ty, &o.room)
-        }))
+        Ok(store.can(&rights, "read", id) && store.can(&rights, art, id))
     }
 
     fn person_settings(&self) -> Result<String, String> {
-        unimplemented!("fake host: person_settings is not modelled yet")
+        self.log("person_settings", "");
+        if !is_person(&self.me) {
+            return Err(kernel_error("settings.not_person", 409, json!({})));
+        }
+        let s = self.state.borrow();
+        if s.not_requested {
+            return Err(kernel_error("settings.not_requested", 409, json!({})));
+        }
+        // the kernel reads the entry with the handle's rights, which nested calls may have
+        // narrowed so far that it refuses the person's own object
+        if let Some(e) = s.failures.get("person_settings") {
+            return Err(e.clone());
+        }
+        let store = s.open.as_ref().unwrap_or(&s.store);
+        let room = personal_room(&self.me);
+        let mut entry = json!({
+            "module": "colors", "type": "colors:Settings", "id": null, "version": 0, "values": {},
+        });
+        if let Some((id, o)) = store
+            .objects
+            .iter()
+            .find(|(_, o)| o.room == room && is_a(&o.ty, "colors:Settings"))
+        {
+            entry["id"] = json!(id);
+            entry["version"] = json!(o.version);
+            entry["values"] = Value::Object(o.attrs.clone());
+        }
+        Ok(entry.to_string())
     }
 }

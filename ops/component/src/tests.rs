@@ -1063,7 +1063,7 @@ fn host_functions_the_flows_do_not_use_are_not_modelled() {
 }
 
 /// The references of the fake are those of `i3cm/types/colors.ts`: name, holder, target, list,
-/// required, and the cardinality of the opposite end.
+/// required, the cardinality of the opposite end, and the name of the end at the target.
 /// The fake checks values by the attribute types it reads from `i3cm/types/colors.ts`: every
 /// `Decimal`, `Int`, `Enum`, `Text`, `boolean` and `Struct` there is read, and the names of the
 /// decimal, integer and text attributes and fields are the known ones.
@@ -1286,6 +1286,7 @@ fn the_fake_knows_the_references_of_the_types() {
             right.trim_end_matches(';').ends_with("[]"),
             required,
             most,
+            args[1].trim_matches('"').to_string(),
         ));
     }
     let known: Vec<_> = REFERENCES
@@ -1299,6 +1300,7 @@ fn the_fake_knows_the_references_of_the_types() {
                 r.3,
                 r.4,
                 r.5,
+                r.6.to_string(),
             )
         })
         .collect();

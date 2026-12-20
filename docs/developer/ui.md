@@ -138,10 +138,9 @@ names are short and general (`Mode`, `View`, `Level`, `Hex`); importing the file
 
 A new check is a new name in `CheckName`: code that switches over the names needs a default
 branch. CI checks every snapshot of the library (`ops/logic/tests/snapshot/`, `check-*.json` and
-`resolve-*.json`) against these types, and rejects altered copies of them
-([`test/ui/`](../../test/ui)). The fields the runtime component adds to the check result
-(`scheme`, `version`, `link`, `base`) are built; those of the resolve result (`etag`, `mode`,
-`logo`, ids and versions) come with `resolve`.
+`resolve-*.json`) and of the runtime component (`ops/component/tests/snapshot/`, `scheme-*.json`,
+a whole `ResolvedScheme` with a logo) against these types, and rejects altered copies of them
+([`test/ui/`](../../test/ui)).
 
 ## Pages and operations
 

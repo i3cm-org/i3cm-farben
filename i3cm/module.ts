@@ -3,7 +3,7 @@ import type { ProfileDef, CarrierDef, PageDef, OperationDef, HookDef } from "@i3
 /** Mandatory module: active in every tenant, delivered with the module set of an image. Its
  * component is built against the module world 0.12.0, which kernel 0.12.7 introduced. `version` is
  * the version of the package: equal to the version of the Cargo workspace in ops/ and to the tag. */
-export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.9.0", minKernel: "0.12.7" };
+export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.10.0", minKernel: "0.12.7" };
 
 /** The module's place on the color wheel (see docs/developer/color-rules.md, start numbers). */
 export const color = { start: 22 };
@@ -61,11 +61,15 @@ export const pages: PageDef[] = [
     requires: { may: { art: "write", type: "colors:Config", room: "colors" } } },
 ];
 
-/** Operations of the module code (ops/component). `check` and `preview` are data sources: they only
- * read, as the caller, also through call-data from other modules. `clone` writes a copy into the
- * room `colors` as the caller, so it needs create there (colors:designer). None of the three acts
- * as the module's own account. `setup` runs only as the lifecycle hook, as that account. */
+/** Operations of the module code (ops/component). `resolve`, `check` and `preview` are data
+ * sources: they only read, also through call-data from other modules. `resolve` gives every account
+ * the values of the scheme that applies to it: it reads the person's settings and the schemes named
+ * in its parameters as the caller, and the tenant's configuration and the schemes chosen there as
+ * the module's own account, read only. `check` and `preview` read only as the caller. `clone` writes
+ * a copy into the room `colors` as the caller, so it needs create there (colors:designer). `setup`
+ * runs only as the lifecycle hook, as the module's own account. */
 export const operations: OperationDef[] = [
+  { name: "resolve", dataSource: true, impersonates: ["system"] },
   { name: "check", dataSource: true },
   { name: "preview", dataSource: true },
   { name: "clone" },

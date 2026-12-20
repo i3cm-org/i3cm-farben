@@ -399,7 +399,7 @@ The manifest `i3cm/module.ts` declares:
 | `profiles` | `colors:reader`, `colors:designer`, `colors:admin` (assigned to persons) and `colors:keeper` (for the module's own account only); see [profiles](../tenant-admin/README.md#profiles) |
 | `carriers` | `system`, the module's own account, with the profile `colors:keeper` |
 | `pages` | `main`, `choice` and `tenant` (below) |
-| `operations` | `check` and `preview` (`dataSource`), `clone` (writing), all three as the caller; `setup` (`hookOnly`, `impersonates: ["system"]`); `resolve`, `validate` and `checkChoice` follow ([operations](operations.md)) |
+| `operations` | `resolve` (`dataSource`, `impersonates: ["system"]`: the tenant's choice is read as the module's own account, read only); `check` and `preview` (`dataSource`), `clone` (writing), all three as the caller; `setup` (`hookOnly`, `impersonates: ["system"]`); `validate` and `checkChoice` follow ([operations](operations.md)) |
 | `hooks` | `activate` and `upgrade`, both run `setup` ([setup](operations.md#setup)) |
 
 A right in the kernel covers only the part of a type it names. The profiles therefore name the

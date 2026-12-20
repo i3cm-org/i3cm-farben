@@ -93,16 +93,24 @@ The base scheme that applies to a person is chosen in this order:
    is not among the allowed alternatives.
 2. The person's own scheme, if it is the default or allowed.
 3. The tenant's default scheme.
-4. Without a tenant configuration: the newest edition of the family `standard`.
+4. Without a tenant configuration, or without a default scheme the module's own account can
+   read: the newest edition of the family `standard`.
 
-The signal scheme is always the tenant's; without a tenant configuration it is the newest
-edition of the family `signal-standard`. Agents, drones and system accounts have no settings;
+The signal scheme is always the tenant's; without a tenant configuration, or without a signal
+scheme the module's own account can read, it is the newest edition of the family
+`signal-standard`. Agents, drones and system accounts have no settings;
 step 3 applies to them.
 
 The full rule is [decision 0010](../decisions/0010-choice-per-tenant-and-person.md). If a reference points to an older edition of a built-in scheme, the newest edition of the same
-family applies ([decision 0018](../decisions/0018-families-and-editions.md)). The reference
+family applies ([decision 0018](../decisions/0018-families-and-editions.md)). This also holds
+when a person's choice is compared with the default and the allowed alternatives: a person who
+chose one edition of a family while `allowed` names another keeps the choice. The reference
 itself is not rewritten; the `choice` and `tenant` pages show it.
 
 If a person's chosen scheme is deleted or taken out of the allowed alternatives, step 3 (or
 step 1) applies to that person by itself; the page `choice` shows that the earlier choice no
-longer applies. Nothing is written.
+longer applies. Nothing is written. The same holds for a scheme moved where the module's own
+account cannot read it, and for a person who may no longer read the scheme they chose (without
+the profile `colors:reader`, for example). A contrast scheme out of the module's reach, or one
+that is no base scheme, counts as none: step 2 applies. A default scheme out of its reach counts
+as none too: step 4 applies, while high contrast and the person's choice keep working.
