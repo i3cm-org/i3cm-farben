@@ -27,6 +27,7 @@ On every upgrade the module's [`setup`](../developer/operations.md#setup) hook r
 
 - **New edition of a built-in scheme:** the newest edition is created as a new object. The previous edition stays, and references to it resolve to the newest edition ([decision 0018](../decisions/0018-families-and-editions.md)). Editions between the one a tenant has and the newest are not created.
 - **Fresh tenant:** gets only the newest edition of each family.
+- **From 0.5.0:** the package carries `signal-standard-2`, which the upgrade adds to each existing tenant: an edition of the signal scheme with the same signal colors as `signal-standard-1`; only the dark red–yellow–green scale moves, invisibly ([decision 0021](../decisions/0021-second-edition-of-signal-standard.md)). Configurations are not changed.
 - **Tenant configuration:** existing configurations are not changed.
 - **Higher data format:** the hook lifts custom schemes to the new format (`format`). Frozen built-in schemes are skipped and stay in the format they were created in. The module therefore reads every format from 1 up to its current one, permanently. Only a scheme whose format is newer than the module (for example after going back to an older module release) or below 1 is rejected, with `colors.format`. A format change alone needs no new edition of the built-in schemes.
 - **Changed color rule:** the result field `calc` goes up ([architecture](../architecture.md#determinism)). The release notes name the roles whose visible values change.

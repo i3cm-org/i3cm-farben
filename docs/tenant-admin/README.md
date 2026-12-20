@@ -13,13 +13,26 @@ The tenant's choice is the object [`colors:Config`](../developer/types.md#colors
 | contrast scheme (`contrastScheme`) | base scheme used when a person asks for high contrast | family `contrast` |
 | logo | a logo (PNG or checked SVG) attached to a custom base scheme ([logo](../developer/types.md#colorslogo)) | none |
 
-Seven schemes are [built in](../developer/types.md#built-in-schemes): the base schemes
-`standard`, `office`, `contrast`, `duet`, `vivid` and `rubric`, and the signal scheme
+Seven families of schemes are [built in](../developer/types.md#built-in-schemes): the base
+schemes `standard`, `office`, `contrast`, `duet`, `vivid` and `rubric`, and the signal scheme
 `signal-standard`. A new tenant starts with `standard` as the default and `office` and `contrast`
 as allowed alternatives. `duet`, `vivid` and `rubric` are present but not allowed by default; add
 them to the allowed alternatives to offer them. `contrast` is in addition the contrast scheme, so
 every person can reach it through the high-contrast switch even if it is taken out of the allowed
 alternatives.
+
+The package carries a second edition of the signal scheme, `signal-standard-2`. It notates the
+chroma the screen already shows, so its colors are the same as those of `signal-standard-1` and
+its check `clip.signal` reports nothing ([decision 0021](../decisions/0021-second-edition-of-signal-standard.md)).
+A new tenant gets only the second edition. An existing tenant gets it in addition on upgrade; its
+configuration is kept, and a reference to the first edition resolves to the second by itself, as
+below. All signal colors, texts and surfaces stay the same. Only the dark red–yellow–green scale
+moves: its steps 1 to 3 by at most ΔE 0.52, which the eye does not see.
+
+In the second edition eight classes lock their dark value (`done`, `new`, `progress`, `warning`,
+`hint`, `overdue`, `rejected`, `locked`). In a clone, changing `l`, `c` or `h` of such a class
+changes light mode only; for `warning` the dark red–yellow–green scale keeps its old anchor too.
+Switch off `darkLock` for that class to let dark mode follow the rule again.
 
 Built-in schemes cannot be changed. To adapt one, [clone](../developer/operations.md#clone) it on
 the `main` page and change the copy. Its [checks](../developer/checks.md) show at once whether

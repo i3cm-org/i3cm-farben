@@ -16,10 +16,16 @@ fn standard() -> BaseScheme {
     }
 }
 
+/// The first edition of the built-in signal scheme: the cases below pin its values (its
+/// clippings among them), which the second edition no longer has.
 fn signal() -> SignalScheme {
-    match builtin_family("signal-standard") {
-        Some(Scheme::Signal(s)) => s,
-        _ => panic!("signal-standard"),
+    signal_edition("signal-standard-1")
+}
+
+fn signal_edition(key: &str) -> SignalScheme {
+    match builtin().iter().find(|s| s.key() == key) {
+        Some(Scheme::Signal(s)) => s.clone(),
+        _ => panic!("{key}"),
     }
 }
 
@@ -92,7 +98,11 @@ fn builtin_data_is_valid() {
     let all = builtin();
     for s in all {
         validate(s).unwrap_or_else(|e| panic!("{}: {e:?}", s.key()));
-        assert!(s.key().ends_with("-1"));
+        let edition = match s {
+            Scheme::Base(b) => b.edition,
+            Scheme::Signal(g) => g.edition,
+        };
+        assert_eq!(s.key(), format!("{}-{edition}", s.family()));
     }
     let families: Vec<_> = all.iter().map(|s| s.family()).collect();
     assert_eq!(
@@ -104,6 +114,7 @@ fn builtin_data_is_valid() {
             "duet",
             "vivid",
             "rubric",
+            "signal-standard",
             "signal-standard"
         ]
     );

@@ -12,8 +12,8 @@ use std::path::PathBuf;
 
 use colors_logic::base::{BaseResult, Clip, Mode, ModeResult, TextChoice};
 use colors_logic::checks::{self, Module};
-use colors_logic::color::{Rgb, contrast, delta_e};
-use colors_logic::model::{Scheme, builtin_family};
+use colors_logic::color::{Rgb, contrast, delta_e, oklch_to_rgb};
+use colors_logic::model::{Scheme, SignalScheme, builtin, builtin_family};
 use colors_logic::num::{round_to, sum};
 use colors_logic::scale::ScaleResult;
 use colors_logic::{Level, resolve_base, resolve_scale, resolve_signal};
@@ -93,6 +93,22 @@ impl Diff {
         }
     }
 }
+
+/// A built-in signal scheme by its key; its reference file is named after the key, except for
+/// the first edition, whose file carries the family name.
+fn signal_edition(key: &str) -> SignalScheme {
+    match builtin().iter().find(|s| s.key() == key) {
+        Some(Scheme::Signal(s)) => s.clone(),
+        _ => panic!("no built-in signal scheme {key}"),
+    }
+}
+
+/// The editions of the built-in signal scheme with their reference files and the number of
+/// clipped scale steps (`clip.scale`) on the built-in papers.
+const SIGNAL_EDITIONS: [(&str, &str, usize); 2] = [
+    ("signal-standard-1", "signal-standard", 5),
+    ("signal-standard-2", "signal-standard-2", 4),
+];
 
 fn base(family: &str) -> colors_logic::BaseScheme {
     match builtin_family(family) {
@@ -792,10 +808,17 @@ fn recommended_sets() {
 
 #[test]
 fn signal_scheme_matches_reference() {
-    let r = reference("signal-standard");
-    let Some(Scheme::Signal(s)) = builtin_family("signal-standard") else {
-        panic!("signal-standard")
-    };
+    compare_signal("signal-standard-1", "signal-standard");
+}
+
+#[test]
+fn second_signal_edition_matches_reference() {
+    compare_signal("signal-standard-2", "signal-standard-2");
+}
+
+fn compare_signal(key: &str, file: &str) {
+    let r = reference(file);
+    let s = signal_edition(key);
     let mut d = Diff::default();
     d.keys(
         "top",
@@ -959,7 +982,7 @@ fn signal_scheme_matches_reference() {
             r["belowWarning"][view].as_u64().unwrap_or(u64::MAX),
         );
     }
-    d.report("signal-standard");
+    d.report(key);
 }
 
 /// The red–yellow–green scale: every step of both modes, its clippings, the steps between
@@ -1055,14 +1078,21 @@ fn compare_scale(sc: &ScaleResult, r: &Value, d: &mut Diff) {
     compare_clips(&colors_logic::scale::scale_clips(sc), &r["clipped"], d);
 }
 
-/// The checks of the scale for the built-in signal scheme on the built-in papers: no finding but
-/// five clippings as notes; the smallest values as in the reference.
+/// The checks of the scale for both editions of the built-in signal scheme on the built-in
+/// papers: no finding but the clippings of the reference as notes (five in the first edition, four
+/// in the second); the smallest values as in the reference.
 #[test]
 fn scale_checks_of_the_builtin_scheme() {
-    let Some(Scheme::Signal(s)) = builtin_family("signal-standard") else {
-        panic!("signal-standard")
-    };
-    let r = reference("signal-standard");
+    for (key, file, clipped) in SIGNAL_EDITIONS {
+        scale_checks_of(key, file, clipped);
+    }
+}
+
+fn scale_checks_of(key: &str, file: &str, clipped: usize) {
+    let s = signal_edition(key);
+    let r = reference(file);
+    let n = r["scale"]["clipped"].as_array().map_or(0, Vec::len);
+    assert_eq!(n, clipped, "{key}");
     for family in BASE_FAMILIES {
         let chk = colors_logic::check_signal(&s, &base(family)).expect("valid");
         for check in ["scale.color", "scale.step", "scale.order"] {
@@ -1118,12 +1148,193 @@ fn builtin_schemes_have_no_violation() {
         assert!(v.is_empty(), "{family}: {v:?}");
         assert_eq!(res.skipped, vec!["modules"]);
     }
-    let Some(Scheme::Signal(s)) = builtin_family("signal-standard") else {
-        panic!("signal-standard")
-    };
-    let res = colors_logic::check_signal(&s, &standard).expect("valid");
-    assert_eq!(res.count(Level::Violation), 0, "{:?}", res.findings);
+    for (key, _, _) in SIGNAL_EDITIONS {
+        let res = colors_logic::check_signal(&signal_edition(key), &standard).expect("valid");
+        assert_eq!(res.count(Level::Violation), 0, "{key}: {:?}", res.findings);
+    }
     // the smallest text contrasts as in the reference (standard: 4.67 light, 4.59 dark)
     let res = colors_logic::check_base(&standard, None).unwrap();
     assert_eq!(res.worst("text.contrast"), Some(4.59));
+}
+
+/// The second edition of the built-in signal scheme notes what the first shows: in the classes
+/// whose color the first edition clips, only the chroma is reduced to the displayed value
+/// (rounded down to five decimals); lightness and hue stay. Eight classes carry a dark lock with
+/// the dark value the first edition shows. Rules, keys, groups and icons stay.
+#[test]
+fn second_signal_edition_notes_what_the_first_shows() {
+    let one = signal_edition("signal-standard-1");
+    let two = signal_edition("signal-standard-2");
+    assert_eq!(one.edition, 1);
+    assert_eq!(two.edition, 2);
+    assert_eq!(two.family, one.family);
+    assert_eq!(two.title, one.title);
+    assert_eq!(two.summary, one.summary);
+    assert_eq!(two.dark_rule, one.dark_rule);
+    assert_eq!(
+        (two.surface_light, two.surface_dark),
+        (one.surface_light, one.surface_dark)
+    );
+    assert!(two.supersedes.is_none() && two.builtin);
+    type Lock = Option<(f64, f64, f64)>;
+    // class, c of the second edition, dark lock (darkL, darkC, darkH)
+    let table: [(&str, f64, Lock); 16] = [
+        ("ok", 0.12350, None),
+        ("done", 0.10863, Some((0.68954, 0.13152, 173.71))),
+        ("approved", 0.11053, None),
+        ("info", 0.14420, None),
+        ("new", 0.17420, Some((0.79319, 0.10505, 276.36))),
+        ("progress", 0.10783, Some((0.68000, 0.13274, 228.09))),
+        ("warning", 0.14009, Some((0.75523, 0.16655, 67.29))),
+        ("hint", 0.13806, Some((0.78318, 0.16066, 100.42))),
+        ("overdue", 0.13551, Some((0.79843, 0.11903, 38.38))),
+        ("error", 0.18340, None),
+        ("critical", 0.20383, None),
+        ("rejected", 0.15694, Some((0.80415, 0.12225, 359.10))),
+        ("draft", 0.14421, None),
+        ("waiting", 0.17266, None),
+        ("locked", 0.11028, Some((0.76868, 0.12600, 199.41))),
+        ("neutral", 0.0, None),
+    ];
+    assert_eq!(two.classes.len(), table.len());
+    for ((a, b), (key, c, lock)) in one.classes.iter().zip(&two.classes).zip(table) {
+        assert_eq!((a.key.as_str(), b.key.as_str()), (key, key));
+        assert_eq!((&b.group, &b.icon), (&a.group, &a.icon), "{key}");
+        assert_eq!((b.l, b.h), (a.l, a.h), "{key}");
+        assert!(!a.dark_lock, "{key}");
+        assert_eq!(b.c, c, "{key}");
+        // the chroma is only ever reduced
+        assert!(b.c <= a.c, "{key}");
+        let got = b
+            .dark_lock
+            .then(|| (b.dark_l.unwrap(), b.dark_c.unwrap(), b.dark_h.unwrap()));
+        assert_eq!(got, lock, "{key}");
+        if let Some((l, _, h)) = lock {
+            // darkL is the lightness after the dark rule, darkH the hue
+            let r = one.dark_rule;
+            assert_eq!(l, round_to(r.max.min(r.min.max(a.l + r.add)), 5), "{key}");
+            assert_eq!(h, a.h, "{key}");
+        }
+        // the table follows the rule: c is the displayed chroma of the first edition, rounded
+        // down to five decimals where it is clipped at all; a class is locked where dark mode by
+        // the rule with the new c would look different on 8 bit or be clipped by more than 0.002;
+        // darkC is the displayed dark chroma of the first edition, rounded down where clipped,
+        // otherwise cf·c rounded to five decimals
+        let down = |x: f64| round_to((x * 1e5).floor() / 1e5, 5);
+        let r = one.dark_rule;
+        let light = oklch_to_rgb(a.l, a.c, a.h);
+        let want_c = if light.cut > 0.0 { down(light.c) } else { a.c };
+        assert_eq!(b.c, want_c, "{key} rule c");
+        let dl = r.max.min(r.min.max(a.l + r.add));
+        let dark_one = oklch_to_rgb(dl, a.c * r.cf, a.h);
+        let dark_rule = oklch_to_rgb(dl, b.c * r.cf, a.h);
+        let needs_lock = dark_rule.rgb != dark_one.rgb || dark_rule.cut > 0.002;
+        assert_eq!(b.dark_lock, needs_lock, "{key} rule lock");
+        if needs_lock {
+            let want_dc = if dark_one.cut > 0.0 {
+                down(dark_one.c)
+            } else {
+                round_to(a.c * r.cf, 5)
+            };
+            assert_eq!(b.dark_c, Some(want_dc), "{key} rule darkC");
+        }
+    }
+}
+
+/// On the paper of every built-in base scheme both editions show the same 32 signal colors,
+/// signal texts and surfaces on 8 bit, and the four signal checks give the same findings and
+/// values; the second edition has no `clip.signal`, its largest reduction is below the threshold.
+/// The scale is the same in light mode; in dark mode only the steps 1 to 3 move, by ΔE 0.47, 0.10
+/// and 0.52 (about 0.5 at one decimal), because the anchor `warning` carries the dark chroma of its
+/// lock.
+#[test]
+fn second_signal_edition_shows_the_first() {
+    let one = signal_edition("signal-standard-1");
+    let two = signal_edition("signal-standard-2");
+    for family in BASE_FAMILIES {
+        let b = base(family);
+        let papers = resolve_base(&b).expect("valid");
+        let (pl, pd) = (papers.light.paper, papers.dark.paper);
+        let r1 = resolve_signal(&one, pl, pd).expect("valid");
+        let r2 = resolve_signal(&two, pl, pd).expect("valid");
+        for (a, k) in r1.iter().zip(&r2) {
+            for mode in Mode::BOTH {
+                let (x, y) = (a.mode(mode), k.mode(mode));
+                let p = format!("{family} {} {}", k.key, mode.name());
+                assert_eq!(
+                    (x.color, x.text, x.surface, x.sim),
+                    (y.color, y.text, y.surface, y.sim),
+                    "{p}"
+                );
+                assert_eq!((x.text_l, x.text_found), (y.text_l, y.text_found), "{p}");
+                assert_eq!(x.oklch, y.oklch, "{p}");
+                assert!(y.clip.is_none(), "{p}");
+            }
+        }
+        let c1 = colors_logic::check_signal(&one, &b).expect("valid");
+        let c2 = colors_logic::check_signal(&two, &b).expect("valid");
+        for check in [
+            "signal.color",
+            "signal.text",
+            "signal.distance",
+            "signal.cvd",
+        ] {
+            let f = |c: &colors_logic::CheckResult| -> Vec<_> {
+                c.findings
+                    .iter()
+                    .filter(|f| f.check == check)
+                    .cloned()
+                    .collect()
+            };
+            assert_eq!(f(&c1), f(&c2), "{family} {check}");
+            assert_eq!(
+                c1.summary.get(check),
+                c2.summary.get(check),
+                "{family} {check}"
+            );
+        }
+        assert_eq!(c1.views, c2.views, "{family}");
+        assert!(c1.findings.iter().any(|f| f.check == "clip.signal"));
+        assert!(!c2.findings.iter().any(|f| f.check == "clip.signal"));
+        // scale: light unchanged, dark steps 0 and 4 unchanged, 1 to 3 by the measured distances
+        let s1 = resolve_scale(&one, pl, pd).expect("valid");
+        let s2 = resolve_scale(&two, pl, pd).expect("valid");
+        let colors =
+            |s: &ScaleResult, m: Mode| -> Vec<Rgb> { s.mode(m).iter().map(|x| x.color).collect() };
+        assert_eq!(
+            colors(&s1, Mode::Light),
+            colors(&s2, Mode::Light),
+            "{family}"
+        );
+        let (d1, d2) = (colors(&s1, Mode::Dark), colors(&s2, Mode::Dark));
+        assert_eq!((d1[0], d1[4]), (d2[0], d2[4]), "{family}");
+        for (i, want) in [(1, 0.47), (2, 0.10), (3, 0.52)] {
+            let e = delta_e(d1[i], d2[i]);
+            assert_eq!(round_to(e, 2), want, "{family} dark {i}: {e}");
+        }
+    }
+    // the largest reduction of the second edition: waiting, dark, 0.00055, below the threshold
+    let r = reference("signal-standard-2");
+    assert_eq!(r["clipped"].as_array().map(Vec::len), Some(0));
+    let rule = two.dark_rule;
+    let mut cuts: Vec<(f64, String)> = Vec::new();
+    for k in &two.classes {
+        let dark = if k.dark_lock {
+            (k.dark_l.unwrap(), k.dark_c.unwrap(), k.dark_h.unwrap())
+        } else {
+            (
+                rule.max.min(rule.min.max(k.l + rule.add)),
+                k.c * rule.cf,
+                k.h,
+            )
+        };
+        for (mode, (l, c, h)) in [("light", (k.l, k.c, k.h)), ("dark", dark)] {
+            cuts.push((oklch_to_rgb(l, c, h).cut, format!("{} {mode}", k.key)));
+        }
+    }
+    let (cut, place) = cuts.into_iter().max_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+    assert_eq!(
+        (round_to(cut, 5), place.as_str()),
+        (0.00055, "waiting dark")
+    );
 }

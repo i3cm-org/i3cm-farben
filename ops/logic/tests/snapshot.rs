@@ -11,7 +11,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use colors_logic::model::{BaseScheme, Scheme, SignalScheme, builtin_family};
+use colors_logic::model::{BaseScheme, Scheme, SignalScheme, builtin, builtin_family};
 use colors_logic::{Module, check, resolve};
 
 fn snapshot(name: &str, got: &str) {
@@ -53,11 +53,17 @@ fn base(family: &str) -> BaseScheme {
     }
 }
 
-fn signal() -> SignalScheme {
-    match builtin_family("signal-standard") {
-        Some(Scheme::Signal(s)) => s,
-        _ => panic!("signal-standard"),
+/// A built-in signal scheme by its key.
+fn signal_edition(key: &str) -> SignalScheme {
+    match builtin().iter().find(|s| s.key() == key) {
+        Some(Scheme::Signal(s)) => s.clone(),
+        _ => panic!("{key}"),
     }
+}
+
+/// The first edition of the built-in signal scheme; the snapshots below were taken with it.
+fn signal() -> SignalScheme {
+    signal_edition("signal-standard-1")
 }
 
 fn pretty<T: serde::Serialize>(v: &T) -> String {
@@ -87,10 +93,18 @@ fn check_of_a_base_scheme_without_modules() {
 
 #[test]
 fn check_of_a_signal_scheme() {
-    let s = builtin_family("signal-standard").expect("signal-standard");
-    assert!(matches!(s, Scheme::Signal(_)));
-    let r = check(&s, None, None).expect("check");
+    let r = check(&Scheme::Signal(signal()), None, None).expect("check");
     snapshot("check-signal-standard", &pretty(&r));
+}
+
+/// The second edition: no `clip.signal`, four `clip.scale` in light mode.
+#[test]
+fn check_of_the_second_signal_edition() {
+    let s = builtin_family("signal-standard").expect("signal-standard");
+    assert_eq!(s.key(), "signal-standard-2");
+    let r = check(&s, None, None).expect("check");
+    assert!(!r.findings.iter().any(|f| f.check == "clip.signal"));
+    snapshot("check-signal-standard-2", &pretty(&r));
 }
 
 #[test]
@@ -130,6 +144,16 @@ fn check_with_clipped_paper_and_texts() {
 fn resolve_with_a_signal_scheme() {
     let r = resolve(&base("standard"), Some(&signal())).expect("resolve");
     snapshot("resolve-standard-signal", &pretty(&r));
+}
+
+#[test]
+fn resolve_with_the_second_signal_edition() {
+    let r = resolve(
+        &base("standard"),
+        Some(&signal_edition("signal-standard-2")),
+    )
+    .expect("resolve");
+    snapshot("resolve-standard-signal-2", &pretty(&r));
 }
 
 #[test]

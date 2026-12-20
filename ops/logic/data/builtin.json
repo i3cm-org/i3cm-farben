@@ -1954,6 +1954,196 @@
    },
    "surfaceLight": "0.10",
    "surfaceDark": "0.06"
+  },
+  {
+   "type": "colors:SignalScheme",
+   "key": "signal-standard-2",
+   "family": "signal-standard",
+   "title": "Signal Standard",
+   "summary": "The 16 signal classes, each with its own icon.",
+   "colorModel": "oklch",
+   "derivation": "srgb",
+   "format": 1,
+   "builtin": true,
+   "edition": 2,
+   "classes": [
+    {
+     "key": "ok",
+     "group": "green",
+     "icon": "checkmark",
+     "l": "0.51891",
+     "c": "0.12350",
+     "h": "134.51",
+     "darkLock": false
+    },
+    {
+     "key": "done",
+     "group": "green",
+     "icon": "checkmark-circle",
+     "l": "0.56954",
+     "c": "0.10863",
+     "h": "173.71",
+     "darkLock": true,
+     "darkL": "0.68954",
+     "darkC": "0.13152",
+     "darkH": "173.71"
+    },
+    {
+     "key": "approved",
+     "group": "green",
+     "icon": "shield-checkmark",
+     "l": "0.65209",
+     "c": "0.11053",
+     "h": "140.56",
+     "darkLock": false
+    },
+    {
+     "key": "info",
+     "group": "blue",
+     "icon": "info",
+     "l": "0.65637",
+     "c": "0.14420",
+     "h": "237.41",
+     "darkLock": false
+    },
+    {
+     "key": "new",
+     "group": "blue",
+     "icon": "circle",
+     "l": "0.67319",
+     "c": "0.17420",
+     "h": "276.36",
+     "darkLock": true,
+     "darkL": "0.79319",
+     "darkC": "0.10505",
+     "darkH": "276.36"
+    },
+    {
+     "key": "progress",
+     "group": "blue",
+     "icon": "arrow-sync",
+     "l": "0.55240",
+     "c": "0.10783",
+     "h": "228.09",
+     "darkLock": true,
+     "darkL": "0.68000",
+     "darkC": "0.13274",
+     "darkH": "228.09"
+    },
+    {
+     "key": "warning",
+     "group": "yellow",
+     "icon": "warning",
+     "l": "0.63523",
+     "c": "0.14009",
+     "h": "67.29",
+     "darkLock": true,
+     "darkL": "0.75523",
+     "darkC": "0.16655",
+     "darkH": "67.29"
+    },
+    {
+     "key": "hint",
+     "group": "yellow",
+     "icon": "lightbulb",
+     "l": "0.66318",
+     "c": "0.13806",
+     "h": "100.42",
+     "darkLock": true,
+     "darkL": "0.78318",
+     "darkC": "0.16066",
+     "darkH": "100.42"
+    },
+    {
+     "key": "overdue",
+     "group": "yellow",
+     "icon": "calendar-error",
+     "l": "0.67843",
+     "c": "0.13551",
+     "h": "38.38",
+     "darkLock": true,
+     "darkL": "0.79843",
+     "darkC": "0.11903",
+     "darkH": "38.38"
+    },
+    {
+     "key": "error",
+     "group": "red",
+     "icon": "error-circle",
+     "l": "0.60279",
+     "c": "0.18340",
+     "h": "27.05",
+     "darkLock": false
+    },
+    {
+     "key": "critical",
+     "group": "red",
+     "icon": "shield-error",
+     "l": "0.51522",
+     "c": "0.20383",
+     "h": "3.39",
+     "darkLock": false
+    },
+    {
+     "key": "rejected",
+     "group": "red",
+     "icon": "dismiss-circle",
+     "l": "0.68415",
+     "c": "0.15694",
+     "h": "359.10",
+     "darkLock": true,
+     "darkL": "0.80415",
+     "darkC": "0.12225",
+     "darkH": "359.10"
+    },
+    {
+     "key": "draft",
+     "group": "violet",
+     "icon": "edit",
+     "l": "0.61865",
+     "c": "0.14421",
+     "h": "316.31",
+     "darkLock": false
+    },
+    {
+     "key": "waiting",
+     "group": "violet",
+     "icon": "clock",
+     "l": "0.59454",
+     "c": "0.17266",
+     "h": "284.59",
+     "darkLock": false
+    },
+    {
+     "key": "locked",
+     "group": "teal",
+     "icon": "lock-closed",
+     "l": "0.64868",
+     "c": "0.11028",
+     "h": "199.41",
+     "darkLock": true,
+     "darkL": "0.76868",
+     "darkC": "0.12600",
+     "darkH": "199.41"
+    },
+    {
+     "key": "neutral",
+     "group": "grey",
+     "icon": "archive",
+     "l": "0.64982",
+     "c": "0.00000",
+     "h": "0.00",
+     "darkLock": false
+    }
+   ],
+   "darkRule": {
+    "add": "0.12000",
+    "min": "0.68000",
+    "max": "0.84000",
+    "cf": "0.90000"
+   },
+   "surfaceLight": "0.10",
+   "surfaceDark": "0.06"
   }
  ]
 }

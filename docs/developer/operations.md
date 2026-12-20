@@ -45,7 +45,7 @@ those of the built-in `standard` scheme, color 0, of the class `ok` and of step 
   "calc": 1,
   "etag": "<hash of ids, versions, choice and calc>",
   "base":   { "id": "…", "version": 3, "key": "standard-1", "title": "Standard", "length": 24 },
-  "signal": { "id": "…", "version": 1, "key": "signal-standard-1", "title": "Signal Standard" },
+  "signal": { "id": "…", "version": 1, "key": "signal-standard-2", "title": "Signal Standard" },
   "mode": "system",
   "logo": null,
   "light": {

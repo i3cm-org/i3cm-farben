@@ -113,15 +113,23 @@ tests. The smallest text contrasts of the base schemes lie between 4.52:1 and 4.
 largest neighbor step in the normal view is 11.0 (`duet`, light); under color vision
 deficiencies it stays below 12 as well (`duet`, light: 11.2, 11.9 and 11.5).
 
-Paper and text colors of the built-in base schemes are not clipped. The signal scheme
-`signal-standard` has 13 findings `clip.signal` (`warning`) in 9 of its 16 classes, the largest
-a reduction of 0.06565 (`new`, dark); its notated values ask for more chroma than sRGB shows.
+Paper and text colors of the built-in base schemes are not clipped. The second edition of the
+signal scheme, `signal-standard-2`, has no finding `clip.signal`; its largest reduction is 0.00055
+(`waiting`, dark), below the threshold. The first edition, `signal-standard-1`, has 13 findings
+`clip.signal` (`warning`) in 9 of its 16 classes, the largest a reduction of 0.06565 (`new`,
+dark): its notated values ask for more chroma than sRGB shows. Both editions show the same colors
+and give the same values in `signal.color`, `signal.text`, `signal.distance` and `signal.cvd`
+([decision 0021](../decisions/0021-second-edition-of-signal-standard.md)).
 
-Its red–yellow–green scale has no finding `scale.color`, `scale.step` or `scale.order` on the
-paper of any built-in base scheme: the smallest contrast is 3.51:1 in light mode and 4.01:1 in
-dark mode (each against the step's own surface), the smallest step between neighbors 4.1 (`trit`,
-light). It has five findings `clip.scale` (`note`): steps 0 to 3 in light mode (0.01221, 0.06191,
-0.08451, 0.04451) and step 2 in dark mode (0.00968).
+The red–yellow–green scale of both editions has no finding `scale.color`, `scale.step` or
+`scale.order` on the paper of any built-in base scheme: the smallest contrast is 3.51:1 in light
+mode and 4.01:1 in dark mode (each against the step's own surface), the smallest step between
+neighbors 4.1 (`trit`, light). In dark mode the smallest neighbor steps differ slightly between
+the editions because the dark anchor `warning` differs: 8.4, 5.9, 8.6 and 5.3 (`normal`, `deut`,
+`prot`, `trit`) for `signal-standard-2`, 8.4, 5.7, 8.4 and 5.0 for `signal-standard-1`.
+`signal-standard-2` has four findings `clip.scale` (`note`), steps
+0 to 3 in light mode (0.01221, 0.03346, 0.02761, 0.01606). `signal-standard-1` has five: steps 0
+to 3 in light mode (0.01221, 0.06191, 0.08451, 0.04451) and step 2 in dark mode (0.00968).
 
 With the agreed start numbers of the mandatory modules, `cvd.start` reports warnings in single
 built-in schemes ([details](color-rules.md#start-numbers-of-the-mandatory-modules)).

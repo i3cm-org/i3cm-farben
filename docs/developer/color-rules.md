@@ -190,16 +190,22 @@ each other (for example `error` 27°, `warning` 300°, `ok` 135°) keeps the lig
 no longer a red–yellow–green scale. The contrast of the scale against paper depends on the paper
 of the base scheme, not on the signal scheme.
 
-For the built-in `signal-standard` on the paper of the built-in base schemes (light `#ffffff`,
+For the built-in `signal-standard-2` on the paper of the built-in base schemes (light `#ffffff`,
 dark `#151619`):
 
 | Step | Light `color` | `on` | `surface` | Dark `color` | `on` | `surface` |
 |---|---|---|---|---|---|---|
 | 0 | `#94000c` | white | `#f7f3f3` | `#de5c52` | black | `#401f20` |
-| 1 | `#903d00` | white | `#f7f4f3` | `#f1772e` | black | `#45251b` |
-| 2 | `#905700` | white | `#f7f5f3` | `#f69900` | black | `#472d18` |
-| 3 | `#827400` | white | `#f6f6f3` | `#d9c648` | black | `#3e391e` |
+| 1 | `#903d00` | white | `#f7f4f3` | `#ef7834` | black | `#45251b` |
+| 2 | `#905700` | white | `#f7f5f3` | `#f69906` | black | `#472d18` |
+| 3 | `#827400` | white | `#f6f6f3` | `#d8c64f` | black | `#3e391f` |
 | 4 | `#5f903f` | black | `#f5f7f4` | `#b9e89d` | black | `#354330` |
+
+The first edition, `signal-standard-1`, gives the same light steps. In dark mode its steps 1 to 3
+are `#f1772e`, `#f69900` and `#d9c648` (surface of step 3 `#3e391e`), ΔE 0.5, 0.1 and 0.5 from
+those above: the anchor `warning` of the second edition carries the dark chroma of its lock,
+0.16655, where the first edition derives 0.17729 by the dark rule
+([decision 0021](../decisions/0021-second-edition-of-signal-standard.md)).
 
 In light mode the middle step is an ochre rather than a bright yellow: on white paper no yellow
 reaches 3:1. In dark mode it is an amber.

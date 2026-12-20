@@ -2,7 +2,7 @@ import type { ProfileDef, CarrierDef, PageDef } from "@i3cm/lib";
 
 /** Mandatory module: active in every tenant, delivered with the module set of an image. Built and
  * checked against kernel 0.12.6; `version` is the version of the package and equals its tag. */
-export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.4.0", minKernel: "0.12.6" };
+export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.5.0", minKernel: "0.12.6" };
 
 /** The module's place on the color wheel (see docs/developer/color-rules.md, start numbers). */
 export const color = { start: 22 };

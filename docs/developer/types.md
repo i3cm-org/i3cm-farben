@@ -302,8 +302,9 @@ of the [errors](operations.md#validate-errors) (`error-<error>` and `error-<erro
 
 ## Built-in schemes
 
-Seven schemes are built in: six base schemes and one signal scheme
-([decision 0013](../decisions/0013-built-in-schemes.md)). Every built-in base scheme has 24
+Seven families of schemes are built in: six base schemes and one signal scheme
+([decision 0013](../decisions/0013-built-in-schemes.md)). The package carries eight objects,
+because the signal scheme ships in two editions; a fresh tenant holds seven. Every built-in base scheme has 24
 colors.
 
 | `family` | `key` of the first edition | `title` | Kind | Character | Allowed in a new tenant |
@@ -315,6 +316,17 @@ colors.
 | `vivid` | `vivid-1` | Vivid | base | strong working colors whose full tones carry light text at 4.5:1 | no, the tenant can allow it |
 | `rubric` | `rubric-1` | Rubric | base | deep, muted print tones; calm and serious | no, the tenant can allow it |
 | `signal-standard` | `signal-standard-1` | Signal Standard | signal | the 16 signal classes | it is the tenant's signal scheme |
+
+Later editions shipped in the package:
+
+| `key` | Follows | What changed |
+|---|---|---|
+| `signal-standard-2` | `signal-standard-1` | only the chroma: seven classes notate the chroma the first edition shows, eight classes lock dark mode at the value it shows; all 32 signal colors, texts and surfaces stay the same on 8 bit and no `clip.signal` remains; the dark red–yellow–green scale moves by at most ΔE 0.52 in steps 1 to 3 ([decision 0021](../decisions/0021-second-edition-of-signal-standard.md)) |
+
+A fresh tenant gets only the newest edition of each family; an existing tenant gets it on upgrade
+as an additional object ([setup](operations.md#setup)). In the package `supersedes` is empty: it
+is a reference to an object of the tenant, which `setup` sets on upgrade to the edition the
+tenant had.
 
 `standard`, `office` and `contrast` are constructed from scratch (origin `built`). The pages show
 the name and description of a built-in scheme in the person's language from the module's texts;
