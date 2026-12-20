@@ -5,7 +5,8 @@ with the parameters as a JSON body, for example `POST /v1/modules/colors/ops/clo
 `{"source": "<id>", "title": "Our colors"}` (see the kernel's
 [REST API](https://github.com/i3cm-org/i3cm-base/blob/main/docs/developer/api.md) and
 [module operations](https://github.com/i3cm-org/i3cm-base/blob/main/docs/developer/modules.md)).
-Ids are object ids. Errors have the kernel's form, with `hint` naming the next step. Every error
+Ids are object ids. Errors have the kernel's form `{"error_id", "description", "params", "hint",
+"status"}`, with `hint` naming the next step ([error form](#error-form)). Every error
 that concerns a field names it in `field` (`colors[3].l`, `modules[2].name`); where the next step
 concerns another object, `target` carries its id, which a page turns into a link. Both are fields
 of their own, not only part of the hint; the module's texts use them as the variables `$field` and
@@ -20,6 +21,10 @@ rules, text rows and signal classes by their name (`shadeRules.muchLighter.amoun
 `texts.light.muted`, `classes.ok.icon`), and references of the configuration by attribute
 (`colorScheme`, `allowed[1]`).
 `dataSource` operations only read data. They return a result and write nothing.
+
+**Built so far:** the WebAssembly component with the lifecycle hook [`setup`](#setup) and the
+[error form](#error-form). The other operations and hooks of the table follow; their
+computations are in the logic crate already.
 
 | Operation | Kind in the manifest | Works as | Parameters | Effect |
 |---|---|---|---|---|
@@ -265,6 +270,14 @@ The data-source operations reject:
 | `colors.too_large` | `check`, `preview` | `definition` above 64 KiB (bytes of the UTF-8 text), more than 200 entries in `modules`, or a module name in `modules` longer than 64 characters (Unicode characters, not bytes; the field names the entry) |
 | `colors.no_access` | `resolve` | only if reading on behalf of the caller is not available (see the open question [above](#operations)): the caller may not read the chosen schemes |
 
+The component itself rejects:
+
+| Error | When |
+|---|---|
+| `colors.unknown_operation` | an operation name the module does not have (`params.op`) |
+| `colors.lifecycle_event` | `setup` called for another event than `activate` or `upgrade` (`field: "on"`); the kernel runs it only as the lifecycle hook |
+| `colors.kernel_answer` | an answer of the kernel without the form the module expects (`params.function`) |
+
 In addition the kernel's own errors apply: `config.exists` (a second `colors:Config`),
 `settings.exists` and `object.frozen` (a frozen built-in scheme). Every error carries a `hint`
 with the next step.
@@ -273,16 +286,65 @@ A person's reference to a scheme may end: if a chosen custom scheme is deleted o
 `allowed`, the tenant default applies to that person again
 ([effective choice](../tenant-admin/README.md#effective-choice)). Nothing is rewritten.
 
+## Error form
+
+Every error of the module is a JSON object in the kernel's form:
+
+```json
+{"error_id": "colors.in_use", "description": "The scheme is still chosen in a configuration (allowed[1]) and cannot be deleted.",
+ "params": {"field": "allowed[1]", "target": "<id of the configuration>"},
+ "hint": "choose another scheme for allowed[1] in the configuration first", "status": 409}
+```
+
+- `description` is the English text of the error from the module's texts (`error-<name>` in
+  `i3cm/i18n/en.ftl`, `colors.in_use` is `error-in-use`), with the field put in. The module's
+  pages show the text of the person's language instead.
+- `params` carries `field` and `target` where the error has them, and further values such as `op`.
+- `hint` names the next step in English.
+- `status` is the HTTP status the request answers with: 409 when other objects stand in the way
+  (`colors.builtin_readonly`, `colors.in_use`), 404 when something cannot be read
+  (`colors.no_access`), 422 for values that break a rule (every other validation error,
+  `colors.config_scheme`, `colors.not_allowed`, `colors.format`), and 400 for a request that
+  cannot be read (`colors.definition`, `colors.too_large`, `colors.unknown_operation`,
+  `colors.lifecycle_event`, `colors.kernel_answer`).
+
+An error of the kernel that stops a flow (a refused order, a missing right) is returned
+unchanged and keeps its status.
+
 ## `setup`
 
-`setup` runs on activation and on every upgrade. Running it twice has the same effect as running it once. It looks for built-in schemes only in the room `colors-builtin` and only among objects with `builtin: true`, by the key `<family>-<edition>`; a custom scheme in the room `colors` that happens to carry the same key or family never counts. It does the following:
+`setup` is the handler of the lifecycle hooks `activate` and `upgrade` (`hookOnly`): the kernel runs
+it once per tenant when the module is activated there, which for a mandatory module is the
+creation of the tenant or the first start with the module, and again whenever a higher module
+version reaches the tenant. It works as the module's system account (`colors:system`, by
+`impersonate`), which alone may create and freeze schemes in `colors-builtin`, and it writes
+everything in one order: either all of it lands or nothing. Running it twice has the same effect
+as running it once. It looks for built-in schemes only in the room `colors-builtin` and only among objects with `builtin: true`, by the key `<family>-<edition>`; a custom scheme in the room `colors` that happens to carry the same key or family never counts. It does the following:
 
 - **Fresh tenant:** for each [built-in family](types.md#built-in-schemes) it creates only the newest edition the package carries, with an empty `supersedes`, and freezes it. Earlier editions are not created there. A fresh tenant thus holds seven built-in objects.
 - **New edition of a built-in scheme in an existing tenant:** creates the newest edition of the package as a new object. Its `key` names the new edition, it shares the `family`, and `supersedes` points to the newest edition the tenant had. The previous edition stays; editions in between are not created ([decision 0018](../decisions/0018-families-and-editions.md)).
 - **Tenant configuration:** if none exists, it creates one with these defaults:
-  - default scheme: family `standard`,
-  - allowed alternatives: families `office` and `contrast`,
-  - signal scheme: family `signal-standard`,
-  - contrast scheme: family `contrast`.
+  - default scheme: the newest edition of `standard` in the tenant,
+  - allowed alternatives: the newest editions of `office` and `contrast`,
+  - signal scheme: the newest edition of `signal-standard`,
+  - contrast scheme: the newest edition of `contrast`.
   - `duet`, `vivid` and `rubric` are built in but not allowed by default; the tenant can allow them ([tenant administration](../tenant-admin/README.md#what-a-tenant-decides)).
 - **Existing configuration:** never changed.
+
+How it runs, in this order:
+
+1. `rooms()` gives the ids of the rooms `colors` and `colors-builtin`.
+2. One query reads the schemes with `builtin: true`; only those that lie in `colors-builtin`
+   count, per family the one with the highest `edition` is the tenant's newest.
+3. One query asks whether a `colors:Config` lives.
+4. If anything is missing, one order creates each missing edition in `colors-builtin` with the
+   attributes of the package unchanged, links `supersedes` where the tenant had an earlier
+   edition, freezes it, and creates the configuration with its links (`colorScheme`, `allowed`,
+   `signal`, `contrastScheme`) to the newest editions after this run. If nothing is missing, it
+   writes nothing.
+
+It never writes an existing object: no update, no link that starts at it, no freeze. Frozen
+built-in schemes keep their data in any case: the kernel leaves out every write a lifecycle hook
+tries on a frozen object and reports it as `frozenSkipped`, so a sync that reports
+`frozenSkipped` for `colors` points to a fault of the module. The answer of the hook is
+`{"created": ["<key>", …], "config": true | false}`.

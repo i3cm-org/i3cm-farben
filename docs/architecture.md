@@ -1,9 +1,10 @@
 # Architecture
 
 This page describes the target design. Implemented so far are the logic crate with all color
-rules, checks and the built-in schemes, and the declarative part (types, manifest, view, texts,
-page declarations); the runtime component and the content of the pages follow
-([status](README.md)). The sections below say where this matters.
+rules, checks and the built-in schemes, the declarative part (types, manifest, view, texts,
+page declarations, operations, hooks), and the runtime component with the lifecycle hook `setup`;
+the other operations and hooks and the content of the pages follow ([status](README.md)). The
+sections below say where this matters.
 
 ## Parts and who does what
 
@@ -46,26 +47,41 @@ ops/                  Rust workspace
     tests/reference/  reference values for the unit tests
     tests/snapshot/   snapshots of the check and resolve results
   component/          WebAssembly component (wasm32-wasip2) for the kernel's module world
+    src/host.rs       the host functions as a trait; the binding to the kernel in src/lib.rs
+    src/setup.rs      the lifecycle hook setup
+    src/fake.rs       a fake kernel for the unit tests of the flows
+  wit/module.wit      the kernel's WIT world i3cm:module@0.12.0, pinned with its checksum
 test/ui/              type check of i3cm/ui/resolved.ts against the snapshots (TypeScript)
 ```
 
 The [`logic`](../ops/logic) crate (`colors-logic`) holds every rule and check. It has no host
-calls, so it can be tested on its own. The `component` crate connects it to the kernel:
-[operations](developer/operations.md), hooks and lifecycle.
+calls, so it can be tested on its own. The [`component`](../ops/component) crate
+(`colors-component`) connects it to the kernel: [operations](developer/operations.md), hooks and
+lifecycle. The kernel calls its export `run(conn, op, params)`, which dispatches by the
+operation's name. The flows of the component (which host function runs in which order and as
+which account) are written against a trait `Host` with one method per host function. In the
+component the WIT binding implements it and does nothing else; natively the unit tests run the
+flows against a fake kernel that records every call and the account that made it
+([decision 0023](decisions/0023-pinned-wit-file-and-fake-host.md)). The version of the module is
+one value: the Cargo workspace, `version` in `i3cm/module.ts` and the release tag, compared in
+CI.
 
 **Built so far:** `ops/logic/` with the built-in schemes, the reference values and the
 [SVG logo check](developer/types.md#svg-check), the reading of a `preview` definition
 ([`read_definition`](developer/operations.md#preview)),
-`i3cm/ui/resolved.ts` with its type check in `test/ui/`, and the declarative part of `i3cm/`
-(manifest, types, view, texts, page templates without content), checked by `typecat` in CI.
-`i3cm/ui/colors.ts`, the content of the pages and `ops/component/` follow.
+`i3cm/ui/resolved.ts` with its type check in `test/ui/`, the declarative part of `i3cm/`
+(manifest, types, view, texts, page templates without content, the operation `setup` with its
+hooks), checked by `typecat` in CI, and `ops/component/` with the lifecycle hook
+[`setup`](developer/operations.md#setup) and the [error form](developer/operations.md#error-form).
+The operations `resolve`, `check`, `preview` and `clone`, the hooks `validate` and
+`checkChoice`, `i3cm/ui/colors.ts` and the content of the pages follow.
 
 ## Data flow
 
 Of this flow, the computations behind steps 1 to 5 (definitions of the built-in schemes,
 validation, reading a definition, cloning, resolution, checks) are implemented in the logic crate, and the types the
-objects are stored as are declared. Creating and freezing objects, the operations over HTTP, the
-frame and the content of the pages are not built yet.
+objects are stored as are declared. Step 1 runs in the component. The operations over HTTP, the
+hooks on saving, the frame and the content of the pages are not built yet.
 
 1. On activation, the module creates the seven [built-in schemes](developer/types.md#built-in-schemes)
    in every tenant and freezes them. It also creates the tenant's configuration with defaults

@@ -393,12 +393,14 @@ The manifest `i3cm/module.ts` declares:
 
 | Entry | Value |
 |---|---|
-| `module` | `{ name: "colors", requires: ["base"], mandatory: true }` |
+| `module` | `{ name: "colors", requires: ["base"], mandatory: true, version, minKernel: "0.12.7" }`; `version` equals the Cargo workspace version and the release tag |
 | `color` | `{ start: 22 }`, the module's [start number](color-rules.md#start-numbers) |
 | `rooms` | `colors` and `colors-builtin` ([rooms](#rooms)) |
 | `profiles` | `colors:reader`, `colors:designer`, `colors:admin` (assigned to persons) and `colors:keeper` (for the module's own account only); see [profiles](../tenant-admin/README.md#profiles) |
 | `carriers` | `system`, the module's own account, with the profile `colors:keeper` |
 | `pages` | `main`, `choice` and `tenant` (below) |
+| `operations` | `setup` (`hookOnly`, `impersonates: ["system"]`); the others follow with the component ([operations](operations.md)) |
+| `hooks` | `activate` and `upgrade`, both run `setup` ([setup](operations.md#setup)) |
 
 A right in the kernel covers only the part of a type it names. The profiles therefore name the
 abstract `colors:Scheme` beside `colors:BaseScheme` and `colors:SignalScheme`, and
@@ -406,7 +408,7 @@ abstract `colors:Scheme` beside `colors:BaseScheme` and `colors:SignalScheme`, a
 
 | Page | Level | Shown to |
 |---|---|---|
-| `main` | `work` | everyone who sees the module: the schemes with their checks |
+| `main` | `work` | whoever holds `colors:designer` (also through `colors:admin`), and tenant administrators: the schemes with their checks |
 | `choice` | `self` | whoever may read base schemes in `colors-builtin` (`colors:reader`): a person's own scheme, mode and high contrast |
 | `tenant` | `moduleadmin` | whoever may write `colors:Config` in `colors` (`colors:admin`): the tenant's choice |
 

@@ -1,0 +1,49 @@
+# 0023 — The component builds against a pinned copy of the kernel's WIT and is tested against a fake host
+
+- Status: accepted
+- Date: 2026-12-20
+
+## Context
+
+The module's operations and hooks are a WebAssembly component for the kernel's world
+`i3cm:module`. The kernel publishes its WIT interfaces per kernel version and advises module
+repositories to pin them by version and SHA-256 instead of copying them unchecked. Its suggested
+way to fetch them (`wit-deps` with the WIT archive of a release) has not been tried, and the
+kernel's releases up to 0.12.8 carry no WIT archive yet.
+
+The flows of the component (which host function runs in which order, as which account, with
+which operations in an order) decide whether built-in schemes stay unchanged and whether a
+second run of `setup` writes nothing. Builds and tests of this repository run on a build host and
+in CI only, and a kernel is not at hand there.
+
+## Decision
+
+1. `ops/wit/module.wit` is the file `wit/module.wit` of the kernel tag the component is built
+   against (now v0.12.7, package `i3cm:module@0.12.0`), unchanged, with its SHA-256 in
+   `ops/wit/module.wit.sha256`. `wit-bindgen` reads it from there.
+2. CI (job `pins`) checks the checksum, that the tag still names the commit the build pins
+   (`kernel-ref`), that the file equals `wit/module.wit` of that tag, and, once the release
+   carries the WIT archive, that the file equals the one in the archive with the published
+   checksum.
+3. The component's flows are written against a trait `Host`, one method per host function. The
+   binding to the kernel implements it without logic of its own and exists only on `wasm32`.
+   The unit tests run the flows natively against a fake host that records every call with the
+   account of its handle and emulates the parts of the kernel the flows rely on (rooms, queries,
+   orders with local names, unique keys per room, one configuration per tenant, freezing).
+4. All color rules and checks stay in the logic crate, which makes no host calls.
+
+## Alternatives considered
+
+- **`wit-deps` with the release archive:** the kernel's preferred form, but untried and without
+  an archive to point at. The pinned file gives the same guarantee (a checksum and a comparison
+  with the tag) and can move to `wit-deps` later without changes to the code.
+- **Tests only at runtime against a kernel:** they remain necessary (they show what the fake
+  cannot, such as rights and hooks of the kernel), but they are slow and need an instance. The
+  fake host lets a review check the flows with every build.
+
+## Consequences
+
+- Moving to a newer kernel world means replacing the file and its checksum and moving
+  `kernel-ref` and the tag in the job `pins` together.
+- The fake host is a model of the kernel, not the kernel: where it differs, the runtime tests
+  decide, and the fake is corrected.
