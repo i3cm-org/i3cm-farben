@@ -82,6 +82,16 @@ The usual causes:
   without its key, family or edition. Remedy: check the kernel version against `minKernel`,
   otherwise report it to the maintainers of the module with both versions.
 
+### If `resolve` answers `colors.no_access`
+
+`resolve` gives every account the colors of its scheme; it answers `colors.no_access` only when
+the module's own account can read neither a scheme the configuration names nor any built-in
+edition of `standard` or `signal-standard`. Built-in schemes cannot be deleted, so they were moved
+out of the room `colors-builtin` or hidden, by an account with rights beyond the module's
+profiles. Remedy: move them back into `colors-builtin`, or make them visible to the module again;
+the next call of `resolve` works. Running `setup` again does not help: it runs only for a higher
+version of the module, and it would not find the moved schemes either.
+
 What an upgrade brings in detail:
 
 - **New edition of a built-in scheme:** the newest edition is created as a new object. The previous edition stays, and references to it resolve to the newest edition ([decision 0018](../decisions/0018-families-and-editions.md)). Editions between the one a tenant has and the newest are not created.

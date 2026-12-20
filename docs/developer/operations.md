@@ -88,20 +88,40 @@ Who reads what, in this order:
    reach a person's own room. An agent, a drone or the system account has no settings, nor has
    code that does not run in a request of the person (the kernel's `settings.not_person` and
    `settings.not_requested`): for them the tenant's default applies, and `mode` is `system`.
-   `person: false` skips this step.
+   `person: false` skips this step. The chosen `scheme` is a reference, which the settings view
+   names only when the person may read the scheme: a person who may not (or no longer) read it,
+   for example after losing `colors:reader`, has no choice, and the default applies. A settings
+   object the kernel refuses to show holds no choice either; `mode` and `highContrast` still count.
 2. **Schemes named in `base` and `signal`**, with the caller's access: a scheme the caller may not
    read gives the kernel's `object.not_found`. A named scheme is used as it is, also an older
-   edition of a built-in scheme.
+   edition of a built-in scheme: naming a scheme asks for exactly that one, while the newest
+   edition stands in only for references of the choice.
 3. **The tenant's choice**, as the module's system account: the configuration and the schemes it
    and the person chose, for the [effective choice](../tenant-admin/README.md#effective-choice)
    and the tenant's signal scheme. A reference whose scheme the system account cannot read
    (deleted, moved out of the module's rooms, hidden) counts as ended: a person's choice then gives
    way to the default, and a tenant default that cannot be read to the newest edition of
-   `standard`. A reference to an older edition of a built-in scheme resolves to the newest edition
-   of its family ([decision 0018](../decisions/0018-families-and-editions.md)); a custom scheme
-   never counts as an edition, whatever its key or family.
+   `standard`; a contrast scheme that cannot be read, or that is no base scheme, counts as none,
+   and the person's choice applies. A reference to an older edition of a built-in scheme resolves
+   to the newest edition of its family ([decision 0018](../decisions/0018-families-and-editions.md)),
+   and the person's choice is compared with the default and `allowed` by family: a person who
+   chose `standard-2` while `allowed` names `standard-1` keeps the choice. A custom scheme never
+   counts as an edition, whatever its key or family. When `allowed` has more entries than the
+   kernel names in a view (100), the chosen scheme is asked from its own side: the configurations
+   whose `allowed` names it (the end `allowedIn`), so no number of entries hides it. The built-in
+   editions are asked for once per call.
 4. **The logo**, with the caller's access: the logo of the resolved base scheme, else the logo of
-   the tenant's default scheme, else none; `null` also when the caller may not read it.
+   the tenant's default scheme, else none; `null` also when the caller may not read it. A logo
+   takes the rights of its scheme (`@partOf`, `@inheritsRights`), so a readable scheme with an
+   unreadable logo does not occur; the kernel's views leave out what cannot be read, so in that
+   case the default's logo would be shown. When `base` is named, the default is read only for its
+   logo, and an error there (`colors.format`, `colors.no_access`) gives no logo, not a failed call.
+
+Errors come in this order: the parameters (`colors.params`), the person's settings, the named
+schemes (`object.not_found`, `colors.params`, `colors.format`), the tenant's choice
+(`colors.format`, `colors.no_access`), then the computation. With an `etag` that still holds,
+nothing is computed, so errors of the computation do not occur; errors of reading
+(`colors.format`) still do.
 
 Nothing is written. Who may call it: every account of the tenant, also without a profile of the
 module, for the values of its effective choice; naming `base` or `signal` needs the right to read
@@ -157,8 +177,8 @@ What the result contains:
 - **`logo`:** `{ "id": "…", "version": 1 }` for the [logo that applies](types.md#colorslogo), or `null`. The frame loads the image through the kernel's content path with the person's own read right; for a caller without `colors:reader` the value is therefore `null`.
 - **`clipped`:** lists every value whose chroma was [clipped](color-rules.md#clipping) to sRGB by more than 0.002 (the reduction rounded to five decimals, as in the findings), with its place (`where`), the target C (`cTarget`) and the actual C (`cActual`), in the order of computation: base colors, shades and `rowHover` per number, then per mode the paper and the text colors, then the signal colors per class, light before dark, then the steps of the scale, light before dark, each from step 0 to 4 (both only when a signal scheme is resolved). The places have the mode as second word: `0 light muchLighter`, `3 dark base`, `paper light`, `text dark muted`, `new dark signal`, `scale light 2`. Smaller reductions are not listed. The size of the reduction is not a field here; it is the `value` of the finding `clip.base`, `clip.shade`, `clip.text`, `clip.signal` or `clip.scale` in the [`check`](#check) result.
 - **`calc`:** the version of the color rules ([architecture](../architecture.md#determinism)).
-- **`etag`:** changes exactly when one of the two scheme versions, the choice (tenant configuration, the person's settings), the logo, `calc` or the version of the module changes. The module version is part of it because a new version may add fields to the result (such as `scale`) without changing `calc`. It is a hash (32 hexadecimal digits) of the version of the module, `calc`, and the id and version of the base scheme, the signal scheme, the configuration, the person's settings and the logo; a choice that leads to another scheme changes the id in it. Compare it only for equality. A conditional HTTP request (`If-None-Match`) does not exist for operations; pass the `etag` as a parameter instead: if it still holds, the answer is only `{ "etag": "…", "unchanged": true }` (TypeScript `ResolveUnchanged`), and nothing is computed.
-- **`base`, `signal`:** id and version of the two schemes, with `key`, `title` and, for the base scheme, `length`. `signal` is always there: `resolve` always resolves a signal scheme.
+- **`etag`:** changes whenever one of the two scheme versions, the choice (tenant configuration, the person's settings), the logo, `calc` or the version of the module changes. The module version is part of it because a new version may add fields to the result (such as `scale`) without changing `calc`. It may also change when the answer stays the same, for example after a change of the person's settings or the configuration that does not change the scheme. It is a hash (32 hexadecimal digits) of the version of the module, `calc`, and the id and version of the base scheme, the signal scheme, the configuration, the person's settings and the logo; a choice that leads to another scheme changes the id in it. Compare it only for equality. The `etag` is a cache key, not a security feature: it protects nothing, anyone can compute it from what it hashes, and a client must draw no conclusion about rights from it (the answer `unchanged` says only that the result would be the same, never that the caller may read anything). A conditional HTTP request (`If-None-Match`) does not exist for operations; pass the `etag` as a parameter instead: if it still holds, the answer is only `{ "etag": "…", "unchanged": true }` (TypeScript `ResolveUnchanged`), and nothing is computed (the reading above still takes place: the `etag` is compared with what was read).
+- **`base`, `signal`:** id and version of the two schemes, with `key`, `title` and, for the base scheme, `length`. `signal` is always there: `resolve` always resolves a signal scheme. A caller without `colors:reader` sees these too for the schemes of its effective choice ([decision 0011](../decisions/0011-rights-and-reading-on-behalf.md)).
 - **`mode`:** the person's setting (`system`, `light` or `dark`), `system` without one; the frame decides the mode that is shown.
 
 ## `check`
@@ -376,7 +396,7 @@ The data-source operations reject:
 | `colors.format` | `resolve`, `check`, `preview` | a scheme whose `format` is newer than the module, or below 1; every format from 1 up to the module's current one is valid (see [upgrades](../operator/README.md#upgrades)). `check` reads `format` before any other attribute of the stored scheme |
 | `colors.definition` | `preview` | the definition cannot be read: not a JSON object, a missing `type` or other missing or unknown field, or a value of the wrong kind; `field` names the place ([`preview`](#preview)) |
 | `colors.too_large` | `check`, `preview` | `definition` above 64 KiB (bytes of the UTF-8 text as the module receives it), more than 200 entries in a given `modules`, or a module name in it longer than 64 characters (Unicode characters, not bytes; the field names the entry) |
-| `colors.no_access` | `resolve`, `check`, `preview` | `resolve`: the tenant holds no readable base scheme or signal scheme at all, not even a built-in `standard` or `signal-standard` (the module's setup has not run); no `field`. `check` and `preview` of a signal scheme without `base`: the caller can read no base scheme to check it on (neither the tenant's default nor a built-in `standard`); `field` is `base`, and the hint says that naming a readable base scheme there helps |
+| `colors.no_access` | `resolve`, `check`, `preview` | `resolve`: the module's own account can read neither a configured scheme nor a built-in edition of `standard` (or `signal-standard`): the built-in schemes were moved out of `colors-builtin` or hidden ([operation](../operator/README.md#if-resolve-answers-colorsno_access)); no `field`. `check` and `preview` of a signal scheme without `base`: the caller can read no base scheme to check it on (neither the tenant's default nor a built-in `standard`); `field` is `base`, and the hint says that naming a readable base scheme there helps |
 | `colors.params` | `resolve`, `check`, `preview`, `clone` | a parameter is missing or of the wrong kind, or its id names an object of the wrong kind; `field` names the parameter (`scheme`, `base`, `signal`, `person`, `etag`, `modules`, `definition`, `source`, `title`, `key`) |
 
 The component itself rejects:
