@@ -36,14 +36,17 @@
 //!   unchanged: PNG signature, size, and for SVG the module's SVG check. When the bytes cannot be
 //!   read, a PNG is judged by its media type and an SVG is refused (`colors.logo_svg`,
 //!   `field: "syntax"`). A logo without content passes when the order wrote none; when it wrote
-//!   content and the end state shows none, the hook cannot tell what was stored and refuses
-//!   (`colors.logo_type`).
+//!   content and neither the system account's view nor the writer's shows any, the hook cannot
+//!   tell what was stored and refuses (`colors.kernel_answer`, `function: "get"`, the logo's id
+//!   in `target`).
 //!
 //! The object is read as the system account first, which reads every scheme and logo of the
 //! module completely, and with the hook's handle where the system account cannot read it (an
 //! object in a room outside the module's). Only `object.not_found` from both means the object is
 //! gone from the end state (deleted later in the same order); it then passes. Any other error of
-//! the kernel is the hook's answer.
+//! the kernel is the hook's answer. The errors are derived from the system account's view of the
+//! whole object: their places can name parts the writer's profile does not read (a place and a
+//! kind, never a value of them).
 
 use colors_logic::definition::read_stored;
 use colors_logic::rules::{MAX_LOGO, validate_logo, validate_room};
@@ -240,22 +243,47 @@ fn logo<H: Host>(conn: &H, id: &str, wrote_content: bool) -> Result<(), String> 
     let Some(view) = view_of(&sys, conn, id)? else {
         return Ok(());
     };
-    // a logo lies where its scheme lies: in colors-builtin only the system account writes
-    if let Some(whole) = reference(&view, "scheme").as_ref().and_then(Value::as_str)
-        && let Some(scheme) = view_of(&sys, conn, whole)?
-    {
-        let builtin_room = room(&sys, ROOM_BUILTIN)?;
-        if lies_in(&sys, &scheme, &builtin_room)? && !Writer::new(conn, &sys).is_carrier() {
+    // a logo lies where its scheme lies: in colors-builtin only the system account writes (every
+    // scheme the view names at the end, should a link add a second one)
+    let wholes: Vec<String> = view
+        .pointer("/references/scheme")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .collect();
+    let writer = Writer::new(conn, &sys);
+    let mut builtin_room: Option<String> = None;
+    for whole in &wholes {
+        let Some(scheme) = view_of(&sys, conn, whole)? else {
+            continue;
+        };
+        if builtin_room.is_none() {
+            builtin_room = Some(room(&sys, ROOM_BUILTIN)?);
+        }
+        let r = builtin_room.as_deref().unwrap_or_default();
+        if lies_in(&sys, &scheme, r)? && !writer.is_carrier() {
             return Err(readonly("builtin"));
         }
     }
-    let content = match view.get("content") {
-        None | Some(Value::Null) if wrote_content => {
-            // content written, none to be seen: what was stored cannot be told
-            return Err(error("colors.logo_type", None, Some(id), Map::new()));
-        }
-        None | Some(Value::Null) => return Ok(()),
+    let shown = |v: &Value| v.get("content").filter(|c| !c.is_null()).cloned();
+    let content = match shown(&view) {
         Some(c) => c,
+        None if !wrote_content => return Ok(()),
+        None => {
+            // content written, none in the system account's view: the writer's view, else what
+            // was stored cannot be told
+            let theirs = match conn.get(id) {
+                Ok(text) => shown(&parse(&text, "get")?),
+                Err(e) if not_found(&e) => None,
+                Err(e) => return Err(e),
+            };
+            theirs.ok_or_else(|| {
+                let mut p = Map::new();
+                p.insert("function".into(), json!("get"));
+                error("colors.kernel_answer", None, Some(id), p)
+            })?
+        }
     };
     let media_type = content
         .get("mediaType")

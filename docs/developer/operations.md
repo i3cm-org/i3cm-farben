@@ -371,14 +371,16 @@ nothing. It reads an object as the module's system account, which reads every sc
 the module completely, and with the hook's handle where the system account cannot read it (a room
 outside the module's). Only when both answer `object.not_found` is the object gone from the end
 state (deleted later in the same order), and it passes; any other error of the kernel is the
-hook's answer. Each run takes the system account's handle once (`impersonate`, one line in the
+hook's answer. The errors are derived from the system account's full view of the object: their
+places can name parts the writer's profile does not read (a place and a kind, never a value of
+them). Each run takes the system account's handle once (`impersonate`, one line in the
 audit trail per run); reading as that account first needs it in every run.
 
 | Hook | Phase | What it checks |
 |---|---|---|
 | `colors:Scheme` (both subtypes), `create`, `update`, and `link` at the end `supersedes` | `commit`: once per scheme at the end of the order, on its end state; `triggers` lists every event | an object that carries no scheme type at the end (a type detached later in the order) passes; otherwise, in this order: `builtin: true` written by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`); any write to a scheme in `colors-builtin` by another account (the same error and field); attributes that do not read as a scheme (`colors.definition` with the place, `colors.format`); on every scheme but one the system account created in `colors-builtin`, the marks of a built-in scheme (`colors.builtin_readonly`, `field` the first of `builtin`, `edition`, `supersedes`, `family`); the values (the other [errors](#validate-errors)) |
 | `colors:Scheme`, `delete` (also detaching a scheme type) | `before`: on the state before the delete | an object with `builtin: true`, or any scheme in `colors-builtin`, deleted by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`) |
-| `colors:Logo`, `create`, `content`, and `link` at the end `scheme` | `commit`: at the end of the order, on its end state | a logo whose scheme lies in `colors-builtin`, written by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`; built-in schemes carry no logo); then the media type and the size of the stored content; more than 256 KiB is refused before the bytes are read (`colors.logo_size`, or `colors.logo_type` for a media type other than PNG and SVG); then the bytes, read with `content(id)`: PNG signature, size, and the [SVG check](types.md#svg-check) for `image/svg+xml`. Bytes that cannot be read: a PNG is judged by its media type, an SVG is refused (`colors.logo_svg`, `field: "syntax"`). A logo without content passes when the order wrote none, and writing its content runs the hook again; when the order wrote content and the end state shows none, what was stored cannot be told, and the hook refuses with `colors.logo_type` (the object's id in `target`) |
+| `colors:Logo`, `create`, `content`, and `link` at the end `scheme` | `commit`: at the end of the order, on its end state | a logo whose scheme lies in `colors-builtin`, written by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`; built-in schemes carry no logo); then the media type and the size of the stored content; more than 256 KiB is refused before the bytes are read (`colors.logo_size`, or `colors.logo_type` for a media type other than PNG and SVG); then the bytes, read with `content(id)`: PNG signature, size, and the [SVG check](types.md#svg-check) for `image/svg+xml`. Bytes that cannot be read: a PNG is judged by its media type, an SVG is refused (`colors.logo_svg`, `field: "syntax"`). A logo without content passes when the order wrote none, and writing its content runs the hook again; when the order wrote content and neither the system account's view nor the writer's shows any, what was stored cannot be told, and the hook refuses with `colors.kernel_answer` (`function: "get"`, the object's id in `target`) |
 
 - **Who writes.** The hook compares `me()` of its handle with `me()` of the handle it gets from
   `impersonate("system")`; when both are the same account, the system account writes. The kernel
@@ -424,6 +426,8 @@ audit trail per run); reading as that account first needs it in every run.
     moved out is no longer found ([`colors.no_access`](#validate-errors) for `resolve`). This
     closes once the kernel offers a hook on placing.
   - Ending a link (`unlink`) runs no hook of the module: taking `supersedes` off sets no mark.
+  - A logo not yet linked to a scheme has no room rule of its own; linking it runs the hook with
+    the rule of its scheme.
   - The kernel's redaction writes new content without a hook; a redacted logo is not checked
     again. Redaction is an administrative function with its own right, which no profile of the
     module grants.
@@ -630,7 +634,12 @@ Two states it does not repair, and says so:
 
 - **Key taken.** If an unfrozen built-in object in `colors-builtin` already holds the key of the
   edition to create, the edition is not created and the answer names it under `skipped` with the
-  reason `key taken`. If that leaves a family of the configuration without any edition and the
+  reason `key taken`. The same holds for any object in `colors-builtin` with that key that the
+  system account did not create, with or without `builtin` (moved there, or made before the hook
+  existed): it is no edition, but the key is taken in the room. `setup` asks for each key it
+  would create; the answer names such an object under `foreign` (`key`, `id`, reason `not
+  created by the module`). The family keeps the newest edition it had, so nothing supersedes it.
+  The run itself succeeds. If that leaves a family of the configuration without any edition and the
   tenant has no configuration yet, `setup` refuses with `colors.builtin_missing` rather than
   create a configuration with a reference missing.
 - **Not frozen.** A built-in scheme in `colors-builtin` that is not frozen (no version of the
@@ -644,7 +653,8 @@ tries on a frozen object and reports it as `frozenSkipped` in the answer of the 
 that reports `frozenSkipped` for `colors` points to a fault of the module. The answer of the hook
 always has the same form, empty lists included:
 `{"created": ["<key>", …], "skipped": [{"key": "<key>", "reason": "key taken"}, …],
-"unfrozen": ["<key>", …], "config": true | false}`. The kernel reads only `more` and `state` from
+"unfrozen": ["<key>", …], "config": true | false}`, and `"foreign": [{"key", "id", "reason"}, …]`
+only when foreign objects hold a key. The kernel reads only `more` and `state` from
 a hook's answer; the rest is for the log of the sync. A package built with the feature
 `test-package` (runtime tests on throwaway tenants only, never released) adds
 `"testPackage": true`.

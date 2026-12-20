@@ -401,7 +401,7 @@ The manifest `i3cm/module.ts` declares:
 
 | Entry | Value |
 |---|---|
-| `module` | `{ name: "colors", requires: ["base"], mandatory: true, version, minKernel: "0.12.7" }`; `version` equals the Cargo workspace version and the release tag |
+| `module` | `{ name: "colors", requires: ["base"], mandatory: true, version, minKernel: "0.12.8" }`; `version` equals the Cargo workspace version and the release tag |
 | `color` | `{ start: 22 }`, the module's [start number](color-rules.md#start-numbers) |
 | `rooms` | `colors` and `colors-builtin` ([rooms](#rooms)) |
 | `profiles` | `colors:reader`, `colors:designer`, `colors:admin` (assigned to persons) and `colors:keeper` (for the module's own account only); see [profiles](../tenant-admin/README.md#profiles) |

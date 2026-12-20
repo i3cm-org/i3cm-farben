@@ -19,7 +19,7 @@ have content, the package goes into no image.
 
 | Need | Value |
 |---|---|
-| Kernel | 0.12.7 or later (`minKernel`; an older kernel refuses the package with `module.kernel_too_old`) |
+| Kernel | 0.12.8 or later (`minKernel`; an older kernel refuses the package with `module.kernel_too_old`) |
 | Required modules | `base` |
 | Secrets, external services | none |
 | Network access | none |
@@ -59,7 +59,12 @@ false}` and the kernel records the module's version for the tenant (`GET /v1/mod
 `created` lists the keys of the new built-in schemes, `config` whether the configuration was
 created. `skipped` lists editions not created because another built-in object holds their key,
 `unfrozen` built-in schemes that are not frozen; the module repairs neither, and both should be
-empty ([`setup`](../developer/operations.md#setup)). An answer with `"testPackage": true` comes
+empty ([`setup`](../developer/operations.md#setup)). `foreign`, present only then, lists objects
+in `colors-builtin` that the module did not create but that hold the key of an edition to create
+(`key`, `id`): moved there, or made by hand before the module checked writes. The edition is not
+created, and its family keeps its previous edition. Remedy: delete the foreign object (or move it
+out of `colors-builtin`), then let `setup` run again with the next version of the module; it
+creates the edition then. An answer with `"testPackage": true` comes
 from a test build: such a package belongs on throwaway tenants only and is never released; a
 tenant that has seen it keeps its test edition and is to be discarded.
 
@@ -111,7 +116,7 @@ What an upgrade brings in detail:
 
 ## Packages
 
-CI checks the declarative part with the kernel's `typecat` (against kernel 0.12.7), builds and
+CI checks the declarative part with the kernel's `typecat` (against kernel 0.12.8), builds and
 tests the Rust workspace, and builds the component for `wasm32-wasip2` against the kernel's WIT
 world `i3cm:module@0.12.0`, pinned in `ops/wit/` with its checksum and compared with the kernel
 tag in CI ([decision 0023](../decisions/0023-pinned-wit-file-and-fake-host.md)). On a release tag

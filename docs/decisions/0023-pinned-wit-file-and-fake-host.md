@@ -19,7 +19,7 @@ hand.
 ## Decision
 
 1. `ops/wit/module.wit` is the file `wit/module.wit` of the kernel tag the component is built
-   against (now v0.12.7, package `i3cm:module@0.12.0`), unchanged, with its SHA-256 in
+   against (now v0.12.8, package `i3cm:module@0.12.0`), unchanged, with its SHA-256 in
    `ops/wit/module.wit.sha256`. `wit-bindgen` reads it from there.
 2. CI (job `pins`) checks the checksum, that the tag still names the commit the build pins
    (`kernel-ref`), that the file equals `wit/module.wit` of that tag, and, once the release

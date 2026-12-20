@@ -945,7 +945,95 @@ fn a_logo_without_content_passes_until_its_content_comes() {
         &crate::run(&f.as_(PERSON), "validate", &params.to_string()).unwrap_err(),
     )
     .unwrap();
-    assert_eq!(refusal(&e), ("colors.logo_type", ""));
+    assert_eq!(refusal(&e), ("colors.kernel_answer", ""));
+    assert_eq!(e["params"]["function"], "get");
+    assert_eq!(e["params"]["target"], json!(logo));
+}
+
+#[test]
+fn a_later_logo_link_to_a_scheme_in_colors_builtin_is_refused() {
+    let (f, a) = with_scheme();
+    order(&f, GUARDIAN, logo_ops(&a, "image/png", &png(64))).unwrap();
+    let logo = logos(&f)[0].clone();
+    let (ty, attrs) = setup::attributes(&base("spare", |_| {}));
+    let spare = f.put(&ty, ROOM_BUILTIN, attrs, false);
+    f.state.borrow_mut().hook_calls.clear();
+    let link = json!([{ "op": "link", "reference": LINK_LOGO, "from": logo, "to": spare }]);
+    let e = order(&f, GUARDIAN, link).unwrap_err();
+    assert_eq!(refusal(&e), ("colors.builtin_readonly", "builtin"), "{e}");
+    assert_eq!(hook_runs(&f), 1, "the logo's end only");
+}
+
+#[test]
+fn a_view_without_a_creator_is_no_edition_of_the_module() {
+    let f = tenant();
+    let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+    let mut view = f.view(&std1);
+    assert!(
+        setup::edition_in(&f, &view, ROOM_BUILTIN, Some(CARRIER))
+            .unwrap()
+            .is_some()
+    );
+    for creator in [Value::Null, json!("")] {
+        view["created_by"] = creator;
+        assert!(
+            setup::edition_in(&f, &view, ROOM_BUILTIN, Some(CARRIER))
+                .unwrap()
+                .is_none()
+        );
+    }
+    view.as_object_mut().unwrap().remove("created_by");
+    assert!(
+        setup::edition_in(&f, &view, ROOM_BUILTIN, Some(CARRIER))
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// An object the module did not create holds the key of the next edition in `colors-builtin`
+/// (moved there, or made before the hook): `setup` does not create over it, the family keeps
+/// its newest edition, and the answer names the object under `foreign`.
+#[test]
+fn setup_leaves_a_key_held_by_a_foreign_object() {
+    for (builtin, frozen) in [(true, true), (true, false), (false, false)] {
+        let f = tenant();
+        let (ty, mut attrs) = setup::attributes(&colors_logic::builtin_family("standard").unwrap());
+        attrs["key"] = json!("standard-2");
+        attrs["edition"] = json!(2);
+        attrs["builtin"] = json!(builtin);
+        let foreign = f.put(&ty, ROOM_BUILTIN, attrs, frozen);
+        f.state
+            .borrow_mut()
+            .store
+            .objects
+            .get_mut(&foreign)
+            .unwrap()
+            .created_by = GUARDIAN.into();
+        let before = f.store().objects.len();
+        f.state.borrow_mut().lifecycle = true;
+        let upgrade =
+            json!({ "on": "upgrade", "module": "colors", "from": "0.11.0", "to": "0.11.1" });
+        let package = crate::with_second_standard(colors_logic::builtin());
+        let out: Value =
+            serde_json::from_str(&f.end(setup::setup(&f, &upgrade, &package)).unwrap()).unwrap();
+        assert_eq!(out["created"], json!([]), "{out}");
+        assert_eq!(
+            out["skipped"],
+            json!([{ "key": "standard-2", "reason": "key taken" }])
+        );
+        assert_eq!(
+            out["foreign"],
+            json!([{ "key": "standard-2", "id": foreign, "reason": "not created by the module" }])
+        );
+        assert_eq!(f.store().objects.len(), before, "nothing created");
+        // standard-1 stays the newest edition: nothing supersedes it
+        let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+        assert!(f.store().objects.values().all(|o| {
+            o.links
+                .get(LINK_SUPERSEDES)
+                .is_none_or(|t| !t.contains(&std1))
+        }));
+    }
 }
 
 #[test]

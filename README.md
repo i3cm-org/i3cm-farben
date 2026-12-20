@@ -59,13 +59,13 @@ which the TypeScript type check reads too;
 `--features test-package` adds a second edition of `standard` to the built-in schemes, for
 runtime tests of upgrades on throwaway tenants only; it is never released, CI never packs with
 it, and `setup` answers `"testPackage": true` with it. A tenant that has seen a test package keeps
-its test edition and is to be discarded. The module needs kernel 0.12.7 or later.
+its test edition and is to be discarded. The module needs kernel 0.12.8 or later.
 
 The declarative part lives in [`i3cm/`](i3cm): the manifest [`module.ts`](i3cm/module.ts), the
 types in [`types/colors.ts`](i3cm/types/colors.ts), the view in
 [`aspects/colors.ts`](i3cm/aspects/colors.ts), the texts in [`i18n/`](i3cm/i18n) and the page
 templates in [`ui/colors.html`](i3cm/ui/colors.html). CI checks it with the kernel's `typecat`
-against kernel 0.12.7 (`node tools/typecat/typecat.mjs check types --module <this repo> --server none` in a
+against kernel 0.12.8 (`node tools/typecat/typecat.mjs check types --module <this repo> --server none` in a
 checkout of the kernel; see the kernel's
 [module repos](https://github.com/i3cm-org/i3cm-base/blob/main/docs/developer/modules.md#building-against-the-kernel)).
 The server's own catalog check needs an `i3cm-server` binary (`--server`) and does not run in

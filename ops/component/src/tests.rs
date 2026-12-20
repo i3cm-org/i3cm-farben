@@ -186,11 +186,22 @@ fn setup_works_as_the_carrier_in_one_order() {
     );
     assert!(calls.iter().all(|c| c.who == CARRIER));
     let functions: Vec<&str> = calls[1..].iter().map(|c| c.function).collect();
-    // `me` tells the system account, whose own objects alone count as editions
-    assert_eq!(functions, ["rooms", "me", "query", "query", "order"]);
+    // `me` tells the system account, whose own objects alone count as editions; then the
+    // built-in objects, one query per key to create (is it held in colors-builtin?), the
+    // configuration
+    let p = package();
+    let mut families: Vec<&str> = p.iter().map(|s| s.family()).collect();
+    families.sort_unstable();
+    families.dedup();
+    let keys = families.len();
+    let mut expected = vec!["rooms", "me", "query"];
+    expected.extend(std::iter::repeat_n("query", keys));
+    expected.extend(["query", "order"]);
+    assert_eq!(functions, expected);
     assert!(calls[3].arg.starts_with("colors:Scheme "));
     assert!(calls[3].arg.contains(r#""where":"builtin = true""#));
-    assert!(calls[4].arg.starts_with("colors:Config "));
+    assert!(calls[4].arg.contains(r#""where":"key = '"#));
+    assert!(calls[4 + keys].arg.starts_with("colors:Config "));
 }
 
 #[test]

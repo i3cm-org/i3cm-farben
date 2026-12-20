@@ -2,8 +2,9 @@ import type { ProfileDef, CarrierDef, PageDef, OperationDef, HookDef } from "@i3
 
 /** Mandatory module: active in every tenant, delivered with the module set of an image. Its
  * component is built against the module world 0.12.0, which kernel 0.12.7 introduced. `version` is
- * the version of the package: equal to the version of the Cargo workspace in ops/ and to the tag. */
-export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.11.0", minKernel: "0.12.7" };
+ * the version of the package: equal to the version of the Cargo workspace in ops/ and to the tag.
+ * `minKernel` is the kernel the hooks (with their link ends) were checked against. */
+export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.11.0", minKernel: "0.12.8" };
 
 /** The module's place on the color wheel (see docs/developer/color-rules.md, start numbers). */
 export const color = { start: 22 };
