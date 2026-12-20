@@ -1,8 +1,9 @@
 # Choosing a signal class for a state
 
 A signal scheme has 16 signal classes. Their keys and meanings are fixed and the same in every
-edition of the signal scheme; an edition changes only color values. This page says which class a
-module uses for which state, so that "waiting" or "overdue" looks the same in every module.
+signal scheme. The editions of a built-in scheme differ only in color values; a copy made by a
+tenant may also change groups and icons, but never the keys. This page says which class a module
+uses for which state, so that "waiting" or "overdue" looks the same in every module.
 
 ## The 16 classes
 
@@ -25,8 +26,8 @@ module uses for which state, so that "waiting" or "overdue" looks the same in ev
 | `locked` | Locked | Frozen or locked; cannot be changed |
 | `neutral` | Neutral | No particular state, or archived |
 
-The names and meanings are the module's texts (`signal-<key>` and `signal-<key>-meaning` in
-`i3cm/i18n/`).
+The names and meanings are the texts of the `colors` module (keys `signal-<key>` and
+`signal-<key>-meaning` in [`i3cm/i18n/en.ftl`](../../i3cm/i18n/en.ftl)).
 
 ## Guideline
 
@@ -42,8 +43,14 @@ The names and meanings are the module's texts (`signal-<key>` and `signal-<key>-
   the thing down.**
 - **`locked` is for frozen or finalized things**, which can no longer be changed; **`draft` for
   things that are not valid yet** and can still be changed.
-- **`done` is for work that is finished, `approved` for a person's approval, `ok` for a passed
-  check or a successful run.** Do not use one for the other.
+- **`done` is for work that someone or something finished**, where the outcome is "it is over":
+  a task, a step, a mailing that was sent. **`ok` is for a result that was checked and passed**:
+  a job succeeded, a check passed, a connection is fine. **`approved` is for a person's
+  approval.** Do not swap them.
+- **`warning` is for a state that needs action, `waiting` for one where it is someone else's
+  turn.** A blocked step needs action, so it is `warning`.
+- **`info` and `hint` are for notes on a thing, not for its status:** `info` for a neutral remark
+  with nothing to do, `hint` for something worth a look that is not an error.
 - **`critical` is reserved** for danger to data or security.
 
 ## Recommended classes per kind of status
@@ -75,8 +82,8 @@ The names and meanings are the module's texts (`signal-<key>` and `signal-<key>-
 | | failed | `error` |
 | Booking, journal | draft | `draft` |
 | | finalized | `locked` |
-| Open item | open | `waiting` |
-| | partly paid | `progress` |
+| Open item | open | none |
+| | partly paid | `progress`: payment has started, the rest follows |
 | | cleared | `done` |
 | | past its due date and not cleared | `overdue` |
 | Fiscal period | open | none |
@@ -92,21 +99,21 @@ guideline; if none fits, show no signal.
 
 ## Applying it in a module
 
-A module names the class; it never names a color. Two things are planned for this, in the kernel
-and in the frame (see the kernel's
-[browser UI](https://github.com/i3cm-org/i3cm-base/blob/main/docs/developer/ui.md)):
+A module names the class; it never names a color. Two things are planned for this (see the
+[building blocks](https://github.com/i3cm-org/i3cm-base/blob/main/docs/developer/ui.md#building-blocks)
+in the kernel's documentation):
 
-- **The mapping lives once, in the type** (planned, with kernel 0.12.x): the annotation
+- **The mapping lives once, in the type** (planned from kernel 0.12.x): the annotation
   `@signals({ <value>: "<key>", … })` on an enum or boolean attribute. A value that is left out
-  gets no signal.
+  gets no signal. A module that uses `@signals` sets `minKernel` accordingly.
 
   ```ts
-  // planned
+  // types of a module (planned); `open` is left out on purpose: it gets no signal
   @signals({ in_progress: "progress", waiting: "waiting", done: "done", cancelled: "neutral" })
   status!: Enum<"open" | "in_progress" | "waiting" | "done" | "cancelled">;
   ```
 
-- **The frame element `<base-signal>`** (planned) shows the icon, color and name of a class:
+- **The frame element `<base-signal>`** (planned, in the frame at the latest in 0.13) shows the icon, color and name of a class:
   `<base-signal attr="status">` follows the attribute's mapping, `<base-signal key="overdue">`
   names a fixed class, for example for a state a view computes.
 
