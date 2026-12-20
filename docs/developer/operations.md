@@ -368,8 +368,10 @@ Every error of the module is a JSON object in the kernel's form:
 ```
 
 - `description` is the English text of the error from the module's texts (`error-<name>` in
-  `i3cm/i18n/en.ftl`, `colors.in_use` is `error-in-use`), with the field put in. The module's
-  pages show the text of the person's language instead.
+  `i3cm/i18n/en.ftl`, `colors.in_use` is `error-in-use`), with the field put in. Descriptions
+  and hints are English until the kernel translates the errors of module code (operations and
+  hooks do not know the caller's language); the German texts in `de.ftl` are for the module's
+  pages, which show the text of the person's language.
 - `params` carries `field` and `target` where the error has them, and further values such as `op`.
 - `hint` names the next step in English. An error of a computation carries the concrete step the
   computation names; the component's own errors carry the text `error-<name>-hint`, so each
@@ -410,7 +412,14 @@ or `read` on `base:Room` above it); the system account and the persons of the mo
 neither, so their views come with `rooms` empty. The room is then told by a right: the profile
 `colors:reader`, which every profile of the module includes, grants `history` (reading earlier
 versions) on the schemes in `colors-builtin` and nowhere else, so the kernel's answer to
-`may(id, "history")` says whether a scheme lies there. Where a view does name rooms, they decide.
+`may(id, "history")` says whether a scheme lies there. Where a view does name rooms, they decide,
+also over `may`: a tenant administrator reads rooms and holds `history` everywhere.
+
+The module relies on an invariant of its manifest: no profile grants `history` on a scheme type
+(or on `*`) outside `colors-builtin`, directly or through `includes`; a test of the component
+guards it. If a tenant grants `history` in `colors` by other means to an account that cannot read
+rooms, that account's `check` and `preview` cannot tell the rooms apart and may take a frozen
+built-in scheme in `colors` for an edition; for accounts that read rooms, the rooms still decide.
 A scheme in `colors` never counts, whatever its key, family, `builtin` or freezing: not one a
 designer made, and not one an account with rights beyond the module's profiles froze there.
 
