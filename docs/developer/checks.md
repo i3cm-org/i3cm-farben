@@ -104,7 +104,7 @@ The shape of the result and the forms of `where` are described in [operations.md
 
 ## Known gaps
 
-- **Signal scheme without a base scheme:** if no `base` is named, the logic library currently checks a signal scheme against the built-in `standard` scheme. Using the tenant's default instead needs the runtime component, which is not built yet.
+- **Signal scheme without a base scheme:** if no `base` is named, the logic library currently checks a signal scheme against the built-in `standard` scheme. Using the tenant's default instead needs the operation `check` in the runtime component, which is not built yet.
 
 ## Built-in schemes
 

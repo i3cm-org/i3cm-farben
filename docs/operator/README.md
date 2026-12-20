@@ -3,14 +3,14 @@
 ## Installation
 
 `colors` is a mandatory module. It is part of the module set of an i3cm image and is active in
-every tenant. There is nothing to install separately and nothing to activate. The module is not
-released as a package with code yet: so far its logic crate and its declarative part (types,
-manifest, view, texts, page declarations) are implemented, the runtime component follows (see the
-[status](../README.md)).
+every tenant. There is nothing to install separately and nothing to activate. Since 0.8.0 its
+package carries the WebAssembly component with the lifecycle hook `setup`; the other operations
+and hooks and the content of the pages follow (see the [status](../../README.md)). Until the pages
+have content, the package goes into no image.
 
 | Need | Value |
 |---|---|
-| Kernel | 0.12 or later ([requirements](../README.md#requirements)) |
+| Kernel | 0.12.7 or later (`minKernel`; an older kernel refuses the package with `module.kernel_too_old`) |
 | Required modules | `base` |
 | Secrets, external services | none |
 | Network access | none |
@@ -21,9 +21,66 @@ manifest, view, texts, page declarations) are implemented, the runtime component
 The module has no operator settings. All choices are made per tenant (see
 [tenant-admin/README.md](../tenant-admin/README.md)) and per person.
 
-## Upgrades
+## Activation and upgrades
 
-On every upgrade the module's [`setup`](../developer/operations.md#setup) hook runs in each tenant:
+The module declares two lifecycle hooks, `activate` and `upgrade`; both run its operation
+[`setup`](../developer/operations.md#setup). The kernel runs them per tenant, as the module's
+system account `colors:system`, inside the order of the module sync:
+
+- **`activate`** runs once per tenant: when the tenant is created, and at the first start of a
+  kernel with this package for a tenant that has the module without a recorded version. It
+  creates the built-in schemes in the room `colors-builtin` (seven in a fresh tenant, the newest
+  edition of each family), freezes them, and creates the tenant's configuration in the room
+  `colors`: default scheme `standard`, allowed alternatives `office` and `contrast`, signal
+  scheme `signal-standard`, contrast scheme `contrast`.
+- **`upgrade`** runs when a higher version of the module reaches a tenant (the version in the
+  package is compared with the one the tenant recorded). It creates what is missing in the same
+  way: a new edition of a built-in scheme and, if the tenant has none, the configuration. It
+  changes nothing that exists.
+
+Both are idempotent: a run that finds everything in place writes nothing. Each run is one
+transaction; if it fails, the kernel holds the module in that tenant (its operations answer
+`module.upgrade_pending`) and tries again at the next start, while the other tenants go on. Each
+run is in the audit trail (action `lifecycle`, identity `colors:system`). A sync that reports
+`frozenSkipped` for `colors` means the hook tried to write a frozen built-in scheme, which it
+never should: report it as a fault of the module.
+
+A successful run answers `{"created": [...], "skipped": [...], "unfrozen": [...], "config": true |
+false}` and the kernel records the module's version for the tenant (`GET /v1/modules`).
+`created` lists the keys of the new built-in schemes, `config` whether the configuration was
+created. `skipped` lists editions not created because another built-in object holds their key,
+`unfrozen` built-in schemes that are not frozen; the module repairs neither, and both should be
+empty ([`setup`](../developer/operations.md#setup)). An answer with `"testPackage": true` comes
+from a test build: such a package belongs on throwaway tenants only and is never released; a
+tenant that has seen it keeps its test edition and is to be discarded.
+
+### If setup fails
+
+The hooks run once per module version and tenant: after a successful run, `setup` runs again
+only when a higher version of the module reaches the tenant, not at every start. A failed run
+leaves the module held in that tenant: its operations answer `module.upgrade_pending`, and the
+kernel retries the run at the next start (or when the operator syncs the module), until it
+succeeds. The answer of a run, successful or not, appears in the log of the sync. Built-in schemes
+are frozen: they can be neither renamed nor deleted, by anyone, so no remedy below asks for that.
+The usual causes:
+
+- **`config.exists`:** the tenant has a configuration of the module that the module's system
+  account cannot see, because it was moved out of the room `colors` or hidden. `setup` then finds
+  none, creates one, and the kernel refuses the second. Remedy: move the configuration back into
+  the room `colors`, or make it visible to the module again; the next start completes the run.
+- **`colors.builtin_missing`** or **`integrity.not_unique`:** an object that is not frozen holds
+  the key of an edition `setup` has to create (only an account with rights beyond the module's
+  profiles can make one). Remedy: if that object is not frozen, change its key or delete it; if
+  it is frozen, nothing in the tenant can fix it: report it to the maintainers of the module with
+  the key from the error.
+- **`colors.builtin_conflict`:** frozen built-in schemes contradict each other (a key or an
+  edition twice), which only a frozen hand-made object can cause. Nothing in the tenant can fix
+  it: report it to the maintainers of the module with the key and id from the error.
+- **`colors.kernel_answer`:** a kernel older than the module requires, or a built-in scheme
+  without its key, family or edition. Remedy: check the kernel version against `minKernel`,
+  otherwise report it to the maintainers of the module with both versions.
+
+What an upgrade brings in detail:
 
 - **New edition of a built-in scheme:** the newest edition is created as a new object. The previous edition stays, and references to it resolve to the newest edition ([decision 0018](../decisions/0018-families-and-editions.md)). Editions between the one a tenant has and the newest are not created.
 - **Fresh tenant:** gets only the newest edition of each family.
@@ -34,10 +91,15 @@ On every upgrade the module's [`setup`](../developer/operations.md#setup) hook r
 
 ## Packages
 
-CI checks the declarative part with the kernel's `typecat` (against kernel 0.12.6), builds and
-tests the logic crate and also builds it for the component target `wasm32-wasip2`. On a release
-tag `v<x.y.z>` CI packs the module with the kernel's `pack.mjs`; the release job then signs the
-package and publishes it like other i3cm modules. Until the runtime component exists the package
-holds the declarative part only (types, manifest, view, texts, page templates) and no WebAssembly
-code; its version is the tag's and equals `version` in `i3cm/module.ts`. The module declares
-`minKernel` 0.12.6.
+CI checks the declarative part with the kernel's `typecat` (against kernel 0.12.7), builds and
+tests the Rust workspace, and builds the component for `wasm32-wasip2` against the kernel's WIT
+world `i3cm:module@0.12.0`, pinned in `ops/wit/` with its checksum and compared with the kernel
+tag in CI ([decision 0023](../decisions/0023-pinned-wit-file-and-fake-host.md)). On a release tag
+`v<x.y.z>` CI checks that the tag, the Cargo version and `version` in `i3cm/module.ts` are equal,
+packs the module with the kernel's `pack.mjs` and the component (`--wasm`), and the release job
+signs the package and publishes it like other i3cm modules.
+
+The server's own catalog check (`i3cm-server catalog check`) does not run in CI: `typecat` runs
+there without a server binary (`--server none`). Run it before installing a new version on a
+kernel of the target version, for example with `typecat check` and `--server` pointing to that
+kernel's `i3cm-server`.

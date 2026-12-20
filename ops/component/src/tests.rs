@@ -1,0 +1,1094 @@
+//! The flows of the component against the fake host: `setup` in a fresh tenant, a second run, a
+//! tenant with an earlier edition, custom schemes that carry the key of an edition, a clone of a
+//! built-in scheme, a taken key, a missing configuration, unfrozen built-in schemes, answers of
+//! the kernel in the wrong form, and the error form; and that the fake fails where the kernel
+//! fails.
+
+use colors_logic::Scheme;
+use serde_json::{Value, json};
+
+use crate::error;
+use crate::fake::{
+    CARRIER, Call, Fake, Obj, PERSON, REFERENCES, ROOM_BUILTIN, ROOM_CUSTOM, ROOM_OTHER, Right,
+    names_rooms, profile_rights,
+};
+use crate::host::Host;
+use crate::setup::{
+    self, LINK_ALLOWED, LINK_COLOR_SCHEME, LINK_CONTRAST, LINK_SIGNAL, LINK_SUPERSEDES,
+};
+
+const FRESH: [&str; 7] = [
+    "contrast-1",
+    "duet-1",
+    "office-1",
+    "rubric-1",
+    "signal-standard-2",
+    "standard-1",
+    "vivid-1",
+];
+
+fn package() -> Vec<Scheme> {
+    colors_logic::builtin().to_vec()
+}
+
+fn test_package() -> Vec<Scheme> {
+    crate::with_second_standard(colors_logic::builtin())
+}
+
+fn run_setup(f: &Fake, on: &str, package: &[Scheme]) -> Result<Value, String> {
+    let params = match on {
+        "upgrade" => json!({ "on": on, "module": "colors", "from": "0.7.0", "to": "0.8.0" }),
+        _ => json!({ "on": on, "module": "colors", "version": "0.8.0" }),
+    };
+    setup::setup(f, &params, package).map(|s| {
+        let mut v: Value = serde_json::from_str(&s).unwrap();
+        let flag = v.as_object_mut().unwrap().remove("testPackage");
+        assert_eq!(flag, cfg!(feature = "test-package").then_some(json!(true)));
+        v
+    })
+}
+
+/// The answer of a run that created `created` and nothing else of note.
+fn answer(created: &[&str], config: bool) -> Value {
+    json!({ "created": created, "skipped": [], "unfrozen": [], "config": config })
+}
+
+fn obj(f: &Fake, id: &str) -> Obj {
+    f.store().objects[id].clone()
+}
+
+fn configs(f: &Fake) -> Vec<String> {
+    f.store().ids_of("colors:Config")
+}
+
+/// Keys in a room, sorted.
+fn keys_in(f: &Fake, room: &str) -> Vec<String> {
+    let mut keys: Vec<String> = f
+        .store()
+        .objects
+        .values()
+        .filter(|o| o.room == room && o.attrs.contains_key("key"))
+        .map(|o| o.attrs["key"].as_str().unwrap().to_string())
+        .collect();
+    keys.sort();
+    keys
+}
+
+fn id(f: &Fake, room: &str, key: &str) -> String {
+    f.store().by_key(room, key).expect(key)
+}
+
+fn links(f: &Fake, id: &str, reference: &str) -> Vec<String> {
+    obj(f, id).links.get(reference).cloned().unwrap_or_default()
+}
+
+fn orders(f: &Fake) -> Vec<Vec<Value>> {
+    f.calls()
+        .iter()
+        .filter(|c| c.function == "order")
+        .map(|c| {
+            serde_json::from_str::<Value>(&c.arg)
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .clone()
+        })
+        .collect()
+}
+
+/// A tenant as an earlier module version left it: the given built-in schemes, frozen, and a
+/// configuration naming the newest editions of the default families. The handle is the carrier,
+/// as the kernel runs lifecycle hooks.
+fn tenant_with(schemes: &[&Scheme]) -> Fake {
+    tenant_with_frozen(schemes, |_| true)
+}
+
+fn tenant_with_frozen(schemes: &[&Scheme], frozen: impl Fn(&str) -> bool) -> Fake {
+    let f = Fake::tenant(CARRIER);
+    for s in schemes {
+        let (ty, attrs) = setup::attributes(s);
+        f.put(&ty, ROOM_BUILTIN, attrs, frozen(s.key()));
+    }
+    let config = f.put("colors:Config", ROOM_CUSTOM, json!({}), false);
+    for (reference, family) in setup::DEFAULTS {
+        let newest = schemes
+            .iter()
+            .filter(|s| s.family() == family)
+            .map(|s| s.key().to_string())
+            .max()
+            .unwrap();
+        let target = id(&f, ROOM_BUILTIN, &newest);
+        f.put_link(reference, &config, &target);
+    }
+    f.state.borrow_mut().calls.clear();
+    f
+}
+
+fn first_editions() -> Vec<Scheme> {
+    package()
+        .into_iter()
+        .filter(|s| s.key().ends_with("-1"))
+        .collect()
+}
+
+/// Versions of every object, to show that nothing existing was written.
+fn versions(f: &Fake) -> Vec<(String, u64)> {
+    f.store()
+        .objects
+        .iter()
+        .map(|(id, o)| (id.clone(), o.version))
+        .collect()
+}
+
+#[test]
+fn fresh_tenant_gets_the_newest_editions_frozen_and_a_configuration() {
+    let f = Fake::tenant(CARRIER);
+    let out = run_setup(&f, "activate", &package()).unwrap();
+    assert_eq!(out["config"], json!(true));
+    assert_eq!(out["created"].as_array().unwrap().len(), 7);
+    assert_eq!(keys_in(&f, ROOM_BUILTIN), FRESH);
+    assert!(keys_in(&f, ROOM_CUSTOM).is_empty());
+    let store = f.store();
+    for o in store.objects.values().filter(|o| o.room == ROOM_BUILTIN) {
+        assert!(o.frozen);
+        assert_eq!(o.attrs["builtin"], json!(true));
+        assert!(!o.links.contains_key(LINK_SUPERSEDES));
+    }
+    let configs = configs(&f);
+    assert_eq!(configs.len(), 1);
+    let config = &configs[0];
+    assert_eq!(obj(&f, config).room, ROOM_CUSTOM);
+    assert!(!obj(&f, config).frozen);
+    let b = |k: &str| id(&f, ROOM_BUILTIN, k);
+    assert_eq!(links(&f, config, LINK_COLOR_SCHEME), [b("standard-1")]);
+    assert_eq!(
+        links(&f, config, LINK_ALLOWED),
+        [b("office-1"), b("contrast-1")]
+    );
+    assert_eq!(links(&f, config, LINK_SIGNAL), [b("signal-standard-2")]);
+    assert_eq!(links(&f, config, LINK_CONTRAST), [b("contrast-1")]);
+    assert_eq!(f.store().frozen_skipped, 0);
+}
+
+#[test]
+fn setup_works_as_the_carrier_in_one_order() {
+    let f = Fake::tenant(CARRIER);
+    run_setup(&f, "activate", &package()).unwrap();
+    let calls = f.calls();
+    // the kernel lends the carrier already; setup still names it explicitly
+    assert_eq!(
+        calls[0],
+        Call {
+            who: CARRIER.into(),
+            function: "impersonate",
+            arg: "system".into()
+        }
+    );
+    assert!(calls.iter().all(|c| c.who == CARRIER));
+    let functions: Vec<&str> = calls[1..].iter().map(|c| c.function).collect();
+    assert_eq!(functions, ["rooms", "query", "query", "order"]);
+    assert!(calls[2].arg.starts_with("colors:Scheme "));
+    assert!(calls[2].arg.contains(r#""where":"builtin = true""#));
+    assert!(calls[3].arg.starts_with("colors:Config "));
+}
+
+#[test]
+fn setup_called_with_another_identity_still_works_as_the_carrier() {
+    let f = Fake::tenant(PERSON);
+    run_setup(&f, "activate", &package()).unwrap();
+    let calls = f.calls();
+    assert_eq!(
+        (calls[0].who.as_str(), calls[0].function),
+        (PERSON, "impersonate")
+    );
+    assert!(calls[1..].iter().all(|c| c.who == CARRIER));
+    assert_eq!(keys_in(&f, ROOM_BUILTIN), FRESH);
+}
+
+#[test]
+fn a_second_run_writes_nothing() {
+    let f = Fake::tenant(CARRIER);
+    run_setup(&f, "activate", &package()).unwrap();
+    let before = versions(&f);
+    f.state.borrow_mut().calls.clear();
+    for on in ["activate", "upgrade"] {
+        let out = run_setup(&f, on, &package()).unwrap();
+        assert_eq!(out, answer(&[], false));
+    }
+    assert!(orders(&f).is_empty());
+    assert_eq!(versions(&f), before);
+}
+
+#[test]
+fn an_earlier_edition_is_superseded_and_stays() {
+    let firsts = first_editions();
+    let f = tenant_with(&firsts.iter().collect::<Vec<_>>());
+    let before = versions(&f);
+    let first = id(&f, ROOM_BUILTIN, "signal-standard-1");
+    let out = run_setup(&f, "upgrade", &package()).unwrap();
+    assert_eq!(out, answer(&["signal-standard-2"], false));
+    let second = id(&f, ROOM_BUILTIN, "signal-standard-2");
+    assert_eq!(links(&f, &second, LINK_SUPERSEDES), [first.as_str()]);
+    assert!(obj(&f, &second).frozen);
+    // every object that existed is unchanged, the configuration still names edition 1
+    let after = versions(&f);
+    for (id, v) in &before {
+        assert!(after.contains(&(id.clone(), *v)), "{id} changed");
+    }
+    let config = configs(&f)[0].clone();
+    assert_eq!(links(&f, &config, LINK_SIGNAL), [first]);
+    assert_eq!(f.store().frozen_skipped, 0);
+}
+
+#[test]
+fn editions_in_between_are_not_created() {
+    let mut pkg = test_package();
+    pkg = crate::with_second_standard(&pkg);
+    let firsts = first_editions();
+    let f = tenant_with(&firsts.iter().collect::<Vec<_>>());
+    let out = run_setup(&f, "upgrade", &pkg).unwrap();
+    assert_eq!(out["created"], json!(["standard-3", "signal-standard-2"]));
+    let third = id(&f, ROOM_BUILTIN, "standard-3");
+    assert_eq!(
+        links(&f, &third, LINK_SUPERSEDES),
+        [id(&f, ROOM_BUILTIN, "standard-1")]
+    );
+    assert!(f.store().by_key(ROOM_BUILTIN, "standard-2").is_none());
+}
+
+#[test]
+fn custom_schemes_with_the_key_of_an_edition_never_count() {
+    let f = Fake::tenant(CARRIER);
+    run_setup(&f, "activate", &package()).unwrap();
+    // a designer's schemes in `colors`: one with the key of the coming edition, one with the
+    // family `standard`, and one that wrongly claims to be built in
+    let standard = colors_logic::builtin_family("standard").unwrap();
+    let custom = |key: &str, family: &str, builtin: bool| {
+        let (ty, mut attrs) = setup::attributes(&standard);
+        attrs["key"] = json!(key);
+        attrs["family"] = json!(family);
+        attrs["builtin"] = json!(builtin);
+        attrs["edition"] = json!(if builtin { 5 } else { 0 });
+        f.put(&ty, ROOM_CUSTOM, attrs, false)
+    };
+    let customs = [
+        custom("standard-2", "standard-2", false),
+        custom("standard", "standard", false),
+        custom("standard-5", "standard", true),
+    ];
+    let before = versions(&f);
+    f.state.borrow_mut().calls.clear();
+    let out = run_setup(&f, "upgrade", &test_package()).unwrap();
+    assert_eq!(out, answer(&["standard-2"], false));
+    let second = id(&f, ROOM_BUILTIN, "standard-2");
+    assert_eq!(
+        links(&f, &second, LINK_SUPERSEDES),
+        [id(&f, ROOM_BUILTIN, "standard-1")]
+    );
+    for c in &customs {
+        let v = before.iter().find(|(i, _)| i == c).unwrap().1;
+        assert_eq!(obj(&f, c).version, v);
+        assert!(obj(&f, c).links.is_empty());
+    }
+}
+
+#[test]
+fn a_fresh_tenant_with_two_editions_in_the_package_gets_only_the_newest() {
+    let f = Fake::tenant(CARRIER);
+    let out = run_setup(&f, "activate", &test_package()).unwrap();
+    assert_eq!(out["created"].as_array().unwrap().len(), 7);
+    let keys = keys_in(&f, ROOM_BUILTIN);
+    assert!(keys.contains(&"standard-2".to_string()));
+    assert!(!keys.contains(&"standard-1".to_string()));
+    let second = id(&f, ROOM_BUILTIN, "standard-2");
+    assert!(links(&f, &second, LINK_SUPERSEDES).is_empty());
+    let config = configs(&f)[0].clone();
+    assert_eq!(links(&f, &config, LINK_COLOR_SCHEME), [second]);
+}
+
+#[test]
+fn a_clone_keeps_its_values_and_origin() {
+    let f = Fake::tenant(CARRIER);
+    run_setup(&f, "activate", &package()).unwrap();
+    let first = id(&f, ROOM_BUILTIN, "standard-1");
+    let source = colors_logic::builtin_family("standard").unwrap();
+    let copy = colors_logic::rules::clone_scheme(&source, &first, "Ours", None, &[]).unwrap();
+    let (ty, attrs) = setup::attributes(&copy);
+    let clone = f.put(&ty, ROOM_CUSTOM, attrs.clone(), false);
+    f.put_link("colors:Scheme.origin", &clone, &first);
+    let version = obj(&f, &clone).version;
+    run_setup(&f, "upgrade", &test_package()).unwrap();
+    let o = obj(&f, &clone);
+    assert_eq!(Value::Object(o.attrs.clone()), attrs);
+    assert_eq!(o.version, version);
+    assert_eq!(o.links["colors:Scheme.origin"], [first]);
+}
+
+#[test]
+fn an_older_package_than_the_tenant_writes_nothing() {
+    let f = Fake::tenant(CARRIER);
+    run_setup(&f, "activate", &test_package()).unwrap();
+    f.state.borrow_mut().calls.clear();
+    let out = run_setup(&f, "upgrade", &package()).unwrap();
+    assert_eq!(out, answer(&[], false));
+    assert!(orders(&f).is_empty());
+}
+
+#[test]
+fn an_existing_configuration_is_left_alone() {
+    let f = Fake::tenant(CARRIER);
+    let config = f.put("colors:Config", ROOM_CUSTOM, json!({}), false);
+    let out = run_setup(&f, "activate", &package()).unwrap();
+    assert_eq!(out["config"], json!(false));
+    assert_eq!(configs(&f), [config.as_str()]);
+    assert!(obj(&f, &config).links.is_empty());
+}
+
+#[test]
+fn the_order_writes_only_new_editions_and_the_new_configuration() {
+    let firsts = first_editions();
+    let f = tenant_with(&firsts.iter().collect::<Vec<_>>());
+    run_setup(&f, "upgrade", &test_package()).unwrap();
+    let ops = &orders(&f)[0];
+    let new: Vec<String> = ops
+        .iter()
+        .filter(|o| o["op"] == "create")
+        .map(|o| o["ref"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(new, ["new-standard-2", "new-signal-standard-2"]);
+    for op in ops {
+        match op["op"].as_str().unwrap() {
+            "create" => assert_eq!(op["room"], ROOM_BUILTIN),
+            "link" => assert!(new.contains(&op["from"].as_str().unwrap().to_string())),
+            "freeze" => assert!(new.contains(&op["id"].as_str().unwrap().to_string())),
+            other => panic!("unexpected operation {other}"),
+        }
+    }
+}
+
+#[test]
+fn created_schemes_carry_exactly_the_values_of_the_package() {
+    let f = Fake::tenant(CARRIER);
+    run_setup(&f, "activate", &test_package()).unwrap();
+    for op in orders(&f)[0].iter().filter(|o| o["op"] == "create") {
+        let types = op["types"].as_object().unwrap();
+        let (ty, attrs) = types.iter().next().unwrap();
+        if ty == "colors:Config" {
+            continue;
+        }
+        let mut back = attrs.clone();
+        back["type"] = json!(ty);
+        let scheme: Scheme = serde_json::from_value(back).unwrap();
+        assert!(test_package().contains(&scheme), "{}", scheme.key());
+        colors_logic::validate(&scheme).unwrap();
+        colors_logic::rules::validate_room(&scheme, "colors-builtin").unwrap();
+    }
+}
+
+#[test]
+fn setup_refuses_other_events() {
+    let f = Fake::tenant(CARRIER);
+    let e: Value = serde_json::from_str(&run_setup(&f, "create", &package()).unwrap_err()).unwrap();
+    assert_eq!(e["error_id"], "colors.lifecycle_event");
+    assert_eq!(e["params"]["field"], "on");
+    assert_eq!(e["status"], 400);
+    assert!(f.calls().is_empty());
+}
+
+#[test]
+fn kernel_errors_pass_through_unchanged() {
+    let f = Fake::tenant(CARRIER);
+    f.state.borrow_mut().may_impersonate = false;
+    let e = run_setup(&f, "activate", &package()).unwrap_err();
+    let v: Value = serde_json::from_str(&e).unwrap();
+    assert_eq!(v["error_id"], "module.impersonate_denied");
+
+    let f = Fake::tenant(CARRIER);
+    let refused =
+        json!({ "error_id": "config.exists", "description": "x", "params": {}, "status": 409 })
+            .to_string();
+    f.state.borrow_mut().fail_order = Some(refused.clone());
+    assert_eq!(run_setup(&f, "activate", &package()).unwrap_err(), refused);
+}
+
+#[test]
+fn run_dispatches_and_refuses_unknown_operations() {
+    let f = Fake::tenant(CARRIER);
+    let out: Value = serde_json::from_str(
+        &crate::run(
+            &f,
+            "setup",
+            r#"{"on":"activate","module":"colors","version":"0.8.0"}"#,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(out["config"], json!(true));
+
+    let e: Value =
+        serde_json::from_str(&crate::run(&f, "nothing", "not json").unwrap_err()).unwrap();
+    assert_eq!(e["error_id"], "colors.unknown_operation");
+    assert_eq!(e["params"]["op"], "nothing");
+    assert_eq!(e["params"]["operations"], json!([]));
+    assert_eq!(e["status"], 404);
+    assert_eq!(
+        e["description"],
+        error::text("error-unknown-operation").unwrap()
+    );
+    assert_eq!(
+        e["hint"],
+        error::text("error-unknown-operation-hint").unwrap()
+    );
+    assert!(!e["hint"].as_str().unwrap().contains("setup"));
+}
+
+#[test]
+fn errors_of_the_logic_crate_keep_field_and_target() {
+    let e = colors_logic::Error {
+        error: "colors.in_use",
+        hint: "choose another scheme first".into(),
+        field: Some("allowed[1]".into()),
+        target: Some("cfg-1".into()),
+    };
+    let v: Value = serde_json::from_str(&error::from_logic(&e)).unwrap();
+    assert_eq!(v["error_id"], "colors.in_use");
+    assert_eq!(
+        v["params"],
+        json!({ "field": "allowed[1]", "target": "cfg-1" })
+    );
+    assert_eq!(v["hint"], "choose another scheme first");
+    assert_eq!(v["status"], 409);
+    assert!(v["description"].as_str().unwrap().contains("(allowed[1])"));
+    assert!(!v["description"].as_str().unwrap().contains('$'));
+
+    let e = colors_logic::Error {
+        error: "colors.logo_size",
+        hint: "upload a smaller file".into(),
+        field: None,
+        target: None,
+    };
+    let v: Value = serde_json::from_str(&error::from_logic(&e)).unwrap();
+    assert_eq!(v["params"], json!({}));
+    assert_eq!(v["status"], 422);
+}
+
+#[test]
+fn every_error_has_an_english_text_hint_and_status() {
+    let texts: Vec<&str> = error::EN
+        .lines()
+        .filter_map(|l| l.split_once(" = ").map(|(k, _)| k))
+        .filter(|k| k.starts_with("error-") && !k.ends_with("-hint"))
+        .collect();
+    let table: Vec<String> = error::ERRORS
+        .iter()
+        .map(|(id, _)| error::text_key(id))
+        .collect();
+    assert_eq!(
+        texts, table,
+        "every error text has a line in ERRORS, in the same order"
+    );
+    let expected = |id: &str| match id {
+        "colors.builtin_readonly"
+        | "colors.in_use"
+        | "colors.builtin_missing"
+        | "colors.builtin_conflict" => 409,
+        "colors.no_access" | "colors.unknown_operation" => 404,
+        "colors.definition"
+        | "colors.too_large"
+        | "colors.lifecycle_event"
+        | "colors.kernel_answer" => 400,
+        _ => 422,
+    };
+    for (id, status) in error::ERRORS {
+        let key = error::text_key(id);
+        assert!(error::text(&format!("{key}-hint")).is_some(), "{key}-hint");
+        assert_eq!(status, expected(id), "{id}");
+        assert_eq!(error::status(id), status);
+        for field in [None, Some("colors[3]")] {
+            let d = error::description(id, field);
+            assert!(!d.contains('$') && !d.contains('{'), "{id}: {d}");
+            assert!(!error::hint(id, field).contains('$'), "{id}");
+        }
+    }
+    assert_eq!(error::status("colors.not_an_error"), 400);
+}
+
+#[test]
+fn the_operations_are_those_of_the_manifest() {
+    let manifest = include_str!("../../../i3cm/module.ts");
+    let section = manifest
+        .split("export const operations")
+        .nth(1)
+        .and_then(|s| s.split("];").next())
+        .unwrap();
+    let names: Vec<&str> = section
+        .split("name: \"")
+        .skip(1)
+        .filter_map(|s| s.split('"').next())
+        .collect();
+    assert_eq!(names, crate::OPERATIONS);
+    let callable: Vec<&str> = section
+        .lines()
+        .filter(|l| l.contains("name: \"") && !l.contains("hookOnly: true"))
+        .filter_map(|l| l.split("name: \"").nth(1)?.split('"').next())
+        .collect();
+    assert_eq!(callable, crate::CALLABLE);
+}
+
+#[test]
+fn the_package_is_the_built_in_schemes() {
+    let pkg = crate::package();
+    if cfg!(feature = "test-package") {
+        assert_eq!(pkg, test_package());
+    } else {
+        assert_eq!(pkg, package());
+    }
+    let test = test_package();
+    assert_eq!(test.len(), package().len() + 1);
+    let Some(Scheme::Base(second)) = test.last() else {
+        panic!("base scheme")
+    };
+    let Some(Scheme::Base(first)) = colors_logic::builtin_family("standard") else {
+        panic!()
+    };
+    assert_eq!((second.key.as_str(), second.edition), ("standard-2", 2));
+    assert_eq!(second.colors, first.colors);
+    assert_eq!(second.family, "standard");
+}
+
+#[test]
+fn edition_views_are_read_over_all_parts() {
+    let f = Fake::tenant(CARRIER);
+    run_setup(&f, "activate", &package()).unwrap();
+    let id = id(&f, ROOM_BUILTIN, "signal-standard-2");
+    let e = setup::edition_in(&f.view(&id), ROOM_BUILTIN)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (e.key.as_str(), e.family.as_str(), e.edition),
+        ("signal-standard-2", "signal-standard", 2)
+    );
+    assert!(e.frozen);
+    // without rooms in the view a frozen built-in object counts wherever it lies; with rooms only
+    // in its room
+    assert!(
+        setup::edition_in(&f.view(&id), ROOM_CUSTOM)
+            .unwrap()
+            .is_some()
+    );
+    rooms_named(&f);
+    assert!(
+        setup::edition_in(&f.view(&id), ROOM_BUILTIN)
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(setup::edition_in(&f.view(&id), ROOM_CUSTOM).unwrap(), None);
+}
+
+/// The carrier may also read the module's rooms as objects (as from kernel 0.12.9 on), so views
+/// name the rooms.
+fn rooms_named(f: &Fake) {
+    f.state.borrow_mut().extra_rights.push((
+        CARRIER.into(),
+        Right::new(&["read"], &["base:Room"], "root"),
+    ));
+}
+
+/// A built-in object that holds the key of the coming signal edition.
+fn squatter(f: &Fake, frozen: bool, family: &str) -> String {
+    let (ty, mut attrs) = setup::attributes(&package()[0]);
+    attrs["key"] = json!("signal-standard-2");
+    attrs["family"] = json!(family);
+    attrs["edition"] = json!(2);
+    f.put(&ty, ROOM_BUILTIN, attrs, frozen)
+}
+
+#[test]
+fn a_taken_key_is_reported_and_nothing_else_is_written() {
+    let firsts = first_editions();
+    let f = tenant_with(&firsts.iter().collect::<Vec<_>>());
+    rooms_named(&f);
+    let squatter = squatter(&f, false, "other");
+    let before = versions(&f);
+    let out = run_setup(&f, "upgrade", &package()).unwrap();
+    assert_eq!(
+        out,
+        json!({
+            "created": [], "skipped": [{ "key": "signal-standard-2", "reason": setup::KEY_TAKEN }],
+            "unfrozen": ["signal-standard-2"], "config": false,
+        })
+    );
+    assert!(orders(&f).is_empty());
+    assert_eq!(versions(&f), before);
+    assert!(obj(&f, &squatter).links.is_empty());
+}
+
+#[test]
+fn a_taken_key_the_carrier_cannot_place_fails_at_the_kernel() {
+    // without the rooms in the view an unfrozen object is no edition and not known as built in:
+    // setup creates the edition and the kernel refuses the key, loudly, writing nothing
+    let firsts = first_editions();
+    let f = tenant_with(&firsts.iter().collect::<Vec<_>>());
+    squatter(&f, false, "other");
+    let before = versions(&f);
+    let e: Value =
+        serde_json::from_str(&run_setup(&f, "upgrade", &package()).unwrap_err()).unwrap();
+    assert_eq!(e["error_id"], "integrity.not_unique");
+    assert_eq!(versions(&f), before);
+}
+
+#[test]
+fn a_taken_key_without_an_edition_of_the_family_refuses_an_incomplete_configuration() {
+    let f = Fake::tenant(CARRIER);
+    rooms_named(&f);
+    squatter(&f, false, "other");
+    let before = versions(&f);
+    let e: Value =
+        serde_json::from_str(&run_setup(&f, "activate", &package()).unwrap_err()).unwrap();
+    assert_eq!(e["error_id"], "colors.builtin_missing");
+    assert_eq!(e["params"]["field"], "signal");
+    assert_eq!(e["params"]["family"], "signal-standard");
+    assert_eq!(e["status"], 409);
+    assert!(e["hint"].as_str().unwrap().contains("signal"));
+    assert!(orders(&f).is_empty());
+    assert_eq!(versions(&f), before);
+}
+
+#[test]
+fn contradictory_editions_stop_the_run() {
+    // a frozen built-in object whose key is not <family>-<edition>; then a key twice
+    for case in 0..3 {
+        let f = Fake::tenant(CARRIER);
+        run_setup(&f, "activate", &package()).unwrap();
+        match case {
+            0 => {
+                squatter(&f, true, "other");
+            }
+            1 => {
+                let (ty, attrs) = setup::attributes(&package()[0]);
+                f.put(&ty, ROOM_CUSTOM, attrs, true);
+            }
+            _ => {
+                let (ty, mut attrs) = setup::attributes(&package()[0]);
+                attrs["key"] = json!("x-1");
+                f.put(&ty, ROOM_CUSTOM, attrs, true);
+            }
+        }
+        f.state.borrow_mut().calls.clear();
+        let before = versions(&f);
+        let e: Value =
+            serde_json::from_str(&run_setup(&f, "upgrade", &test_package()).unwrap_err()).unwrap();
+        assert_eq!(e["error_id"], "colors.builtin_conflict", "case {case}");
+        assert_eq!(e["status"], 409);
+        assert!(e["params"]["key"].is_string());
+        assert!(orders(&f).is_empty());
+        assert_eq!(versions(&f), before);
+    }
+}
+
+#[test]
+fn a_missing_configuration_is_created_with_the_existing_schemes() {
+    let firsts = first_editions();
+    let f = tenant_with(&firsts.iter().collect::<Vec<_>>());
+    let old = configs(&f)[0].clone();
+    f.state.borrow_mut().store.objects.remove(&old);
+    let before = versions(&f);
+    let out = run_setup(&f, "upgrade", &firsts).unwrap();
+    assert_eq!(out, answer(&[], true));
+    let ops = &orders(&f)[0];
+    assert_eq!(ops.len(), 6);
+    assert_eq!(ops[0]["op"], "create");
+    assert_eq!(ops[0]["room"], ROOM_CUSTOM);
+    let config = configs(&f)[0].clone();
+    let b = |k: &str| id(&f, ROOM_BUILTIN, k);
+    assert_eq!(links(&f, &config, LINK_COLOR_SCHEME), [b("standard-1")]);
+    assert_eq!(
+        links(&f, &config, LINK_ALLOWED),
+        [b("office-1"), b("contrast-1")]
+    );
+    assert_eq!(links(&f, &config, LINK_SIGNAL), [b("signal-standard-1")]);
+    assert_eq!(links(&f, &config, LINK_CONTRAST), [b("contrast-1")]);
+    for (id, v) in &before {
+        assert_eq!(obj(&f, id).version, *v, "{id} changed");
+    }
+}
+
+#[test]
+fn unfrozen_built_in_schemes_are_no_editions_and_are_named_where_the_room_is_known() {
+    let firsts = first_editions();
+    let f = tenant_with_frozen(&firsts.iter().collect::<Vec<_>>(), |k| k != "office-1");
+    rooms_named(&f);
+    let office = id(&f, ROOM_BUILTIN, "office-1");
+    let version = obj(&f, &office).version;
+    let out = run_setup(&f, "upgrade", &package()).unwrap();
+    assert_eq!(out["unfrozen"], json!(["office-1"]));
+    // not an edition: office has none, and its key is taken by the unfrozen object
+    assert_eq!(
+        out["skipped"],
+        json!([{ "key": "office-1", "reason": setup::KEY_TAKEN }])
+    );
+    assert_eq!(out["created"], json!(["signal-standard-2"]));
+    for op in &orders(&f)[0] {
+        assert_ne!(op["id"], json!(office));
+        assert_ne!(op["from"], json!(office));
+    }
+    assert!(!obj(&f, &office).frozen);
+    assert_eq!(obj(&f, &office).version, version);
+}
+
+#[test]
+fn an_unfrozen_built_in_object_in_an_unknown_room_is_passed_over() {
+    // the probe's case: a designer's scheme in `colors` with builtin true, family standard,
+    // edition 9, not frozen; the carrier's views name no rooms
+    let f = Fake::tenant(CARRIER);
+    run_setup(&f, "activate", &package()).unwrap();
+    let standard = colors_logic::builtin_family("standard").unwrap();
+    let (ty, mut attrs) = setup::attributes(&standard);
+    attrs["key"] = json!("standard-9");
+    attrs["edition"] = json!(9);
+    let l4x = f.put(&ty, ROOM_CUSTOM, attrs, false);
+    assert_eq!(f.view(&l4x)["rooms"], json!([]));
+    let version = obj(&f, &l4x).version;
+    let out = run_setup(&f, "upgrade", &test_package()).unwrap();
+    assert_eq!(out, answer(&["standard-2"], false));
+    let second = id(&f, ROOM_BUILTIN, "standard-2");
+    assert_eq!(
+        links(&f, &second, LINK_SUPERSEDES),
+        [id(&f, ROOM_BUILTIN, "standard-1")]
+    );
+    assert_eq!(obj(&f, &l4x).version, version);
+}
+
+#[test]
+fn the_carrier_reads_no_rooms_and_an_upgrade_with_every_edition_writes_nothing() {
+    // the carrier's profile in the manifest grants no read on rooms: views name none
+    let keeper = profile_rights("colors:keeper");
+    assert!(!keeper.is_empty());
+    assert!(!names_rooms(&keeper));
+    let f = Fake::tenant(CARRIER);
+    run_setup(&f, "activate", &package()).unwrap();
+    let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+    assert_eq!(f.view(&std1)["rooms"], json!([]));
+    assert_eq!(f.view(&std1)["room"], Value::Null);
+    let before = versions(&f);
+    f.state.borrow_mut().calls.clear();
+    for package in [package(), first_editions()] {
+        assert_eq!(
+            run_setup(&f, "upgrade", &package).unwrap(),
+            answer(&[], false)
+        );
+    }
+    assert!(orders(&f).is_empty());
+    assert_eq!(versions(&f), before);
+    // and the same where the views do name the rooms
+    rooms_named(&f);
+    assert_eq!(f.view(&std1)["rooms"], json!([ROOM_BUILTIN]));
+    assert_eq!(
+        run_setup(&f, "upgrade", &package()).unwrap(),
+        answer(&[], false)
+    );
+    assert_eq!(versions(&f), before);
+}
+
+#[test]
+fn the_fake_takes_its_rights_from_the_manifest() {
+    let keeper = profile_rights("colors:keeper");
+    let has = |rights: &[Right], art: &str, ty: &str, room: &str| {
+        rights.iter().any(|r| {
+            r.arts.iter().any(|a| a == art) && r.types.iter().any(|t| t == ty) && r.room == room
+        })
+    };
+    assert!(has(
+        &keeper,
+        "freeze",
+        "colors:BaseScheme",
+        "colors-builtin"
+    ));
+    assert!(has(&keeper, "create", "colors:Config", "colors"));
+    // through includes: admin, designer, reader
+    assert!(has(&keeper, "write", "colors:Config", "colors"));
+    assert!(has(
+        &keeper,
+        "read",
+        "colors:SignalScheme",
+        "colors-builtin"
+    ));
+    let designer = profile_rights("colors:designer");
+    assert!(
+        !designer
+            .iter()
+            .any(|r| r.arts.iter().any(|a| a == "freeze"))
+    );
+    assert!(!has(
+        &designer,
+        "create",
+        "colors:BaseScheme",
+        "colors-builtin"
+    ));
+}
+
+#[test]
+fn answers_of_the_kernel_in_another_form_stop_the_run() {
+    let cases: [(&str, &str, &str); 5] = [
+        ("rooms", r#"{"colors":"r1"}"#, "rooms"),
+        ("rooms", "not json", "rooms"),
+        ("query colors:Scheme", "[]", "query"),
+        ("query colors:Scheme", r#"{"items":[],"next":7}"#, "query"),
+        ("query colors:Config", r#"{"objects":[]}"#, "query"),
+    ];
+    for (key, answer, function) in cases {
+        let f = Fake::tenant(CARRIER);
+        f.state
+            .borrow_mut()
+            .answers
+            .insert(key.into(), answer.into());
+        let e: Value =
+            serde_json::from_str(&run_setup(&f, "activate", &package()).unwrap_err()).unwrap();
+        assert_eq!(e["error_id"], "colors.kernel_answer", "{key} {answer}");
+        assert_eq!(e["params"]["function"], function);
+        assert_eq!(e["hint"], error::text("error-kernel-answer-hint").unwrap());
+        assert!(orders(&f).is_empty());
+    }
+}
+
+#[test]
+fn a_built_in_object_without_its_edition_stops_the_run() {
+    let f = Fake::tenant(CARRIER);
+    run_setup(&f, "activate", &package()).unwrap();
+    let id = id(&f, ROOM_BUILTIN, "standard-1");
+    f.state
+        .borrow_mut()
+        .store
+        .objects
+        .get_mut(&id)
+        .unwrap()
+        .attrs
+        .remove("edition");
+    f.state.borrow_mut().calls.clear();
+    let e: Value =
+        serde_json::from_str(&run_setup(&f, "upgrade", &test_package()).unwrap_err()).unwrap();
+    assert_eq!(e["error_id"], "colors.kernel_answer");
+    assert_eq!(e["params"]["function"], "query");
+    assert!(orders(&f).is_empty());
+}
+
+#[test]
+fn the_search_for_built_in_schemes_follows_every_page() {
+    let f = Fake::tenant(CARRIER);
+    run_setup(&f, "activate", &package()).unwrap();
+    f.state.borrow_mut().page_cap = Some(2);
+    f.state.borrow_mut().calls.clear();
+    let out = run_setup(&f, "upgrade", &package()).unwrap();
+    assert_eq!(out, answer(&[], false));
+    let scheme_pages = f
+        .calls()
+        .iter()
+        .filter(|c| c.function == "query" && c.arg.starts_with("colors:Scheme "))
+        .count();
+    assert_eq!(scheme_pages, 4);
+    assert!(orders(&f).is_empty());
+}
+
+#[test]
+fn the_answer_marks_a_test_package() {
+    let f = Fake::tenant(CARRIER);
+    let params = json!({ "on": "activate", "module": "colors", "version": "0.8.0" });
+    let out: Value = serde_json::from_str(&setup::setup(&f, &params, &package()).unwrap()).unwrap();
+    assert_eq!(
+        out.get("testPackage").is_some(),
+        cfg!(feature = "test-package")
+    );
+}
+
+// The fake fails where the kernel fails.
+
+fn refused(f: &Fake, ops: Value) -> String {
+    let before = versions(f);
+    let count = f.store().objects.len();
+    let e: Value = serde_json::from_str(&f.order(&ops.to_string()).unwrap_err()).unwrap();
+    assert_eq!(versions(f), before, "the order is rolled back");
+    assert_eq!(f.store().objects.len(), count);
+    e["error_id"].as_str().unwrap().to_string()
+}
+
+fn scheme_create(name: &str, key: &str, room: &str) -> Value {
+    let (ty, mut attrs) = setup::attributes(&package()[0]);
+    attrs["key"] = json!(key);
+    json!({ "op": "create", "ref": name, "room": room, "types": { ty: attrs } })
+}
+
+#[test]
+fn the_fake_kernel_refuses_and_rolls_back_like_the_kernel() {
+    let f = Fake::tenant(CARRIER);
+    run_setup(&f, "activate", &package()).unwrap();
+    let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+    let sig = id(&f, ROOM_BUILTIN, "signal-standard-2");
+    // a key twice in a room
+    assert_eq!(
+        refused(&f, json!([scheme_create("a", "standard-1", ROOM_BUILTIN)])),
+        "integrity.not_unique"
+    );
+    // a second configuration, even with complete links
+    assert_eq!(
+        refused(
+            &f,
+            json!([
+                { "op": "create", "ref": "c", "room": ROOM_CUSTOM, "types": { "colors:Config": {} } },
+                { "op": "link", "reference": LINK_SIGNAL, "from": "c", "to": sig },
+            ])
+        ),
+        "config.exists"
+    );
+    // a reference unknown, of the wrong direction, to the wrong type, or a required one missing
+    let unknown = json!([scheme_create("a", "x-1", ROOM_BUILTIN),
+        { "op": "link", "reference": "colors:Scheme.supersede", "from": "a", "to": std1 }]);
+    assert_eq!(refused(&f, unknown), "reference.unknown");
+    let reversed = json!([scheme_create("a", "x-1", ROOM_BUILTIN),
+        { "op": "link", "reference": LINK_SIGNAL, "from": "a", "to": sig }]);
+    assert_eq!(refused(&f, reversed), "reference.wrong_type");
+    f.state
+        .borrow_mut()
+        .store
+        .objects
+        .retain(|_, o| o.ty != "colors:Config");
+    let wrong = json!([
+        { "op": "create", "ref": "c", "room": ROOM_CUSTOM, "types": { "colors:Config": {} } },
+        { "op": "link", "reference": LINK_SIGNAL, "from": "c", "to": std1 },
+    ]);
+    assert_eq!(refused(&f, wrong), "reference.wrong_type");
+    let no_signal = json!([
+        { "op": "create", "ref": "c", "room": ROOM_CUSTOM, "types": { "colors:Config": {} } },
+        { "op": "link", "reference": LINK_ALLOWED, "from": "c", "to": std1 },
+    ]);
+    assert_eq!(refused(&f, no_signal), "integrity.violated");
+    // two signal schemes, and an edition superseded twice
+    let two = json!([
+        { "op": "create", "ref": "c", "room": ROOM_CUSTOM, "types": { "colors:Config": {} } },
+        { "op": "link", "reference": LINK_SIGNAL, "from": "c", "to": sig },
+        { "op": "link", "reference": LINK_SIGNAL, "from": "c", "to": sig },
+    ]);
+    assert_eq!(refused(&f, two), "integrity.violated");
+    let twice = json!([
+        scheme_create("a", "x-1", ROOM_BUILTIN), scheme_create("b", "x-2", ROOM_BUILTIN),
+        { "op": "link", "reference": LINK_SUPERSEDES, "from": "a", "to": std1 },
+        { "op": "link", "reference": LINK_SUPERSEDES, "from": "b", "to": std1 },
+    ]);
+    assert_eq!(refused(&f, twice), "integrity.violated");
+    // a person neither creates nor freezes in colors-builtin
+    let person = Fake {
+        state: f.state.clone(),
+        me: PERSON.into(),
+    };
+    assert_eq!(
+        refused(&person, json!([scheme_create("a", "x-1", ROOM_BUILTIN)])),
+        "rights.denied"
+    );
+    let freeze = json!([scheme_create("a", "x-1", ROOM_CUSTOM), { "op": "freeze", "id": "a" }]);
+    assert_eq!(refused(&person, freeze), "rights.denied");
+    // outside a lifecycle order a write to a frozen object is refused, inside it is left out
+    f.state.borrow_mut().lifecycle = false;
+    let update =
+        json!([{ "op": "update", "id": std1, "types": { "colors:Scheme": { "title": "X" } } }]);
+    assert_eq!(refused(&f, update.clone()), "object.frozen");
+    f.state.borrow_mut().lifecycle = true;
+    f.order(&update.to_string()).unwrap();
+    assert_eq!(f.store().frozen_skipped, 1);
+    assert_ne!(obj(&f, &std1).attrs["title"], "X");
+}
+
+#[test]
+fn the_fake_kernel_answers_only_what_the_identity_may_read() {
+    let f = Fake::tenant(CARRIER);
+    let (ty, attrs) = setup::attributes(&package()[0]);
+    let hidden = f.put(&ty, ROOM_OTHER, attrs, false);
+    let config = f.put("colors:Config", ROOM_OTHER, json!({}), false);
+    for who in [CARRIER, PERSON] {
+        let h = Fake {
+            state: f.state.clone(),
+            me: who.into(),
+        };
+        assert!(h.get(&hidden).is_err());
+        let page: Value =
+            serde_json::from_str(&h.query("colors:Config", r#"{"limit":1}"#).unwrap()).unwrap();
+        assert_eq!(page["items"], json!([]));
+        let all: Value =
+            serde_json::from_str(&h.query("colors:Scheme", r#"{"equals":{}}"#).unwrap()).unwrap();
+        assert_eq!(all, json!([]));
+    }
+    // a configuration the carrier cannot see: setup creates one, the kernel refuses
+    let e: Value =
+        serde_json::from_str(&run_setup(&f, "upgrade", &package()).unwrap_err()).unwrap();
+    assert_eq!(e["error_id"], "config.exists");
+    assert_eq!(configs(&f), [config]);
+}
+
+#[test]
+#[should_panic(expected = "not modelled")]
+fn host_functions_the_flows_do_not_use_are_not_modelled() {
+    let _ = Fake::tenant(CARRIER).modules();
+}
+
+/// The references of the fake are those of `i3cm/types/colors.ts`: name, holder, target, list,
+/// required, and the cardinality of the opposite end.
+#[test]
+fn the_fake_knows_the_references_of_the_types() {
+    let source = include_str!("../../../i3cm/types/colors.ts");
+    let mut found = Vec::new();
+    let mut class = "";
+    for line in source.lines() {
+        let line = line.trim();
+        if let Some(rest) = line
+            .split("class ")
+            .nth(1)
+            .filter(|_| line.starts_with("export"))
+        {
+            class = rest.split_whitespace().next().unwrap();
+            continue;
+        }
+        let Some((left, right)) = line.split_once(": Ref<") else {
+            continue;
+        };
+        let field = left.split_whitespace().last().unwrap();
+        let name = field.trim_end_matches(['!', '?']);
+        let required = !field.ends_with('?') && !right.trim_end_matches(';').ends_with("[]");
+        let args: Vec<&str> = right
+            .split('>')
+            .next()
+            .unwrap()
+            .split(',')
+            .map(str::trim)
+            .collect();
+        let most = match args.get(2).map(|c| c.trim_matches('"')) {
+            Some("0..1") | Some("1") => Some(1),
+            _ => None,
+        };
+        found.push((
+            format!("colors:{class}.{name}"),
+            format!("colors:{class}"),
+            format!("colors:{}", args[0]),
+            right.trim_end_matches(';').ends_with("[]"),
+            required,
+            most,
+        ));
+    }
+    let known: Vec<_> = REFERENCES
+        .iter()
+        .filter(|r| r.0.starts_with("colors:"))
+        .map(|r| {
+            (
+                r.0.to_string(),
+                r.1.to_string(),
+                r.2.to_string(),
+                r.3,
+                r.4,
+                r.5,
+            )
+        })
+        .collect();
+    assert_eq!(found, known);
+    // the links setup makes are references of the model
+    for (reference, _) in setup::DEFAULTS {
+        assert!(REFERENCES.iter().any(|r| r.0 == reference), "{reference}");
+    }
+    assert!(REFERENCES.iter().any(|r| r.0 == LINK_SUPERSEDES));
+}

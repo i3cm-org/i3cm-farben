@@ -31,6 +31,7 @@ New records start from [the template](0000-template.md).
 | [0020](0020-red-yellow-green-scale.md) | A red–yellow–green scale of five steps with a fixed lightness ramp | accepted |
 | [0021](0021-second-edition-of-signal-standard.md) | The second edition of `signal-standard` notates the displayed chroma; signal colors stay the same | accepted |
 | [0022](0022-xml-reader-for-the-svg-check.md) | The SVG logo check reads XML with roxmltree, without DTD support | accepted |
+| [0023](0023-pinned-wit-file-and-fake-host.md) | The component builds against a pinned copy of the kernel's WIT and is tested against a fake host | accepted |
 
 Records with open points list them under *Open questions*. A record that was completed after its date carries an *Updated* line naming what was added.
 
