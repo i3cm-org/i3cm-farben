@@ -148,7 +148,10 @@ read with the caller's access.
   built-in edition is told as `setup` tells it ([what counts as an edition](#setup)): an object
   with `builtin: true` that is frozen and lies in `colors-builtin`. A built-in scheme that is not
   frozen is no edition and counts as a custom scheme; it is passed over before anything else of it
-  is read. The result names that base scheme as `base: { id, version }`. If the caller
+  is read. In the search for the newest edition, family and edition are read from the
+  attributes before the kernel is asked for the room, newest first; a frozen object with
+  `builtin: true` whose family or edition cannot be read is no candidate and is passed over,
+  where `setup` stops with `colors.kernel_answer`. The result names that base scheme as `base: { id, version }`. If the caller
   can read no base scheme, `colors.no_access` with `field: "base"`: naming a readable base
   scheme in `base` helps. `modules` is checked against its limits but not evaluated, and
   `modules()` is not called.
@@ -266,7 +269,7 @@ caller. The base scheme of a signal scheme and the modules of a base scheme are 
   3. `type` must be present as a string; a missing `type` gives `colors.definition` with the field `type`.
   4. `format` is read before any other field and before the value of `type` is judged: a format newer than the module gives `colors.format`, even if the definition has a type name or fields this version does not know.
   5. The value of `type`: another value than the two type names gives `colors.value_enum`.
-  6. The fields, in the order of the type: a missing required field or a value of the wrong kind (a string where a number belongs, a list where a record belongs) gives `colors.definition`, and `field` names the place, for example `shadeRules[1].chroma`. A `Decimal` may come as a string, as in the object API (digits, one point, a sign; no exponent), or as a JSON number (an exponent is allowed there).
+  6. The fields, in the order of the type: a missing required field or a value of the wrong kind (a string where a number belongs, a list where a record belongs) gives `colors.definition`, and `field` names the place, for example `shadeRules[1].chroma`. A `Decimal` may come as a string, as in the object API (digits, one point, a sign; no exponent), or as a JSON number (an exponent is allowed there). `summary` may come as a plain string or as the kernel answers it, `{"content", "format": "MD"}` (`format` may be left out; another format or another key gives `colors.definition`).
   7. Unknown fields are checked once an object has been read, so an unknown field in an entry of a list (`colors[3].alpha`) is reported before one on the scheme itself. Of several unknown fields of one object, the first by name is reported (`alpha` before `zeta`).
 - **Rounding:** each number is rounded to the [precision of its type](types.md#numbers-and-precision) before it is validated or computed with: L, C, amounts, chroma factors and the factors of the dark rules to five decimals, hues and the shares of the signal surface to two (halves to even, on the exact binary value). A lightness of `0.671764321` gives the result of `0.67176`. A hue that rounds to 360.00 is out of range. A value that rounds to zero is 0, never -0.
 - **Validation:** the rounded definition is validated like a saved object and rejected with the same [errors](#validate-errors). An invalid enumeration value reaches the module here, because the definition does not pass through the kernel; it gives `colors.value_enum` with the name of the field.
@@ -471,10 +474,11 @@ How it runs, in this order:
 2. A paged query (`where: "builtin = true"`, following `next` to the last page) reads the schemes
    with `builtin: true`, and for each one whose view names no rooms `may(id, "history")` tells
    whether it lies in `colors-builtin`; the frozen ones there are the editions, per family the
-   one with the highest `edition` is the tenant's newest. (The filter could also ask for `_frozen = true`; it does not,
-   so that unfrozen built-in objects in `colors-builtin` can be named.) An edition without a
-   readable `key`, `family` or `edition` stops the run with `colors.kernel_answer`, contradictory
-   editions with `colors.builtin_conflict`, instead of being passed over.
+   one with the highest `edition` is the tenant's newest. (The filter could also ask for
+   `_frozen = true`; it does not, so that unfrozen built-in objects in `colors-builtin` can be
+   named.) An edition without a readable `key`, `family` or `edition` stops the run with
+   `colors.kernel_answer`, contradictory editions with `colors.builtin_conflict`, instead of
+   being passed over.
 3. One query asks whether a `colors:Config` lives.
 4. If anything is missing, one order creates each missing edition in `colors-builtin` with the
    attributes of the package unchanged, links `supersedes` where the tenant had an earlier
@@ -485,9 +489,10 @@ How it runs, in this order:
 Two states it does not repair, and says so:
 
 - **Key taken.** If an unfrozen built-in object in `colors-builtin` already holds the key of the
-  edition to create, the edition is not created and the answer names it under `skipped` with the reason `key taken`. If that leaves a family of the
-  configuration without any edition and the tenant has no configuration yet, `setup` refuses
-  with `colors.builtin_missing` rather than create a configuration with a reference missing.
+  edition to create, the edition is not created and the answer names it under `skipped` with the
+  reason `key taken`. If that leaves a family of the configuration without any edition and the
+  tenant has no configuration yet, `setup` refuses with `colors.builtin_missing` rather than
+  create a configuration with a reference missing.
 - **Not frozen.** A built-in scheme in `colors-builtin` that is not frozen (no version of the
   module leaves one so; it can only come from a hand-made change) is no edition and stays as it
   is: freezing is a write to an existing object and cannot be undone. The answer names it under

@@ -34,7 +34,7 @@ A color scheme is either a base scheme or a signal scheme; the kind is the subty
 | `key` | `string`, indexed, unique in the room | technical name, `[a-z][a-z0-9-]*`, at most 64 characters. For a built-in scheme it is `<family>-<edition>` (`standard-1`) |
 | `family` | `string`, indexed | name of the scheme family (`standard`); several editions of a built-in scheme share it; for custom schemes equal to `key` ([decision 0018](../decisions/0018-families-and-editions.md)) |
 | `title` | `string`, indexed | display name, 1 to 120 characters |
-| `summary?` | `Text<"MD">` | description, at most 4,000 characters |
+| `summary?` | `Text<"MD">` | description, at most 4,000 characters. The kernel answers it as `{"format": "MD", "content"}`; the module reads it as that object or as a plain string (in stored schemes and in definitions sent to [`preview`](operations.md#preview)), refuses another format, and writes it as a plain string, for example in [`clone`](operations.md#clone) |
 | `colorModel` | `Enum<"oklch">` | color model of the notated values |
 | `derivation` | `Enum<"srgb">` | target space of the derived values |
 | `format` | `Int` | version of the data format, currently 1 (see [operation](../operator/README.md#upgrades)) |
