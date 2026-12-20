@@ -319,7 +319,7 @@ fn a_clone_keeps_its_values_and_origin() {
     let version = obj(&f, &clone).version;
     run_setup(&f, "upgrade", &test_package()).unwrap();
     let o = obj(&f, &clone);
-    assert_eq!(Value::Object(o.attrs.clone()), attrs);
+    assert_eq!(o.attrs, crate::fake::stored(&attrs));
     assert_eq!(o.version, version);
     assert_eq!(o.links["colors:Scheme.origin"], [first]);
 }
@@ -1125,4 +1125,43 @@ fn the_fake_knows_the_references_of_the_types() {
         assert!(REFERENCES.iter().any(|r| r.0 == reference), "{reference}");
     }
     assert!(REFERENCES.iter().any(|r| r.0 == LINK_SUPERSEDES));
+}
+
+/// The module tells that a scheme lies in `colors-builtin` by `may(id, "history")`, so no profile
+/// of the manifest may grant `history` on a scheme type (or `*`) anywhere else, directly or
+/// through `includes`; the keeper holds it in `colors-builtin`.
+#[test]
+fn history_on_schemes_only_in_colors_builtin() {
+    let schemes = [
+        "colors:Scheme",
+        "colors:BaseScheme",
+        "colors:SignalScheme",
+        "*",
+    ];
+    let profiles = crate::fake::manifest_profiles();
+    assert!(profiles.len() >= 4);
+    for (name, ..) in &profiles {
+        for r in profile_rights(name) {
+            let history = r.arts.iter().any(|a| a == "history" || a == "*");
+            let on_schemes = r.types.iter().any(|t| schemes.contains(&t.as_str()));
+            assert!(
+                !(history && on_schemes && r.room != "colors-builtin"),
+                "{name} grants history on schemes in {}",
+                r.room
+            );
+            assert!(
+                !(history && r.types.iter().any(|t| t == "*")),
+                "{name} grants history on *"
+            );
+        }
+    }
+    let keeper = profile_rights("colors:keeper");
+    for ty in &schemes[..3] {
+        assert!(
+            keeper.iter().any(|r| r.arts.iter().any(|a| a == "history")
+                && r.types.iter().any(|t| t == ty)
+                && r.room == "colors-builtin"),
+            "keeper: history on {ty} in colors-builtin"
+        );
+    }
 }

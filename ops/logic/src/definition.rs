@@ -206,6 +206,17 @@ impl<'a> Fields<'a> {
         }
     }
 
+    /// An optional `Text<"MD">`: a string, or `{"content": "…", "format": "MD"}` as the kernel
+    /// answers it.
+    fn text_opt(&mut self, name: &'static str) -> Result<Option<String>, Error> {
+        match self.get(name) {
+            None => Ok(None),
+            Some(v) => crate::model::md_text::content(v)
+                .map(Some)
+                .ok_or_else(|| self.wrong(name, "a string or {\"content\", \"format\": \"MD\"}")),
+        }
+    }
+
     fn boolean(&mut self, name: &'static str) -> Result<bool, Error> {
         let v = self.required(name)?;
         v.as_bool().ok_or_else(|| self.wrong(name, "true or false"))
@@ -313,7 +324,9 @@ fn read_scheme(map: &Map<String, Value>) -> Result<Scheme, Error> {
     if !(1..=u64::from(FORMAT)).contains(&format) {
         return Err(err(
             "colors.format",
-            format!("this module reads data formats 1 to {FORMAT}; update the module"),
+            format!(
+                "this module reads data formats 1 to {FORMAT}: a higher format needs a newer version of the module, a format below 1 is invalid"
+            ),
             Some("format".into()),
         ));
     }
@@ -328,7 +341,7 @@ fn read_scheme(map: &Map<String, Value>) -> Result<Scheme, Error> {
     let key = f.string("key")?;
     let family = f.string("family")?;
     let title = f.string("title")?;
-    let summary = f.string_opt("summary")?;
+    let summary = f.text_opt("summary")?;
     let color_model = f.string("colorModel")?;
     let derivation = f.string("derivation")?;
     let builtin = f.boolean("builtin")?;

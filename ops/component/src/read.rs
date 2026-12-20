@@ -173,7 +173,9 @@ fn scheme_type(view: &Value) -> Option<&'static str> {
 fn format_error() -> String {
     from_logic(&colors_logic::Error {
         error: "colors.format",
-        hint: format!("this module reads data formats 1 to {FORMAT}; update the module"),
+        hint: format!(
+            "this module reads data formats 1 to {FORMAT}: a higher format needs a newer version of the module, a format below 1 is invalid"
+        ),
         field: Some("format".into()),
         target: None,
     })

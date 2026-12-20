@@ -24,6 +24,8 @@
 //!   the module (`colors`, `colors-builtin`); `update` takes only types the object carries (its
 //!   explicit type or `colors:Scheme` above it, `type.not_attached` otherwise), and for
 //!   `colors:Scheme` only the attributes that type declares (`attribute.unknown`).
+//! - **Values come back in the kernel's forms** ([`kernel_value`]): `Text<"MD">` as
+//!   `{"format", "content"}`, `Decimal` as a string (inside structs too), `Int` as a number.
 //! - **References** are checked against [`REFERENCES`], which a test compares with
 //!   `i3cm/types/colors.ts`: the name, the direction (holder type at `from`), the type of the
 //!   target, single or list, and the cardinality of the other end.
@@ -59,6 +61,9 @@ pub const PERSON: &str = "person:ada";
 pub const READER: &str = "person:ben";
 /// A person without any profile of the module.
 pub const OUTSIDER: &str = "person:cyd";
+/// A tenant administrator: the kernel's guardian profile `base:admin`, here as its rights on
+/// objects: everything at the root, `history` and reading rooms included, but no `freeze`.
+pub const GUARDIAN: &str = "person:gus";
 pub const ROOM_CUSTOM: &str = "00000000-0000-4000-8000-00000000c010";
 pub const ROOM_BUILTIN: &str = "00000000-0000-4000-8000-00000000b111";
 /// A room of the tenant that no identity of the module can read.
@@ -281,8 +286,15 @@ pub fn manifest_profiles() -> Vec<(String, Vec<String>, Vec<Right>)> {
     out
 }
 
-/// The rights of a profile with those of the profiles it includes.
+/// The rights of a profile with those of the profiles it includes; `base:admin` as the kernel
+/// declares it (`types/base/module.ts`), without its rights in park rooms.
 pub fn profile_rights(profile: &str) -> Vec<Right> {
+    if profile == "base:admin" {
+        let arts = [
+            "read", "write", "create", "place", "remove", "delete", "grant", "history",
+        ];
+        return vec![Right::new(&arts, &["*"], "root")];
+    }
     let profiles = manifest_profiles();
     let mut out = Vec::new();
     let mut todo = vec![profile.to_string()];
@@ -302,6 +314,7 @@ fn profile_of(me: &str) -> &'static str {
         CARRIER => "colors:keeper",
         PERSON => "colors:designer",
         READER => "colors:reader",
+        GUARDIAN => "base:admin",
         _ => "",
     }
 }
@@ -329,7 +342,7 @@ fn room_id(room: &str) -> String {
 fn may(rights: &[Right], art: &str, ty: &str, room: &str) -> bool {
     rights.iter().any(|r| {
         r.arts.iter().any(|a| a == art)
-            && r.types.iter().any(|t| t == ty)
+            && r.types.iter().any(|t| t == ty || t == "*")
             && (r.room == "root" || r.room == path_of(room))
     })
 }
@@ -341,7 +354,7 @@ fn may(rights: &[Right], art: &str, ty: &str, room: &str) -> bool {
 pub fn names_rooms(rights: &[Right]) -> bool {
     rights.iter().any(|r| {
         r.arts.iter().any(|a| a == "read")
-            && r.types.iter().any(|t| t == "base:Room")
+            && r.types.iter().any(|t| t == "base:Room" || t == "*")
             && r.room == "root"
     })
 }
@@ -353,6 +366,61 @@ pub fn is_a(ty: &str, of: &str) -> bool {
         || (of == "colors:Scheme" && (ty == "colors:BaseScheme" || ty == "colors:SignalScheme"))
         || (of == "base:ModuleConfig" && ty == "colors:Config")
         || (of == "base:PersonSettings" && ty == "colors:Settings")
+}
+
+/// `Decimal` attributes and struct fields of the colors types.
+const DECIMALS: [&str; 16] = [
+    "l",
+    "c",
+    "h",
+    "darkL",
+    "darkC",
+    "darkH",
+    "amount",
+    "chroma",
+    "l0",
+    "l1",
+    "cf",
+    "add",
+    "min",
+    "max",
+    "surfaceLight",
+    "surfaceDark",
+];
+/// `Int` attributes.
+const INTS: [&str; 3] = ["format", "edition", "length"];
+
+/// A value as the kernel stores and answers it (`normalize` of the kernel's values): `Text<"MD">`
+/// as `{"format": "MD", "content"}`, also when written as a string; `Decimal` as a string, also
+/// inside structs and when written as a number (the digits as given, as `rust_decimal` keeps
+/// them); `Int` as a number; struct fields that are `null` left out.
+fn kernel_value(name: &str, v: &Value) -> Value {
+    match (name, v) {
+        ("summary", Value::String(c)) => json!({ "format": "MD", "content": c }),
+        (n, Value::Number(x)) if DECIMALS.contains(&n) => json!(x.to_string()),
+        (n, Value::String(t)) if INTS.contains(&n) => {
+            t.parse::<i64>().map_or(v.clone(), |i| json!(i))
+        }
+        (_, Value::Array(a)) => Value::Array(a.iter().map(|x| kernel_value(name, x)).collect()),
+        (_, Value::Object(o)) if name != "summary" => Value::Object(
+            o.iter()
+                .filter(|(_, x)| !x.is_null())
+                .map(|(k, x)| (k.clone(), kernel_value(k, x)))
+                .collect(),
+        ),
+        _ => v.clone(),
+    }
+}
+
+/// The attributes of a write as the kernel stores them; `null` means absent.
+pub(crate) fn stored(attrs: &Value) -> Map<String, Value> {
+    attrs
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, v)| !v.is_null())
+        .map(|(k, v)| (k.clone(), kernel_value(k, v)))
+        .collect()
 }
 
 fn kernel_error(id: &str, status: u16, params: Value) -> String {
@@ -551,6 +619,7 @@ impl Fake {
                     { "name": "base", "active": true, "mandatory": true, "color": null },
                     { "name": "tasks", "active": true, "mandatory": true, "color": { "start": 1 } },
                     { "name": "colors", "active": true, "mandatory": true, "color": { "start": 22 } },
+                    { "name": "mail", "active": false, "mandatory": false, "color": { "start": 9 } },
                 ]),
                 ..State::default()
             })),
@@ -578,7 +647,7 @@ impl Fake {
             Obj {
                 ty: ty.into(),
                 room: room.into(),
-                attrs: attrs.as_object().cloned().unwrap_or_default(),
+                attrs: stored(&attrs),
                 links: BTreeMap::new(),
                 frozen,
                 version,
@@ -705,7 +774,7 @@ impl Fake {
                         Obj {
                             ty,
                             room,
-                            attrs: attrs.as_object().cloned().unwrap_or_default(),
+                            attrs: stored(&attrs),
                             links: BTreeMap::new(),
                             frozen: false,
                             version: txn,
@@ -785,7 +854,7 @@ impl Fake {
                     let o = s.objects.get_mut(&id).expect("object");
                     for attrs in op["types"].as_object().into_iter().flat_map(|t| t.values()) {
                         for (k, v) in attrs.as_object().into_iter().flatten() {
-                            o.attrs.insert(k.clone(), v.clone());
+                            o.attrs.insert(k.clone(), kernel_value(k, v));
                         }
                     }
                     o.version = txn;

@@ -145,7 +145,9 @@ fn common(
     if !(1..=FORMAT).contains(&format) {
         return Err(err(
             "colors.format",
-            format!("this module reads data formats 1 to {FORMAT}; update the module"),
+            format!(
+                "this module reads data formats 1 to {FORMAT}: a higher format needs a newer version of the module, a format below 1 is invalid"
+            ),
             Some("format".into()),
         ));
     }

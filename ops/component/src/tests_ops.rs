@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use crate::clone::LINK_ORIGIN;
 use crate::fake::{
-    CARRIER, Fake, OUTSIDER, PERSON, READER, ROOM_BUILTIN, ROOM_CUSTOM, ROOM_OTHER, Right,
+    CARRIER, Fake, GUARDIAN, OUTSIDER, PERSON, READER, ROOM_BUILTIN, ROOM_CUSTOM, ROOM_OTHER, Right,
 };
 use crate::setup::{self, LINK_COLOR_SCHEME};
 
@@ -1102,4 +1102,89 @@ fn clone_names_the_room_and_renumbers_through_the_scheme_part() {
     )
     .unwrap();
     assert_eq!(e["error_id"], "type.not_attached");
+}
+
+// after the runtime probe
+
+/// A stored scheme as the kernel answers it: `summary` (`Text<"MD">`) as `{"format", "content"}`,
+/// decimals as strings, also inside structs, whole numbers as numbers. `check` reads it, `clone`
+/// writes the summary back in a form the kernel takes, and `preview` takes the definition in the
+/// form `get` gives it.
+#[test]
+fn stored_schemes_read_in_the_kernels_value_forms() {
+    let f = tenant();
+    let own = custom_base(&f, "with-summary", |b| {
+        b.summary = Some("Our **house** colors".into())
+    });
+    let view = f.as_(READER).view(&own);
+    let attrs = setup::object_attributes(&view);
+    assert_eq!(
+        attrs["summary"],
+        json!({ "format": "MD", "content": "Our **house** colors" })
+    );
+    assert!(attrs["colors"][0]["l"].is_string());
+    assert!(attrs["paperLight"]["l"].is_string());
+    assert!(attrs["format"].is_u64() && attrs["length"].is_u64());
+
+    let out = run(&f, READER, "check", json!({ "scheme": own })).unwrap();
+    assert_eq!(out["scheme"], json!(own));
+    let copy = clone(&f, PERSON, json!({ "source": own, "title": "Copy" })).unwrap();
+    let copy = copy["id"].as_str().unwrap();
+    assert_eq!(f.store().objects[copy].attrs["summary"], attrs["summary"]);
+
+    // the definition in the form `get` gives it, without what is no attribute of a definition
+    let mut definition = Value::Object(attrs.clone());
+    definition["type"] = json!("colors:BaseScheme");
+    let from_view = run(&f, READER, "preview", json!({ "definition": definition })).unwrap();
+    let stored = run(&f, READER, "check", json!({ "scheme": own })).unwrap();
+    assert_eq!(from_view["check"], findings_only(stored));
+
+    // a signal scheme as stored: surfaces as decimal strings
+    let signal = id(&f, ROOM_BUILTIN, "signal-standard-2");
+    let s = setup::object_attributes(&f.as_(READER).view(&signal));
+    assert!(s["surfaceLight"].is_string());
+    run(&f, READER, "check", json!({ "scheme": signal })).unwrap();
+}
+
+/// Rounding comes first: the whole answers of `preview` for L `0.671764321` and `0.67176` are the
+/// same text, whether the values come as strings or as JSON numbers.
+#[test]
+fn preview_answers_are_identical_after_rounding() {
+    let f = tenant();
+    let mut definition = serde_json::to_value(builtin("standard")).unwrap();
+    definition["key"] = json!("draft");
+    definition["family"] = json!("draft");
+    definition["builtin"] = json!(false);
+    definition["edition"] = json!(0);
+    let text = |l: Value| {
+        let mut d = definition.clone();
+        d["colors"][0]["l"] = l;
+        let request = json!({ "definition": d }).to_string();
+        let params = serde_json::from_str::<Value>(&request).unwrap().to_string();
+        let h = f.as_(READER);
+        h.end(crate::run(&h, "preview", &params)).unwrap()
+    };
+    let short = text(json!("0.67176"));
+    assert_eq!(text(json!("0.671764321")), short);
+    assert_eq!(text(json!(0.671764321)), short);
+    assert_eq!(text(json!(0.67176)), short);
+}
+
+/// The guardian (`base:admin`: `history` everywhere, reads rooms) calls `check` without `base`
+/// while a frozen, consistent `standard-5` lies in `colors`: its views name the rooms, and the
+/// rooms decide over `may`.
+#[test]
+fn for_a_guardian_the_rooms_decide() {
+    let f = tenant();
+    let signal = id(&f, ROOM_BUILTIN, "signal-standard-2");
+    let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+    let (ty, mut attrs) = setup::attributes(&builtin("standard"));
+    attrs["key"] = json!("standard-5");
+    attrs["edition"] = json!(5);
+    let forged = f.put(&ty, ROOM_CUSTOM, attrs, true);
+    let g = f.as_(GUARDIAN);
+    assert_eq!(g.view(&forged)["rooms"], json!([ROOM_CUSTOM]));
+    assert!(crate::host::Host::may(&g, &forged, "history", None).unwrap());
+    let out = run(&f, GUARDIAN, "check", json!({ "scheme": signal })).unwrap();
+    assert_eq!(out["base"]["id"], json!(std1));
 }

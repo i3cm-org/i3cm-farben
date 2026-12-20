@@ -53,7 +53,7 @@ pub struct BaseScheme {
     pub key: String,
     pub family: String,
     pub title: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "md_text")]
     pub summary: Option<String>,
     pub color_model: String,
     pub derivation: String,
@@ -152,7 +152,7 @@ pub struct SignalScheme {
     pub key: String,
     pub family: String,
     pub title: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "md_text")]
     pub summary: Option<String>,
     pub color_model: String,
     pub derivation: String,
@@ -299,6 +299,61 @@ pub mod dec {
 
     pub fn serialize<S: Serializer>(x: &f64, s: S) -> Result<S::Ok, S::Error> {
         s.serialize_str(&format!("{x}"))
+    }
+}
+
+/// `Text<"MD">` values: the kernel answers `{"format": "MD", "content": "…"}` and takes a plain
+/// string or that object. Read in either form (only the format `MD`), written as the plain string,
+/// which the kernel stores as Markdown.
+pub mod md_text {
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Raw {
+        Plain(String),
+        Text {
+            content: String,
+            #[serde(default)]
+            format: Option<String>,
+        },
+    }
+
+    /// The content of a text value in either form, `None` when it is neither or not Markdown.
+    pub fn content(v: &serde_json::Value) -> Option<String> {
+        match v {
+            serde_json::Value::String(s) => Some(s.clone()),
+            serde_json::Value::Object(o) => {
+                let format_ok = match o.get("format") {
+                    None => true,
+                    Some(f) => f.as_str() == Some("MD"),
+                };
+                let known = o.keys().all(|k| k == "content" || k == "format");
+                match o.get("content") {
+                    Some(serde_json::Value::String(c)) if format_ok && known => Some(c.clone()),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+        match Option::<Raw>::deserialize(d)? {
+            None => Ok(None),
+            Some(Raw::Plain(s)) => Ok(Some(s)),
+            Some(Raw::Text { content, format }) => match format.as_deref() {
+                None | Some("MD") => Ok(Some(content)),
+                Some(f) => Err(D::Error::custom(format!("a text in format {f}, not MD"))),
+            },
+        }
+    }
+
+    pub fn serialize<S: Serializer>(x: &Option<String>, s: S) -> Result<S::Ok, S::Error> {
+        match x {
+            Some(v) => s.serialize_str(v),
+            None => s.serialize_none(),
+        }
     }
 }
 
