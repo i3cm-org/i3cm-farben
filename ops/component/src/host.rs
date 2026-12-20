@@ -28,6 +28,9 @@ pub trait Host: Sized {
     fn content(&self, id: &str) -> Result<Vec<u8>, String>;
     /// The modules the kernel has loaded, with `active` and `color`.
     fn modules(&self) -> Result<String, String>;
+    /// Whether this handle's identity may do `art` (`read`, `history`, …) on object `id` now;
+    /// `fallback` only for `create@…`.
+    fn may(&self, id: &str, art: &str, fallback: Option<&str>) -> Result<bool, String>;
     /// The settings of the person who made the request, for this module.
     fn person_settings(&self) -> Result<String, String>;
 }

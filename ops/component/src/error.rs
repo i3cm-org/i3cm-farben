@@ -16,7 +16,7 @@ pub const EN: &str = include_str!("../../../i3cm/i18n/en.ftl");
 /// Every error of the module with the HTTP status it answers with: 409 when the state of other
 /// objects stands in the way, 404 when something cannot be found or read, 422 for values that
 /// break a rule of the module, and 400, the kernel's default, for everything else.
-pub const ERRORS: [(&str, u16); 26] = [
+pub const ERRORS: [(&str, u16); 27] = [
     ("colors.builtin_readonly", 409),
     ("colors.key", 422),
     ("colors.length", 422),
@@ -43,6 +43,7 @@ pub const ERRORS: [(&str, u16); 26] = [
     ("colors.kernel_answer", 400),
     ("colors.builtin_missing", 409),
     ("colors.builtin_conflict", 409),
+    ("colors.params", 400),
 ];
 
 /// The text of `key` in the English texts, if there is one.

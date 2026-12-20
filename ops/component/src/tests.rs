@@ -40,7 +40,7 @@ fn run_setup(f: &Fake, on: &str, package: &[Scheme]) -> Result<Value, String> {
         "upgrade" => json!({ "on": on, "module": "colors", "from": "0.7.0", "to": "0.8.0" }),
         _ => json!({ "on": on, "module": "colors", "version": "0.8.0" }),
     };
-    setup::setup(f, &params, package).map(|s| {
+    f.end(setup::setup(f, &params, package)).map(|s| {
         let mut v: Value = serde_json::from_str(&s).unwrap();
         let flag = v.as_object_mut().unwrap().remove("testPackage");
         assert_eq!(flag, cfg!(feature = "test-package").then_some(json!(true)));
@@ -319,7 +319,7 @@ fn a_clone_keeps_its_values_and_origin() {
     let version = obj(&f, &clone).version;
     run_setup(&f, "upgrade", &test_package()).unwrap();
     let o = obj(&f, &clone);
-    assert_eq!(Value::Object(o.attrs.clone()), attrs);
+    assert_eq!(o.attrs, crate::fake::stored(&ty, &attrs).unwrap());
     assert_eq!(o.version, version);
     assert_eq!(o.links["colors:Scheme.origin"], [first]);
 }
@@ -429,7 +429,7 @@ fn run_dispatches_and_refuses_unknown_operations() {
         serde_json::from_str(&crate::run(&f, "nothing", "not json").unwrap_err()).unwrap();
     assert_eq!(e["error_id"], "colors.unknown_operation");
     assert_eq!(e["params"]["op"], "nothing");
-    assert_eq!(e["params"]["operations"], json!([]));
+    assert_eq!(e["params"]["operations"], json!(crate::CALLABLE));
     assert_eq!(e["status"], 404);
     assert_eq!(
         e["description"],
@@ -496,7 +496,8 @@ fn every_error_has_an_english_text_hint_and_status() {
         "colors.definition"
         | "colors.too_large"
         | "colors.lifecycle_event"
-        | "colors.kernel_answer" => 400,
+        | "colors.kernel_answer"
+        | "colors.params" => 400,
         _ => 422,
     };
     for (id, status) in error::ERRORS {
@@ -561,7 +562,7 @@ fn edition_views_are_read_over_all_parts() {
     let f = Fake::tenant(CARRIER);
     run_setup(&f, "activate", &package()).unwrap();
     let id = id(&f, ROOM_BUILTIN, "signal-standard-2");
-    let e = setup::edition_in(&f.view(&id), ROOM_BUILTIN)
+    let e = setup::edition_in(&f, &f.view(&id), ROOM_BUILTIN)
         .unwrap()
         .unwrap();
     assert_eq!(
@@ -569,20 +570,46 @@ fn edition_views_are_read_over_all_parts() {
         ("signal-standard-2", "signal-standard", 2)
     );
     assert!(e.frozen);
-    // without rooms in the view a frozen built-in object counts wherever it lies; with rooms only
-    // in its room
-    assert!(
-        setup::edition_in(&f.view(&id), ROOM_CUSTOM)
-            .unwrap()
-            .is_some()
-    );
+    // without rooms in the view the room is told by `may(id, "history")`; with rooms by them
+    assert!(f.calls().iter().any(|c| c.function == "may"));
     rooms_named(&f);
     assert!(
-        setup::edition_in(&f.view(&id), ROOM_BUILTIN)
+        setup::edition_in(&f, &f.view(&id), ROOM_BUILTIN)
             .unwrap()
             .is_some()
     );
-    assert_eq!(setup::edition_in(&f.view(&id), ROOM_CUSTOM).unwrap(), None);
+    assert_eq!(
+        setup::edition_in(&f, &f.view(&id), ROOM_CUSTOM).unwrap(),
+        None
+    );
+}
+
+/// An account with rights beyond the module's profiles freezes a consistent built-in scheme in
+/// `colors` (`standard-5`): it is no edition, so `setup` neither counts it as the newest
+/// `standard` nor stops at it.
+#[test]
+fn a_frozen_built_in_scheme_in_colors_is_no_edition() {
+    let f = Fake::tenant(CARRIER);
+    run_setup(&f, "activate", &package()).unwrap();
+    let standard = colors_logic::builtin_family("standard").unwrap();
+    let (ty, mut attrs) = setup::attributes(&standard);
+    attrs["key"] = json!("standard-5");
+    attrs["edition"] = json!(5);
+    let forged = f.put(&ty, ROOM_CUSTOM, attrs, true);
+    assert_eq!(
+        setup::edition_in(&f, &f.view(&forged), ROOM_BUILTIN).unwrap(),
+        None
+    );
+    let before = f.store().objects.len();
+    let out = run_setup(&f, "upgrade", &test_package()).unwrap();
+    assert_eq!(out["created"], json!(["standard-2"]));
+    let std2 = id(&f, ROOM_BUILTIN, "standard-2");
+    let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+    assert_eq!(
+        f.store().objects[&std2].links["colors:Scheme.supersedes"],
+        vec![std1]
+    );
+    assert_eq!(f.store().objects.len(), before + 1);
 }
 
 /// The carrier may also read the module's rooms as objects (as from kernel 0.12.9 on), so views
@@ -605,9 +632,19 @@ fn squatter(f: &Fake, frozen: bool, family: &str) -> String {
 
 #[test]
 fn a_taken_key_is_reported_and_nothing_else_is_written() {
+    for named in [true, false] {
+        a_taken_key_is_reported(named);
+    }
+}
+
+/// With rooms named in the views or without (then `may(id, "history")` tells the room), the
+/// same answer.
+fn a_taken_key_is_reported(named: bool) {
     let firsts = first_editions();
     let f = tenant_with(&firsts.iter().collect::<Vec<_>>());
-    rooms_named(&f);
+    if named {
+        rooms_named(&f);
+    }
     let squatter = squatter(&f, false, "other");
     let before = versions(&f);
     let out = run_setup(&f, "upgrade", &package()).unwrap();
@@ -621,20 +658,6 @@ fn a_taken_key_is_reported_and_nothing_else_is_written() {
     assert!(orders(&f).is_empty());
     assert_eq!(versions(&f), before);
     assert!(obj(&f, &squatter).links.is_empty());
-}
-
-#[test]
-fn a_taken_key_the_carrier_cannot_place_fails_at_the_kernel() {
-    // without the rooms in the view an unfrozen object is no edition and not known as built in:
-    // setup creates the edition and the kernel refuses the key, loudly, writing nothing
-    let firsts = first_editions();
-    let f = tenant_with(&firsts.iter().collect::<Vec<_>>());
-    squatter(&f, false, "other");
-    let before = versions(&f);
-    let e: Value =
-        serde_json::from_str(&run_setup(&f, "upgrade", &package()).unwrap_err()).unwrap();
-    assert_eq!(e["error_id"], "integrity.not_unique");
-    assert_eq!(versions(&f), before);
 }
 
 #[test]
@@ -656,7 +679,8 @@ fn a_taken_key_without_an_edition_of_the_family_refuses_an_incomplete_configurat
 
 #[test]
 fn contradictory_editions_stop_the_run() {
-    // a frozen built-in object whose key is not <family>-<edition>; then a key twice
+    // in colors-builtin: a frozen built-in object whose key is not <family>-<edition>; a key
+    // twice; a family and edition twice under another key
     for case in 0..3 {
         let f = Fake::tenant(CARRIER);
         run_setup(&f, "activate", &package()).unwrap();
@@ -666,12 +690,12 @@ fn contradictory_editions_stop_the_run() {
             }
             1 => {
                 let (ty, attrs) = setup::attributes(&package()[0]);
-                f.put(&ty, ROOM_CUSTOM, attrs, true);
+                f.put(&ty, ROOM_BUILTIN, attrs, true);
             }
             _ => {
                 let (ty, mut attrs) = setup::attributes(&package()[0]);
                 attrs["key"] = json!("x-1");
-                f.put(&ty, ROOM_CUSTOM, attrs, true);
+                f.put(&ty, ROOM_BUILTIN, attrs, true);
             }
         }
         f.state.borrow_mut().calls.clear();
@@ -684,6 +708,16 @@ fn contradictory_editions_stop_the_run() {
         assert!(orders(&f).is_empty());
         assert_eq!(versions(&f), before);
     }
+    // the same objects frozen in colors are no editions and stop nothing
+    let f = Fake::tenant(CARRIER);
+    run_setup(&f, "activate", &package()).unwrap();
+    let (ty, attrs) = setup::attributes(&package()[0]);
+    f.put(&ty, ROOM_CUSTOM, attrs.clone(), true);
+    let mut other = attrs;
+    other["key"] = json!("x-1");
+    f.put(&ty, ROOM_CUSTOM, other, true);
+    let out = run_setup(&f, "upgrade", &test_package()).unwrap();
+    assert_eq!(out["created"], json!(["standard-2"]));
 }
 
 #[test]
@@ -905,7 +939,7 @@ fn the_answer_marks_a_test_package() {
 fn refused(f: &Fake, ops: Value) -> String {
     let before = versions(f);
     let count = f.store().objects.len();
-    let e: Value = serde_json::from_str(&f.order(&ops.to_string()).unwrap_err()).unwrap();
+    let e: Value = serde_json::from_str(&f.end(f.order(&ops.to_string())).unwrap_err()).unwrap();
     assert_eq!(versions(f), before, "the order is rolled back");
     assert_eq!(f.store().objects.len(), count);
     e["error_id"].as_str().unwrap().to_string()
@@ -991,7 +1025,7 @@ fn the_fake_kernel_refuses_and_rolls_back_like_the_kernel() {
         json!([{ "op": "update", "id": std1, "types": { "colors:Scheme": { "title": "X" } } }]);
     assert_eq!(refused(&f, update.clone()), "object.frozen");
     f.state.borrow_mut().lifecycle = true;
-    f.order(&update.to_string()).unwrap();
+    f.end(f.order(&update.to_string())).unwrap();
     assert_eq!(f.store().frozen_skipped, 1);
     assert_ne!(obj(&f, &std1).attrs["title"], "X");
 }
@@ -1025,11 +1059,194 @@ fn the_fake_kernel_answers_only_what_the_identity_may_read() {
 #[test]
 #[should_panic(expected = "not modelled")]
 fn host_functions_the_flows_do_not_use_are_not_modelled() {
-    let _ = Fake::tenant(CARRIER).modules();
+    let _ = Fake::tenant(CARRIER).content("x");
 }
 
 /// The references of the fake are those of `i3cm/types/colors.ts`: name, holder, target, list,
 /// required, and the cardinality of the opposite end.
+/// The fake checks values by the attribute types it reads from `i3cm/types/colors.ts`: every
+/// `Decimal`, `Int`, `Enum`, `Text`, `boolean` and `Struct` there is read, and the names of the
+/// decimal, integer and text attributes and fields are the known ones.
+#[test]
+fn the_fake_reads_the_value_types_of_colors_ts() {
+    use crate::fake::{Field, Vt, colors_types};
+    let body = crate::fake::without_comments(include_str!("../../../i3cm/types/colors.ts"));
+    fn walk<'a>(fields: &'a [Field], out: &mut Vec<(&'a str, &'a Vt)>) {
+        for f in fields {
+            out.push((&f.name, &f.vt));
+            if let Vt::Struct(inner) = &f.vt {
+                walk(inner, out);
+            }
+        }
+    }
+    let mut all = Vec::new();
+    for t in colors_types() {
+        walk(&t.fields, &mut all);
+    }
+    let count = |p: fn(&Vt) -> bool| all.iter().filter(|(_, v)| p(v)).count();
+    assert_eq!(
+        count(|v| matches!(v, Vt::Dec(_))),
+        body.matches("Decimal<").count()
+    );
+    assert_eq!(
+        count(|v| matches!(v, Vt::Int)),
+        body.matches(": Int;").count()
+    );
+    assert_eq!(
+        count(|v| matches!(v, Vt::Enum(_))),
+        body.matches("Enum<").count()
+    );
+    assert_eq!(
+        count(|v| matches!(v, Vt::Text(_))),
+        body.matches("Text<").count()
+    );
+    assert_eq!(
+        count(|v| matches!(v, Vt::Bool)),
+        body.matches(": boolean").count()
+    );
+    assert_eq!(
+        count(|v| matches!(v, Vt::Struct(_))),
+        body.matches("Struct<").count()
+    );
+    let names = |p: fn(&Vt) -> bool| {
+        let mut n: Vec<&str> = all.iter().filter(|(_, v)| p(v)).map(|(n, _)| *n).collect();
+        n.sort();
+        n.dedup();
+        n
+    };
+    let mut decimals = vec![
+        "l",
+        "c",
+        "h",
+        "darkL",
+        "darkC",
+        "darkH",
+        "amount",
+        "chroma",
+        "l0",
+        "l1",
+        "cf",
+        "add",
+        "min",
+        "max",
+        "surfaceLight",
+        "surfaceDark",
+    ];
+    decimals.sort();
+    assert_eq!(names(|v| matches!(v, Vt::Dec(_))), decimals);
+    assert_eq!(
+        names(|v| matches!(v, Vt::Int)),
+        ["edition", "format", "length"]
+    );
+    assert_eq!(names(|v| matches!(v, Vt::Text(_))), ["summary"]);
+    let scales: Vec<(&str, u32)> = all
+        .iter()
+        .filter_map(|(n, v)| match v {
+            Vt::Dec(s) if ["h", "darkH", "surfaceLight", "surfaceDark"].contains(n) => {
+                Some((*n, *s))
+            }
+            Vt::Dec(s) => {
+                assert_eq!(*s, 5, "{n}");
+                None
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(scales.iter().all(|(_, s)| *s == 2), "{scales:?}");
+    let names_of = |t: &str| -> Vec<String> {
+        colors_types()
+            .iter()
+            .find(|d| d.name == t)
+            .unwrap()
+            .fields
+            .iter()
+            .map(|f| f.name.clone())
+            .collect()
+    };
+    assert_eq!(
+        names_of("colors:Scheme"),
+        [
+            "key",
+            "family",
+            "title",
+            "summary",
+            "colorModel",
+            "derivation",
+            "format",
+            "builtin",
+            "edition"
+        ]
+    );
+    assert_eq!(
+        names_of("colors:SignalScheme"),
+        ["classes", "darkRule", "surfaceLight", "surfaceDark"]
+    );
+}
+
+/// The fake answers values as the kernel's `normalize` does.
+#[test]
+fn the_fake_normalizes_values_as_the_kernel() {
+    use crate::fake::{Vt, normalize};
+    let ok = |vt: &Vt, v: Value| normalize(vt, "x", &v).unwrap();
+    let reason = |vt: &Vt, v: Value| {
+        let e: Value = serde_json::from_str(&normalize(vt, "x", &v).unwrap_err()).unwrap();
+        assert_eq!(e["error_id"], "value.invalid");
+        e["params"]["reason"].as_str().unwrap().to_string()
+    };
+    assert_eq!(ok(&Vt::Int, json!(5)), json!(5));
+    assert_eq!(reason(&Vt::Int, json!("5")), "integer expected");
+    assert_eq!(reason(&Vt::Int, json!(5.0)), "integer expected");
+    let d = Vt::Dec(5);
+    assert_eq!(ok(&d, json!(0.67176)), json!("0.67176"));
+    assert_eq!(ok(&d, json!("0.50")), json!("0.50"));
+    assert_eq!(ok(&d, json!(".5")), json!("0.5"));
+    assert_eq!(ok(&d, json!(1)), json!("1"));
+    assert_eq!(reason(&d, json!(0.671764321)), "too many decimal places");
+    assert_eq!(
+        reason(&Vt::Dec(2), json!("25.125")),
+        "too many decimal places"
+    );
+    assert_eq!(reason(&d, json!("abc")), "decimal expected");
+    assert_eq!(reason(&d, json!(true)), "decimal expected");
+    let e = Vt::Enum(vec!["light".into(), "dark".into()]);
+    assert_eq!(ok(&e, json!("dark")), json!("dark"));
+    assert_eq!(reason(&e, json!("grey")), "value not in enum");
+    let t = Vt::Text(vec!["MD".into()]);
+    let md = json!({ "format": "MD", "content": "x" });
+    assert_eq!(ok(&t, json!("x")), md);
+    assert_eq!(ok(&t, json!({ "content": "x" })), md);
+    assert_eq!(ok(&t, md.clone()), md);
+    assert_eq!(
+        reason(&t, json!({ "format": "HTML", "content": "x" })),
+        "text format not allowed"
+    );
+    assert_eq!(reason(&t, json!({ "format": "MD" })), "content missing");
+    let s = Vt::Struct(vec![
+        crate::fake::Field {
+            name: "l".into(),
+            required: true,
+            list: false,
+            vt: Vt::Dec(5),
+        },
+        crate::fake::Field {
+            name: "darkL".into(),
+            required: false,
+            list: false,
+            vt: Vt::Dec(5),
+        },
+    ]);
+    assert_eq!(
+        ok(&s, json!({ "l": 0.5, "darkL": null })),
+        json!({ "l": "0.5" })
+    );
+    assert_eq!(reason(&s, json!({ "darkL": 0.5 })), "struct field missing");
+    assert_eq!(reason(&s, json!({ "l": null })), "struct field missing");
+    assert_eq!(
+        reason(&s, json!({ "l": 0.5, "foo": 1 })),
+        "unknown struct field"
+    );
+}
+
 #[test]
 fn the_fake_knows_the_references_of_the_types() {
     let source = include_str!("../../../i3cm/types/colors.ts");
@@ -1091,4 +1308,78 @@ fn the_fake_knows_the_references_of_the_types() {
         assert!(REFERENCES.iter().any(|r| r.0 == reference), "{reference}");
     }
     assert!(REFERENCES.iter().any(|r| r.0 == LINK_SUPERSEDES));
+}
+
+/// The guard test below rests on the line parser of the fake: it must have read every profile and
+/// every right of the manifest, each right whole, and every `includes` must name a profile it read.
+#[test]
+fn the_manifest_parser_reads_every_profile_and_right() {
+    let section = crate::fake::profiles_section();
+    let profiles = crate::fake::manifest_profiles();
+    assert_eq!(profiles.len(), section.matches("assign:").count());
+    let parsed: usize = profiles.iter().map(|(_, _, r)| r.len()).sum();
+    let plus = section.matches("sign: \"+\"").count();
+    assert_eq!(parsed, plus, "rights with sign +");
+    // `assign:` contains `sign:`
+    let signs = section.matches("sign:").count() - section.matches("assign:").count();
+    assert_eq!(
+        signs,
+        plus + section.matches("sign: \"-\"").count(),
+        "every sign is + or -"
+    );
+    for (name, includes, rights) in &profiles {
+        for r in rights {
+            assert!(
+                !r.arts.is_empty() && !r.types.is_empty() && !r.room.is_empty(),
+                "{name}: a right not read whole: {r:?}"
+            );
+        }
+        for i in includes {
+            assert!(
+                profiles.iter().any(|(n, ..)| n == i),
+                "{name} includes {i}, which was not read"
+            );
+        }
+    }
+}
+
+/// The module tells that a scheme lies in `colors-builtin` by `may(id, "history")` when a view
+/// names no rooms. That holds only while no profile grants `history` (or every art, `*`) on a
+/// scheme type (or every type, `*`) anywhere else, directly or through `includes`, and while the
+/// module grants no right on `base:Room`. Do not loosen this test to give designers `history` on
+/// their own schemes in `colors`: change how the room is told first (`setup::lies_in`).
+#[test]
+fn history_on_schemes_only_in_colors_builtin() {
+    let schemes = [
+        "colors:Scheme",
+        "colors:BaseScheme",
+        "colors:SignalScheme",
+        "*",
+    ];
+    let profiles = crate::fake::manifest_profiles();
+    assert!(profiles.len() >= 4);
+    for (name, ..) in &profiles {
+        for r in profile_rights(name) {
+            let history = r.arts.iter().any(|a| a == "history" || a == "*");
+            let on_schemes = r.types.iter().any(|t| schemes.contains(&t.as_str()));
+            assert!(
+                !(history && on_schemes && r.room != "colors-builtin"),
+                "{name} grants history on schemes in {}",
+                r.room
+            );
+            assert!(
+                !r.types.iter().any(|t| t == "base:Room"),
+                "{name} grants a right on base:Room"
+            );
+        }
+    }
+    let keeper = profile_rights("colors:keeper");
+    for ty in &schemes[..3] {
+        assert!(
+            keeper.iter().any(|r| r.arts.iter().any(|a| a == "history")
+                && r.types.iter().any(|t| t == ty)
+                && r.room == "colors-builtin"),
+            "keeper: history on {ty} in colors-builtin"
+        );
+    }
 }

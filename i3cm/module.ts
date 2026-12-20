@@ -3,7 +3,7 @@ import type { ProfileDef, CarrierDef, PageDef, OperationDef, HookDef } from "@i3
 /** Mandatory module: active in every tenant, delivered with the module set of an image. Its
  * component is built against the module world 0.12.0, which kernel 0.12.7 introduced. `version` is
  * the version of the package: equal to the version of the Cargo workspace in ops/ and to the tag. */
-export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.8.0", minKernel: "0.12.7" };
+export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.9.0", minKernel: "0.12.7" };
 
 /** The module's place on the color wheel (see docs/developer/color-rules.md, start numbers). */
 export const color = { start: 22 };
@@ -21,10 +21,15 @@ export const rooms: string[] = ["colors", "colors-builtin"];
 // and takes every right on the scheme except create, so only create names `colors:Logo`.
 // Profiles carry no conditions.
 export const profiles: ProfileDef[] = [
-  /** Reads every scheme, logo and the tenant's configuration. */
+  /** Reads every scheme, logo and the tenant's configuration. `history` on the built-in schemes,
+   * and only there, also tells the module code that a scheme lies in colors-builtin: the kernel
+   * names rooms in a view only to an account that may read the room, and no profile of the module
+   * grants that, nor `history` in colors (all profiles include this one, the module's own account
+   * too). Do not grant `history` on schemes in colors without changing how the code tells the room
+   * (`lies_in` in ops/component/src/setup.rs); a test of the component guards this. */
   { name: "reader", assign: "person", rights: [
     { sign: "+", art: ["read"], types: ["colors:Scheme", "colors:BaseScheme", "colors:SignalScheme", "colors:Config", "base:ModuleConfig"], room: "colors" },
-    { sign: "+", art: ["read"], types: ["colors:Scheme", "colors:BaseScheme", "colors:SignalScheme"], room: "colors-builtin" } ] },
+    { sign: "+", art: ["read", "history"], types: ["colors:Scheme", "colors:BaseScheme", "colors:SignalScheme"], room: "colors-builtin" } ] },
   /** Also creates, changes and deletes custom schemes and their logos. A logo is created with
    * create on the logo and write on its scheme; changing and deleting it follow the scheme. */
   { name: "designer", assign: "person", includes: ["colors:reader"], rights: [
@@ -56,9 +61,14 @@ export const pages: PageDef[] = [
     requires: { may: { art: "write", type: "colors:Config", room: "colors" } } },
 ];
 
-/** Operations of the module code (ops/component). `setup` runs only as the lifecycle hook, as the
- * module's own account. */
+/** Operations of the module code (ops/component). `check` and `preview` are data sources: they only
+ * read, as the caller, also through call-data from other modules. `clone` writes a copy into the
+ * room `colors` as the caller, so it needs create there (colors:designer). None of the three acts
+ * as the module's own account. `setup` runs only as the lifecycle hook, as that account. */
 export const operations: OperationDef[] = [
+  { name: "check", dataSource: true },
+  { name: "preview", dataSource: true },
+  { name: "clone" },
   { name: "setup", hookOnly: true, impersonates: ["system"] },
 ];
 

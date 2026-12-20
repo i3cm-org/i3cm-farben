@@ -9,11 +9,30 @@
 //!   identity may read the room itself (`read` on `base:Room` at the root, for the module's rooms
 //!   under the root); otherwise `rooms` is empty and `room` null. Further rights of an identity can
 //!   be added for a test (`extra_rights`).
-//! - **Orders are all or nothing.** An order runs on a copy of the store and is kept only when it
-//!   succeeds: every refusal rolls back what the call did. At the end of the call the kernel's
-//!   checks run on the objects the call wrote: `@uniqueIn("room")` of `key`
-//!   (`integrity.not_unique`), one live `colors:Config` (`config.exists`), required references
-//!   and cardinalities (`integrity.violated`).
+//!   The [`READER`] holds `colors:reader`, the [`OUTSIDER`] no profile of the module.
+//! - **The open order is all or nothing.** All `order` calls of one operation write into one open
+//!   order, which later calls and reads see. A refused call aborts the whole order: what every
+//!   call of the operation wrote is rolled back, and the operation fails with that error even if
+//!   the module goes on. [`Fake::end`] is the end of the operation: the kernel's checks run on the
+//!   objects the operation wrote, `@uniqueIn("room")` of `key` (`integrity.not_unique`), one live
+//!   `colors:Config` (`config.exists`), required references and cardinalities
+//!   (`integrity.violated`), and only then is the order kept. Each `order` call answers
+//!   `conflicts`: keys its objects share with another object in their room now.
+//! - **Data sources only read.** With [`State::read_only`] (an operation marked `dataSource`)
+//!   `order` is refused with `module.read_only`, which aborts the order.
+//! - **Writes name what the object has.** `create` takes the room's id or the name of a room of
+//!   the module (`colors`, `colors-builtin`); `update` takes only types the object carries (its
+//!   explicit type or `colors:Scheme` above it, `type.not_attached` otherwise), and for
+//!   `colors:Scheme` only the attributes that type declares (`attribute.unknown`).
+//! - **Values are checked and stored as the kernel does** ([`normalize`], after the kernel's
+//!   `values.rs`), by the attribute types read from `i3cm/types/colors.ts` ([`colors_types`]):
+//!   `Int` only as a JSON integer; `Decimal` as a number or a string of digits, at most as many
+//!   places after the point as its scale, stored as a string with the digits as given; `Enum`
+//!   only its values; `Text<"MD">` as a string or `{content, format}` (format `MD` by default),
+//!   stored as `{"format", "content"}`; structs with their required fields and no others, `null`
+//!   fields left out. A wrong value is `value.invalid`, `null` in a required attribute
+//!   `value.required`, a name the type does not declare `attribute.unknown`. `null` in an
+//!   `update` removes the attribute. Not checked: required attributes missing at `create`.
 //! - **References** are checked against [`REFERENCES`], which a test compares with
 //!   `i3cm/types/colors.ts`: the name, the direction (holder type at `from`), the type of the
 //!   target, single or list, and the cardinality of the other end.
@@ -24,8 +43,19 @@
 //!   "limit"}` (a page `{"items", "next"}`, `next` set when the page is full, as the kernel
 //!   pages by key).
 //!
-//! Host functions that no flow uses yet (`ends`, `content`, `modules`, `person_settings`) are not
-//! modelled: they panic, so the step that first needs one has to model it against the kernel.
+//! - **`may`** answers `read` and `history` from the same rights, at the object's room; an
+//!   object the identity cannot read gives `false`. A right names an art or `*` (every art but
+//!   `backup`) and a type or `*`; a right on a supertype does not reach its subtypes here, so a
+//!   test names the explicit type. An object has one room: a second place, which the kernel
+//!   allows, is not modelled; a test that needs one writes the view's `rooms` itself.
+//! - **Modules.** `modules()` answers [`State::modules`] in the kernel's form
+//!   `[{"name", "active", "mandatory", "color"}]`, for every identity and also on a read-only
+//!   handle (it needs no right); [`State::failures`] lets it fail.
+//! - **References.** `get` names the filled reference ends of the holder (`references`), readable
+//!   targets only; `query` names them only with `"references": true` in a paged filter.
+//!
+//! Host functions that no flow uses yet (`ends`, `content`, `person_settings`) are not modelled:
+//! they panic, so the step that first needs one has to model it against the kernel.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -37,6 +67,13 @@ use crate::host::Host;
 
 pub const CARRIER: &str = "colors:system";
 pub const PERSON: &str = "person:ada";
+/// A person with `colors:reader` only.
+pub const READER: &str = "person:ben";
+/// A person without any profile of the module.
+pub const OUTSIDER: &str = "person:cyd";
+/// A tenant administrator: the kernel's guardian profile `base:admin`, here as its rights on
+/// objects: everything at the root, `history` and reading rooms included, but no `freeze`.
+pub const GUARDIAN: &str = "person:gus";
 pub const ROOM_CUSTOM: &str = "00000000-0000-4000-8000-00000000c010";
 pub const ROOM_BUILTIN: &str = "00000000-0000-4000-8000-00000000b111";
 /// A room of the tenant that no identity of the module can read.
@@ -163,7 +200,18 @@ pub struct Store {
 
 #[derive(Default)]
 pub struct State {
+    /// what is committed
     pub store: Store,
+    /// the open order of the running operation, once it has written
+    pub open: Option<Store>,
+    /// the error of a refused `order` call: the operation fails with it
+    pub aborted: Option<String>,
+    /// the operation is a data source: `order` is refused
+    pub read_only: bool,
+    /// what `modules()` answers
+    pub modules: Value,
+    /// host functions that fail with the given error: `"modules"`
+    pub failures: BTreeMap<String, String>,
     pub calls: Vec<Call>,
     pub may_impersonate: bool,
     pub lifecycle: bool,
@@ -210,14 +258,22 @@ fn list_in(line: &str, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The profiles of `i3cm/module.ts`: qualified name, included profiles, rights.
-pub fn manifest_profiles() -> Vec<(String, Vec<String>, Vec<Right>)> {
-    let manifest = include_str!("../../../i3cm/module.ts");
-    let section = manifest
+/// The section `profiles` of `i3cm/module.ts` without comments.
+pub fn profiles_section() -> String {
+    let manifest = without_comments(include_str!("../../../i3cm/module.ts"));
+    manifest
         .split("export const profiles")
         .nth(1)
         .and_then(|s| s.split("\n];").next())
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// The profiles of `i3cm/module.ts`: qualified name, included profiles, rights (those with
+/// `sign: "+"`), comments ignored; a profile or a right is read from one line.
+pub fn manifest_profiles() -> Vec<(String, Vec<String>, Vec<Right>)> {
+    let section = profiles_section();
+    let section = section.as_str();
     let mut out: Vec<(String, Vec<String>, Vec<Right>)> = Vec::new();
     for line in section.lines() {
         if line.contains("assign:") {
@@ -248,8 +304,15 @@ pub fn manifest_profiles() -> Vec<(String, Vec<String>, Vec<Right>)> {
     out
 }
 
-/// The rights of a profile with those of the profiles it includes.
+/// The rights of a profile with those of the profiles it includes; `base:admin` as the kernel
+/// declares it (`types/base/module.ts`), without its rights in park rooms.
 pub fn profile_rights(profile: &str) -> Vec<Right> {
+    if profile == "base:admin" {
+        let arts = [
+            "read", "write", "create", "place", "remove", "delete", "grant", "history",
+        ];
+        return vec![Right::new(&arts, &["*"], "root")];
+    }
     let profiles = manifest_profiles();
     let mut out = Vec::new();
     let mut todo = vec![profile.to_string()];
@@ -268,6 +331,8 @@ fn profile_of(me: &str) -> &'static str {
     match me {
         CARRIER => "colors:keeper",
         PERSON => "colors:designer",
+        READER => "colors:reader",
+        GUARDIAN => "base:admin",
         _ => "",
     }
 }
@@ -281,11 +346,24 @@ fn path_of(room: &str) -> &'static str {
     }
 }
 
-/// Whether `rights` grant `art` on the explicit type `ty` in `room`.
+/// The id of a room an order names: its id, or the name of a room of the module, as the kernel
+/// takes it in `create`.
+fn room_id(room: &str) -> String {
+    match room {
+        "colors" => ROOM_CUSTOM.into(),
+        "colors-builtin" => ROOM_BUILTIN.into(),
+        other => other.into(),
+    }
+}
+
+/// Whether `rights` grant `art` on the explicit type `ty` in `room`; the art `*` grants every art
+/// but `backup`, as in the kernel.
 fn may(rights: &[Right], art: &str, ty: &str, room: &str) -> bool {
     rights.iter().any(|r| {
-        r.arts.iter().any(|a| a == art)
-            && r.types.iter().any(|t| t == ty)
+        r.arts
+            .iter()
+            .any(|a| a == art || (a == "*" && art != "backup"))
+            && r.types.iter().any(|t| t == ty || t == "*")
             && (r.room == "root" || r.room == path_of(room))
     })
 }
@@ -297,7 +375,7 @@ fn may(rights: &[Right], art: &str, ty: &str, room: &str) -> bool {
 pub fn names_rooms(rights: &[Right]) -> bool {
     rights.iter().any(|r| {
         r.arts.iter().any(|a| a == "read")
-            && r.types.iter().any(|t| t == "base:Room")
+            && r.types.iter().any(|t| t == "base:Room" || t == "*")
             && r.room == "root"
     })
 }
@@ -309,6 +387,400 @@ pub fn is_a(ty: &str, of: &str) -> bool {
         || (of == "colors:Scheme" && (ty == "colors:BaseScheme" || ty == "colors:SignalScheme"))
         || (of == "base:ModuleConfig" && ty == "colors:Config")
         || (of == "base:PersonSettings" && ty == "colors:Settings")
+}
+
+/// The value type of an attribute or struct field of `i3cm/types/colors.ts`, as the kernel's
+/// catalog has it (references are links, not attributes, and are not listed).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Vt {
+    Str,
+    Bool,
+    Int,
+    /// `Decimal<precision, scale>`: the scale
+    Dec(u32),
+    Enum(Vec<String>),
+    /// `Text<formats>`: the allowed formats, the first the default
+    Text(Vec<String>),
+    Struct(Vec<Field>),
+}
+
+/// An attribute of a type or a field of a struct.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Field {
+    pub name: String,
+    pub required: bool,
+    pub list: bool,
+    pub vt: Vt,
+}
+
+/// A class of `i3cm/types/colors.ts`: qualified name, qualified supertype, attributes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TypeDef {
+    pub name: String,
+    pub parent: Option<String>,
+    pub fields: Vec<Field>,
+}
+
+/// `text` without `/* … */` and `// …` comments.
+pub fn without_comments(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        let block = rest.find("/*");
+        let line = rest.find("//");
+        match (block, line) {
+            (Some(b), l) if l.is_none_or(|l| b < l) => {
+                out.push_str(&rest[..b]);
+                rest = rest[b..].find("*/").map_or("", |e| &rest[b + e + 2..]);
+            }
+            (_, Some(l)) => {
+                out.push_str(&rest[..l]);
+                rest = rest[l..].find('\n').map_or("", |e| &rest[l + e..]);
+            }
+            _ => {
+                out.push_str(rest);
+                rest = "";
+            }
+        }
+    }
+    out
+}
+
+/// `text` split at `sep` outside braces.
+fn split_top(text: &str, sep: char) -> Vec<String> {
+    let (mut out, mut cur, mut depth) = (Vec::new(), String::new(), 0i32);
+    for ch in text.chars() {
+        match ch {
+            '{' => depth += 1,
+            '}' => depth -= 1,
+            _ => {}
+        }
+        if ch == sep && depth == 0 {
+            out.push(std::mem::take(&mut cur));
+        } else {
+            cur.push(ch);
+        }
+    }
+    out.push(cur);
+    out.into_iter()
+        .map(|x| x.trim().to_string())
+        .filter(|x| !x.is_empty())
+        .collect()
+}
+
+/// The quoted strings in `text`.
+fn quoted(text: &str) -> Vec<String> {
+    text.split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_string)
+        .collect()
+}
+
+/// The value type of a type expression; `None` for a reference. Panics on an unknown form, so a
+/// new kind of attribute in `colors.ts` is noticed here.
+fn value_type(expr: &str) -> Option<Vt> {
+    let e = expr.trim();
+    Some(match e {
+        "string" => Vt::Str,
+        "boolean" => Vt::Bool,
+        "Int" => Vt::Int,
+        _ if e.starts_with("Ref<") => return None,
+        _ if e.starts_with("Decimal<") => {
+            let inner = e["Decimal<".len()..].trim_end_matches('>');
+            let scale = inner.split(',').nth(1).expect("Decimal<p,s>").trim();
+            Vt::Dec(scale.parse().expect("scale"))
+        }
+        _ if e.starts_with("Enum<") => Vt::Enum(quoted(e)),
+        _ if e.starts_with("Text<") => Vt::Text(quoted(e)),
+        _ if e.starts_with("Struct<{") && e.ends_with("}>") => {
+            let inner = &e["Struct<{".len()..e.len() - 2];
+            Vt::Struct(
+                split_top(inner, ';')
+                    .iter()
+                    .filter_map(|f| field(f))
+                    .collect(),
+            )
+        }
+        _ => panic!("fake: unknown value type in colors.ts: {e}"),
+    })
+}
+
+/// An attribute or struct field `@decorators name!: Type` / `name?: Type[]`; `None` for a
+/// reference.
+fn field(stmt: &str) -> Option<Field> {
+    let words: Vec<&str> = stmt.split_whitespace().collect();
+    let start = words.iter().position(|w| !w.starts_with('@'))?;
+    let stmt = words[start..].join(" ");
+    let (name, ty) = stmt.split_once(':').expect("name: Type");
+    let required = !name.ends_with('?');
+    let name = name.trim_end_matches(['!', '?']).trim().to_string();
+    let ty = ty.trim();
+    let (list, ty) = match ty.strip_suffix("[]") {
+        Some(t) => (true, t),
+        None => (false, ty),
+    };
+    Some(Field {
+        name,
+        required,
+        list,
+        vt: value_type(ty)?,
+    })
+}
+
+/// The classes of `i3cm/types/colors.ts` with their attributes.
+pub fn colors_types() -> &'static [TypeDef] {
+    static TYPES: std::sync::OnceLock<Vec<TypeDef>> = std::sync::OnceLock::new();
+    TYPES.get_or_init(|| {
+        let text = without_comments(include_str!("../../../i3cm/types/colors.ts"));
+        let mut out = Vec::new();
+        for part in text.split("export ").skip(1) {
+            let Some(head) = part.split('{').next().filter(|h| h.contains("class ")) else {
+                continue;
+            };
+            let words: Vec<&str> = head.split_whitespace().collect();
+            let at = words.iter().position(|w| *w == "class").expect("class");
+            let name = words[at + 1];
+            let parent = words
+                .iter()
+                .position(|w| *w == "extends")
+                .map(|i| words[i + 1]);
+            let body_start = part.find('{').expect("body") + 1;
+            let mut depth = 1;
+            let mut end = body_start;
+            for (i, ch) in part[body_start..].char_indices() {
+                match ch {
+                    '{' => depth += 1,
+                    '}' => depth -= 1,
+                    _ => {}
+                }
+                if depth == 0 {
+                    end = body_start + i;
+                    break;
+                }
+            }
+            let qualify = |n: &str| match n {
+                "ModuleConfig" | "PersonSettings" => format!("base:{n}"),
+                _ => format!("colors:{n}"),
+            };
+            out.push(TypeDef {
+                name: qualify(name),
+                parent: parent.map(qualify),
+                fields: split_top(&part[body_start..end], ';')
+                    .iter()
+                    .filter_map(|f| field(f))
+                    .collect(),
+            });
+        }
+        out
+    })
+}
+
+/// The attributes of type `ty` with those of its supertypes; `None` for a type `colors.ts` does
+/// not declare.
+fn attributes_of(ty: &str) -> Option<Vec<&'static Field>> {
+    let mut t = colors_types().iter().find(|d| d.name == ty)?;
+    let mut out: Vec<&Field> = t.fields.iter().collect();
+    while let Some(p) = &t.parent {
+        let Some(d) = colors_types().iter().find(|d| &d.name == p) else {
+            break;
+        };
+        out.extend(d.fields.iter());
+        t = d;
+    }
+    Some(out)
+}
+
+fn value_invalid(attr: &str, why: &str) -> String {
+    kernel_error(
+        "value.invalid",
+        400,
+        json!({ "attribute": attr, "reason": why }),
+    )
+}
+
+/// A decimal as `rust_decimal` reads and prints it: an optional sign, digits, an optional point
+/// with digits; no exponent. The digits after the point are kept as given.
+fn decimal(text: &str) -> Option<(String, u32)> {
+    let (sign, digits) = match text.strip_prefix('-') {
+        Some(d) => ("-", d),
+        None => ("", text.strip_prefix('+').unwrap_or(text)),
+    };
+    let (int, frac) = match digits.split_once('.') {
+        Some((i, f)) => (i, Some(f)),
+        None => (digits, None),
+    };
+    let all = |x: &str| x.chars().all(|c| c.is_ascii_digit());
+    if !all(int)
+        || frac.is_some_and(|f| f.is_empty() || !all(f))
+        || (int.is_empty() && frac.is_none())
+    {
+        return None;
+    }
+    let int = int.trim_start_matches('0');
+    let int = if int.is_empty() { "0" } else { int };
+    Some(match frac {
+        Some(f) => (format!("{sign}{int}.{f}"), f.len() as u32),
+        None => (format!("{sign}{int}"), 0),
+    })
+}
+
+/// One value as the kernel's `normalize` (v0.12.8 `values.rs`) takes and stores it, or its
+/// `value.invalid`.
+pub fn normalize(vt: &Vt, attr: &str, v: &Value) -> Result<Value, String> {
+    let s = || {
+        v.as_str()
+            .ok_or_else(|| value_invalid(attr, "string expected"))
+    };
+    Ok(match vt {
+        Vt::Str => json!(s()?),
+        Vt::Bool => json!(
+            v.as_bool()
+                .ok_or_else(|| value_invalid(attr, "boolean expected"))?
+        ),
+        Vt::Int => json!(
+            v.as_i64()
+                .ok_or_else(|| value_invalid(attr, "integer expected"))?
+        ),
+        Vt::Dec(scale) => {
+            let text = match v {
+                Value::String(t) => t.clone(),
+                Value::Number(n) => n.to_string(),
+                _ => return Err(value_invalid(attr, "decimal expected")),
+            };
+            let (d, places) =
+                decimal(&text).ok_or_else(|| value_invalid(attr, "decimal expected"))?;
+            if places > *scale {
+                return Err(value_invalid(attr, "too many decimal places"));
+            }
+            json!(d)
+        }
+        Vt::Text(formats) => {
+            let (format, content) = match v {
+                Value::String(c) => (formats[0].clone(), c.clone()),
+                Value::Object(o) => (
+                    o.get("format")
+                        .and_then(Value::as_str)
+                        .unwrap_or(&formats[0])
+                        .to_string(),
+                    o.get("content")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| value_invalid(attr, "content missing"))?
+                        .to_string(),
+                ),
+                _ => return Err(value_invalid(attr, "text expected")),
+            };
+            if !formats.contains(&format) {
+                return Err(value_invalid(attr, "text format not allowed"));
+            }
+            json!({ "format": format, "content": content })
+        }
+        Vt::Enum(values) => {
+            let x = s()?;
+            if !values.iter().any(|e| e == x) {
+                return Err(value_invalid(attr, "value not in enum"));
+            }
+            json!(x)
+        }
+        Vt::Struct(fields) => {
+            let o = v
+                .as_object()
+                .ok_or_else(|| value_invalid(attr, "object expected"))?;
+            let mut out = Map::new();
+            for f in fields {
+                match o.get(&f.name) {
+                    Some(x) if !x.is_null() => {
+                        out.insert(
+                            f.name.clone(),
+                            normalize(&f.vt, &format!("{attr}.{}", f.name), x)?,
+                        );
+                    }
+                    _ if f.required => {
+                        return Err(kernel_error(
+                            "value.invalid",
+                            400,
+                            json!({
+                                "attribute": attr, "reason": "struct field missing", "field": f.name
+                            }),
+                        ));
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(k) = o.keys().find(|k| !fields.iter().any(|f| &f.name == *k)) {
+                return Err(kernel_error(
+                    "value.invalid",
+                    400,
+                    json!({ "attribute": attr, "reason": "unknown struct field", "field": k }),
+                ));
+            }
+            Value::Object(out)
+        }
+    })
+}
+
+/// The value of attribute `a` as the kernel stores it (`to_val`): `None` for `null` (absent),
+/// `value.required` for `null` in a required attribute, a list element by element.
+fn attribute_value(a: &Field, v: &Value) -> Result<Option<Value>, String> {
+    if v.is_null() {
+        if a.required {
+            return Err(kernel_error(
+                "value.required",
+                400,
+                json!({ "attribute": a.name }),
+            ));
+        }
+        return Ok(None);
+    }
+    if a.list {
+        let items = v
+            .as_array()
+            .ok_or_else(|| value_invalid(&a.name, "list expected"))?;
+        return items
+            .iter()
+            .map(|x| normalize(&a.vt, &a.name, x))
+            .collect::<Result<Vec<_>, _>>()
+            .map(|l| Some(Value::Array(l)));
+    }
+    normalize(&a.vt, &a.name, v).map(Some)
+}
+
+/// The attributes of a write on an object of type `ty` as the kernel stores them: per attribute
+/// its value, `None` to remove it. `attribute.unknown` for a name neither the type nor a
+/// supertype declares (`named`: the type the write names). A type `colors.ts` does not declare
+/// is taken as given.
+fn write_values(
+    ty: &str,
+    named: &str,
+    attrs: &Value,
+) -> Result<Vec<(String, Option<Value>)>, String> {
+    let fields = attributes_of(ty);
+    let mut out = Vec::new();
+    for (k, v) in attrs.as_object().into_iter().flatten() {
+        let value = match &fields {
+            None => (!v.is_null()).then(|| v.clone()),
+            Some(fs) => {
+                let a = fs.iter().find(|f| &f.name == k).ok_or_else(|| {
+                    kernel_error(
+                        "attribute.unknown",
+                        400,
+                        json!({ "type": named, "attribute": k }),
+                    )
+                })?;
+                attribute_value(a, v)?
+            }
+        };
+        out.push((k.clone(), value));
+    }
+    Ok(out)
+}
+
+/// The attributes of a new object as the kernel stores them; `null` means absent.
+pub(crate) fn stored(ty: &str, attrs: &Value) -> Result<Map<String, Value>, String> {
+    Ok(write_values(ty, ty, attrs)?
+        .into_iter()
+        .filter_map(|(k, v)| v.map(|v| (k, v)))
+        .collect())
 }
 
 fn kernel_error(id: &str, status: u16, params: Value) -> String {
@@ -341,8 +813,10 @@ impl Store {
     }
 
     /// The view of an object, as `get` and `query` answer it; `rooms` names the object's room only
-    /// when the caller may read the room ([`names_rooms`]), as in the kernel.
-    pub fn view(&self, id: &str, rooms: bool) -> Value {
+    /// when the caller may read the room ([`names_rooms`]), as in the kernel. With `references`
+    /// (the rights of the caller) the filled ends of the holder whose targets the caller may read,
+    /// as `get` names them and `query` with `"references": true`; `None`: no `references`.
+    pub fn view(&self, id: &str, rooms: bool, references: Option<&[Right]>) -> Value {
         let o = &self.objects[id];
         let mut parts = Vec::new();
         if is_a(&o.ty, "colors:Scheme") {
@@ -356,18 +830,64 @@ impl Store {
         } else {
             parts.push(json!({ "type": o.ty, "attributes": o.attrs }));
         }
-        let references: Map<String, Value> = o
-            .links
-            .iter()
-            .map(|(r, ts)| (r.rsplit('.').next().unwrap_or(r).to_string(), json!(ts)))
-            .collect();
-        json!({
+        let mut v = json!({
             "id": id, "room": if rooms { json!(o.room) } else { Value::Null },
             "rooms": if rooms { json!([o.room]) } else { json!([]) },
             "types": [{ "type": o.ty, "implied": false }],
             "parts": parts, "frozen": o.frozen, "_version": o.version,
-            "references": references,
-        })
+        });
+        if let Some(rights) = references {
+            let references: Map<String, Value> = o
+                .links
+                .iter()
+                .map(|(r, ts)| {
+                    let seen: Vec<&String> = ts
+                        .iter()
+                        .filter(|t| {
+                            self.objects
+                                .get(*t)
+                                .is_some_and(|x| may(rights, "read", &x.ty, &x.room))
+                        })
+                        .collect();
+                    (r.rsplit('.').next().unwrap_or(r).to_string(), json!(seen))
+                })
+                .filter(|(_, ts)| ts.as_array().is_some_and(|a| !a.is_empty()))
+                .collect();
+            v["references"] = Value::Object(references);
+        }
+        v
+    }
+
+    /// What the objects `written` share in `@uniqueIn("room")` (the `key` of a scheme) with
+    /// another object in their room, in the form of the kernel's `conflicts`; `id` only for an
+    /// object the caller may read.
+    fn conflicts(&self, written: &[String], rights: &[Right]) -> Vec<Value> {
+        let mut out = Vec::new();
+        for id in written {
+            let Some(o) = self.objects.get(id) else {
+                continue;
+            };
+            let Some(k) = o.attrs.get("key").and_then(Value::as_str) else {
+                continue;
+            };
+            for (other, p) in &self.objects {
+                if other != id
+                    && p.room == o.room
+                    && is_a(&p.ty, "colors:Scheme")
+                    && p.attrs.get("key").and_then(Value::as_str) == Some(k)
+                {
+                    let mut c = json!({
+                        "error_id": "integrity.not_unique", "object": id, "type": "colors:Scheme",
+                        "attribute": "key", "room": o.room,
+                    });
+                    if may(rights, "read", &p.ty, &p.room) {
+                        c["id"] = json!(other);
+                    }
+                    out.push(c);
+                }
+            }
+        }
+        out
     }
 
     /// A write to `id` that touches a frozen object: `Ok(true)` when it is left out (lifecycle).
@@ -455,6 +975,12 @@ impl Fake {
             state: Rc::new(RefCell::new(State {
                 may_impersonate: true,
                 lifecycle: true,
+                modules: json!([
+                    { "name": "base", "active": true, "mandatory": true, "color": null },
+                    { "name": "tasks", "active": true, "mandatory": true, "color": { "start": 1 } },
+                    { "name": "colors", "active": true, "mandatory": true, "color": { "start": 22 } },
+                    { "name": "mail", "active": false, "mandatory": false, "color": { "start": 9 } },
+                ]),
                 ..State::default()
             })),
             me: me.into(),
@@ -481,12 +1007,35 @@ impl Fake {
             Obj {
                 ty: ty.into(),
                 room: room.into(),
-                attrs: attrs.as_object().cloned().unwrap_or_default(),
+                attrs: stored(ty, &attrs)
+                    .unwrap_or_else(|e| panic!("fake: put of invalid values: {e}")),
                 links: BTreeMap::new(),
                 frozen,
                 version,
             },
         );
+        id
+    }
+
+    /// Puts an object into the tenant as given (`null` left out), without the kernel's value
+    /// checks: for states a write through the kernel could not reach, such as a scheme of a newer
+    /// catalog.
+    pub fn put_raw(&self, ty: &str, room: &str, attrs: Value) -> String {
+        let id = self.put(ty, room, json!({}), false);
+        let raw: Map<String, Value> = attrs
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(_, v)| !v.is_null())
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        self.state
+            .borrow_mut()
+            .store
+            .objects
+            .get_mut(&id)
+            .expect("object")
+            .attrs = raw;
         id
     }
 
@@ -501,8 +1050,45 @@ impl Fake {
         self.state.borrow().calls.clone()
     }
 
+    /// What is committed.
     pub fn store(&self) -> Store {
         self.state.borrow().store.clone()
+    }
+
+    /// A handle on the same tenant acting as `me`.
+    pub fn as_(&self, me: &str) -> Fake {
+        Fake {
+            state: self.state.clone(),
+            me: me.into(),
+        }
+    }
+
+    /// The end of an operation that answered `result`, as the kernel ends its order: an error
+    /// discards the open order; after a refused `order` call the operation fails with that
+    /// refusal; otherwise the checks at the end of the order run over everything the operation
+    /// wrote, and the order is kept only if they pass.
+    pub fn end(&self, result: Result<String, String>) -> Result<String, String> {
+        let (open, aborted) = {
+            let mut s = self.state.borrow_mut();
+            (s.open.take(), s.aborted.take())
+        };
+        let out = result?;
+        if let Some(e) = aborted {
+            return Err(e);
+        }
+        if let Some(store) = open {
+            store.check_end(store.txn)?;
+            self.state.borrow_mut().store = store;
+        }
+        Ok(out)
+    }
+
+    /// Ends an `order` call with an error: the whole open order is gone.
+    fn abort(&self, e: String) -> String {
+        let mut s = self.state.borrow_mut();
+        s.open = None;
+        s.aborted = Some(e.clone());
+        e
     }
 
     /// The rights of the handle's identity: its profile in the manifest and any extra ones.
@@ -520,7 +1106,7 @@ impl Fake {
 
     /// The view of an object as the handle's identity reads it.
     pub fn view(&self, id: &str) -> Value {
-        self.store().view(id, names_rooms(&self.rights()))
+        self.store().view(id, names_rooms(&self.rights()), None)
     }
 
     fn answer(&self, key: &str) -> Option<String> {
@@ -529,10 +1115,20 @@ impl Fake {
 
     fn apply(&self, ops: &[Value]) -> Result<Value, String> {
         let lifecycle = self.state.borrow().lifecycle;
-        let mut s = self.state.borrow().store.clone();
-        s.txn += 1;
+        let mut s = {
+            let st = self.state.borrow();
+            match &st.open {
+                Some(open) => open.clone(),
+                None => {
+                    let mut s = st.store.clone();
+                    s.txn += 1;
+                    s
+                }
+            }
+        };
         let txn = s.txn;
         let rights = self.rights();
+        let mut written: Vec<String> = Vec::new();
         let mut local: BTreeMap<String, String> = BTreeMap::new();
         let mut freeze = Vec::new();
         let resolve = |local: &BTreeMap<String, String>, v: &Value| -> String {
@@ -546,7 +1142,7 @@ impl Fake {
         for op in ops {
             match op["op"].as_str().unwrap_or_default() {
                 "create" => {
-                    let room = resolve(&local, &op["room"]);
+                    let room = room_id(&resolve(&local, &op["room"]));
                     let types = op["types"].as_object().cloned().unwrap_or_default();
                     if types.len() != 1 {
                         return Err(kernel_error("order.bad_op", 400, json!({ "op": "create" })));
@@ -555,18 +1151,20 @@ impl Fake {
                     if !may(&rights, "create", &ty, &room) {
                         return Err(denied("create", &room));
                     }
+                    let attrs = stored(&ty, &attrs)?;
                     let id = s.new_id();
                     s.objects.insert(
                         id.clone(),
                         Obj {
                             ty,
                             room,
-                            attrs: attrs.as_object().cloned().unwrap_or_default(),
+                            attrs,
                             links: BTreeMap::new(),
                             frozen: false,
                             version: txn,
                         },
                     );
+                    written.push(id.clone());
                     local.insert(op["ref"].as_str().unwrap_or_default().into(), id);
                 }
                 "link" => {
@@ -619,13 +1217,37 @@ impl Fake {
                     if s.frozen(&id, lifecycle)? {
                         continue;
                     }
-                    let o = s.objects.get_mut(&id).expect("object");
-                    for attrs in op["types"].as_object().into_iter().flat_map(|t| t.values()) {
-                        for (k, v) in attrs.as_object().into_iter().flatten() {
-                            o.attrs.insert(k.clone(), v.clone());
+                    for (t, attrs) in op["types"].as_object().into_iter().flatten() {
+                        if !is_a(&ty, t) || t == "*" {
+                            return Err(kernel_error(
+                                "type.not_attached",
+                                400,
+                                json!({ "type": t, "id": id }),
+                            ));
+                        }
+                        for k in attrs.as_object().into_iter().flatten().map(|(k, _)| k) {
+                            if t == "colors:Scheme" && !SCHEME_ATTRIBUTES.contains(&k.as_str()) {
+                                return Err(kernel_error(
+                                    "attribute.unknown",
+                                    400,
+                                    json!({ "type": t, "attribute": k }),
+                                ));
+                            }
                         }
                     }
+                    let mut values = Vec::new();
+                    for (t, attrs) in op["types"].as_object().into_iter().flatten() {
+                        values.extend(write_values(&ty, t, attrs)?);
+                    }
+                    let o = s.objects.get_mut(&id).expect("object");
+                    for (k, v) in values {
+                        match v {
+                            Some(v) => o.attrs.insert(k, v),
+                            None => o.attrs.remove(&k),
+                        };
+                    }
                     o.version = txn;
+                    written.push(id);
                 }
                 "delete" => {
                     let id = resolve(&local, &op["id"]);
@@ -666,10 +1288,10 @@ impl Fake {
                 o.version = txn;
             }
         }
-        s.check_end(txn)?;
-        self.state.borrow_mut().store = s;
+        let conflicts = s.conflicts(&written, &rights);
+        self.state.borrow_mut().open = Some(s);
         let mut out: Map<String, Value> = local.into_iter().map(|(k, v)| (k, json!(v))).collect();
-        out.insert("conflicts".into(), json!([]));
+        out.insert("conflicts".into(), json!(conflicts));
         Ok(Value::Object(out))
     }
 }
@@ -701,10 +1323,11 @@ impl Host for Fake {
         self.log("get", id);
         let rights = self.rights();
         let s = self.state.borrow();
-        match s.store.objects.get(id) {
-            Some(o) if may(&rights, "read", &o.ty, &o.room) => {
-                Ok(s.store.view(id, names_rooms(&rights)).to_string())
-            }
+        let store = s.open.as_ref().unwrap_or(&s.store);
+        match store.objects.get(id) {
+            Some(o) if may(&rights, "read", &o.ty, &o.room) => Ok(store
+                .view(id, names_rooms(&rights), Some(&rights))
+                .to_string()),
             _ => Err(kernel_error("object.not_found", 404, json!({ "id": id }))),
         }
     }
@@ -719,7 +1342,7 @@ impl Host for Fake {
         let rights = self.rights();
         let rooms = names_rooms(&rights);
         let s = self.state.borrow();
-        let store = &s.store;
+        let store = s.open.as_ref().unwrap_or(&s.store);
         let visible: Vec<String> = store
             .ids_of(ty)
             .into_iter()
@@ -736,7 +1359,7 @@ impl Host for Fake {
                         .all(|(k, v)| store.objects[*id].attrs.get(k) == Some(v))
                 })
                 .take(200)
-                .map(|id| store.view(id, rooms))
+                .map(|id| store.view(id, rooms, None))
                 .collect();
             return Ok(Value::Array(found).to_string());
         }
@@ -763,7 +1386,9 @@ impl Host for Fake {
             Some(last) if page.len() == limit => json!(last),
             _ => Value::Null,
         };
-        let items: Vec<Value> = page.iter().map(|id| store.view(id, rooms)).collect();
+        let refs = (f.get("references").and_then(Value::as_bool) == Some(true))
+            .then_some(rights.as_slice());
+        let items: Vec<Value> = page.iter().map(|id| store.view(id, rooms, refs)).collect();
         Ok(json!({ "items": items, "next": next }).to_string())
     }
 
@@ -773,12 +1398,19 @@ impl Host for Fake {
 
     fn order(&self, ops: &str) -> Result<String, String> {
         self.log("order", ops);
-        if let Some(e) = self.state.borrow_mut().fail_order.take() {
-            return Err(e);
+        let failed = self.state.borrow_mut().fail_order.take();
+        if let Some(e) = failed {
+            return Err(self.abort(e));
+        }
+        if self.state.borrow().read_only {
+            let e = kernel_error("module.read_only", 400, json!({ "reason": "data source" }));
+            return Err(self.abort(e));
         }
         let ops: Value = serde_json::from_str(ops).expect("ops are JSON");
         let ops = ops.as_array().cloned().unwrap_or_default();
-        self.apply(&ops).map(|v| v.to_string())
+        self.apply(&ops)
+            .map(|v| v.to_string())
+            .map_err(|e| self.abort(e))
     }
 
     fn impersonate(&self, carrier: &str) -> Result<Self, String> {
@@ -810,7 +1442,28 @@ impl Host for Fake {
     }
 
     fn modules(&self) -> Result<String, String> {
-        unimplemented!("fake host: modules is not modelled yet")
+        self.log("modules", "");
+        let s = self.state.borrow();
+        if let Some(e) = s.failures.get("modules") {
+            return Err(e.clone());
+        }
+        Ok(s.modules.to_string())
+    }
+
+    fn may(&self, id: &str, art: &str, fallback: Option<&str>) -> Result<bool, String> {
+        self.log("may", format!("{id} {art}"));
+        assert!(
+            (art == "read" || art == "history") && fallback.is_none(),
+            "fake host: may is modelled for read and history only"
+        );
+        let rights = self.rights();
+        let s = self.state.borrow();
+        let store = s.open.as_ref().unwrap_or(&s.store);
+        // `history`, like `read`, on a type of the object in its room; nothing for an object the
+        // identity cannot read
+        Ok(store.objects.get(id).is_some_and(|o| {
+            may(&rights, "read", &o.ty, &o.room) && may(&rights, art, &o.ty, &o.room)
+        }))
     }
 
     fn person_settings(&self) -> Result<String, String> {

@@ -43,16 +43,25 @@ choosing a scheme. A scheme the configuration refers to cannot be deleted.
 
 | Profile | Assigned to | Rights |
 |---|---|---|
-| `colors:reader` | persons | read all schemes, logos and the tenant's configuration |
-| `colors:designer` | persons | `reader`, and create, change and delete custom schemes and logos |
+| `colors:reader` | persons | read all schemes, logos and the tenant's configuration, and the earlier versions (`history`) of the built-in schemes; [`check`](../developer/operations.md#check), and [`preview`](../developer/operations.md#preview) of a signal scheme, which reads its base scheme |
+| `colors:designer` | persons | `reader`, and create, change and delete custom schemes and logos; [`clone`](../developer/operations.md#clone) |
 | `colors:admin` | persons | `designer`, and change the tenant's choice |
 | `colors:keeper` | accounts; only the module's own system account | `admin`, and create and freeze the built-in schemes and create the tenant's configuration |
+
+`preview` of a base scheme needs no profile: it computes the values and findings of a definition
+the caller sends, reads nothing of the tenant but the names and start numbers of the active
+modules, which every account may read, and stores nothing.
 
 `colors:keeper` is not meant to be assigned to anyone. Through it the module's own system account
 creates and freezes the built-in schemes on activation and upgrade
 ([`setup`](../developer/operations.md#setup)); it holds no right on rooms (`base:Room`) and no
 right outside the module's two rooms. Nobody else can change them, not even a tenant
 administrator.
+
+Do not grant `history` on schemes in the room `colors` by other means to anyone who cannot read
+the room: the module tells a built-in scheme by that right, and such an account could take a
+scheme frozen in `colors` for a built-in one
+([what counts as an edition](../developer/operations.md#setup)).
 
 Every account of the tenant needs the values of the chosen scheme. Until the kernel can give
 every account a profile of a mandatory module automatically,

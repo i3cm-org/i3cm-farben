@@ -90,7 +90,7 @@ The shape of the result and the forms of `where` are described in [operations.md
   - Checked are the modules actually active in the tenant, against the checked base scheme.
   - Each pair finding names the two modules, their numbers, the smallest ΔE and the mode and view in which it occurs.
   - A module that names no start number (`start: null`) is left out of the four start-number checks; the result counts such modules (`modulesWithoutStart`). If the source of the module list cannot tell such a module from one with start number 0, `start.same` reports it.
-  - If the list of modules is not available, the four checks are `skipped` rather than passed ([`check`](operations.md#check)).
+  - Without a list from the caller, [`check`](operations.md#check) reads the active modules from the kernel; a module switched off in the tenant does not count, and neither does the kernel itself, which the kernel lists as the module `base` without a start number: it has no place on the color wheel, so it is neither checked nor counted in `modulesWithoutStart` or towards the six modules of `remark`. Only if the kernel cannot give the list are the four checks `skipped` rather than passed.
   - With more than six active modules, the result says in `remark` that color alone may no longer tell them apart and that icon and name do.
 - **Red–yellow–green scale:** checked with every signal scheme, against the paper of the base scheme it is checked with.
   - The lightness of each step is fixed by the module; a signal scheme changes only chroma and hue of the scale ([rules](color-rules.md#red-yellow-green-scale)). On the paper of the built-in base schemes `scale.color` therefore never reports, whatever the signal scheme: over every hue and a chroma of 0.05 to 0.5 the smallest contrast is 3.39:1 on the own surface and 3.66:1 on paper in light mode, 3.75:1 and 4.55:1 in dark mode.
@@ -102,9 +102,10 @@ The shape of the result and the forms of `where` are described in [operations.md
   - A step of the red–yellow–green scale gives a `note` (`clip.scale`), like a shade: it is a derived value whose lightness the module fixes.
   - The paper and the notated text colors give a `warning` too (`clip.text`). A gray that the rule for `muted` or `disabled` found gives only a `note`: the rule picked it among clipped 8-bit candidates for its contrast, so the reduction changes nothing the rule promises. If the rule found no value, the role takes the color `text`, which is not reported again.
 
-## Known gaps
-
-- **Signal scheme without a base scheme:** if no `base` is named, the logic library currently checks a signal scheme against the built-in `standard` scheme. Using the tenant's default instead needs the operation `check` in the runtime component, which is not built yet.
+A signal scheme is checked on the paper of a base scheme: the one the caller names, or else the
+tenant's default base scheme, which the result names in `base` ([`check`](operations.md#check)).
+The logic library on its own, which knows no tenant, falls back to the newest built-in `standard`
+scheme; the operation always passes a base scheme.
 
 ## Built-in schemes
 
