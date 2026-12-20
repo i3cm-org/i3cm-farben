@@ -24,8 +24,15 @@
 //!   the module (`colors`, `colors-builtin`); `update` takes only types the object carries (its
 //!   explicit type or `colors:Scheme` above it, `type.not_attached` otherwise), and for
 //!   `colors:Scheme` only the attributes that type declares (`attribute.unknown`).
-//! - **Values come back in the kernel's forms** ([`kernel_value`]): `Text<"MD">` as
-//!   `{"format", "content"}`, `Decimal` as a string (inside structs too), `Int` as a number.
+//! - **Values are checked and stored as the kernel does** ([`normalize`], after the kernel's
+//!   `values.rs`), by the attribute types read from `i3cm/types/colors.ts` ([`colors_types`]):
+//!   `Int` only as a JSON integer; `Decimal` as a number or a string of digits, at most as many
+//!   places after the point as its scale, stored as a string with the digits as given; `Enum`
+//!   only its values; `Text<"MD">` as a string or `{content, format}` (format `MD` by default),
+//!   stored as `{"format", "content"}`; structs with their required fields and no others, `null`
+//!   fields left out. A wrong value is `value.invalid`, `null` in a required attribute
+//!   `value.required`, a name the type does not declare `attribute.unknown`. `null` in an
+//!   `update` removes the attribute. Not checked: required attributes missing at `create`.
 //! - **References** are checked against [`REFERENCES`], which a test compares with
 //!   `i3cm/types/colors.ts`: the name, the direction (holder type at `from`), the type of the
 //!   target, single or list, and the cardinality of the other end.
@@ -251,14 +258,22 @@ fn list_in(line: &str, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The profiles of `i3cm/module.ts`: qualified name, included profiles, rights.
-pub fn manifest_profiles() -> Vec<(String, Vec<String>, Vec<Right>)> {
-    let manifest = include_str!("../../../i3cm/module.ts");
-    let section = manifest
+/// The section `profiles` of `i3cm/module.ts` without comments.
+pub fn profiles_section() -> String {
+    let manifest = without_comments(include_str!("../../../i3cm/module.ts"));
+    manifest
         .split("export const profiles")
         .nth(1)
         .and_then(|s| s.split("\n];").next())
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// The profiles of `i3cm/module.ts`: qualified name, included profiles, rights (those with
+/// `sign: "+"`), comments ignored; a profile or a right is read from one line.
+pub fn manifest_profiles() -> Vec<(String, Vec<String>, Vec<Right>)> {
+    let section = profiles_section();
+    let section = section.as_str();
     let mut out: Vec<(String, Vec<String>, Vec<Right>)> = Vec::new();
     for line in section.lines() {
         if line.contains("assign:") {
@@ -374,59 +389,398 @@ pub fn is_a(ty: &str, of: &str) -> bool {
         || (of == "base:PersonSettings" && ty == "colors:Settings")
 }
 
-/// `Decimal` attributes and struct fields of the colors types.
-const DECIMALS: [&str; 16] = [
-    "l",
-    "c",
-    "h",
-    "darkL",
-    "darkC",
-    "darkH",
-    "amount",
-    "chroma",
-    "l0",
-    "l1",
-    "cf",
-    "add",
-    "min",
-    "max",
-    "surfaceLight",
-    "surfaceDark",
-];
-/// `Int` attributes.
-const INTS: [&str; 3] = ["format", "edition", "length"];
-
-/// A value as the kernel stores and answers it (`normalize` of the kernel's values): `Text<"MD">`
-/// as `{"format": "MD", "content"}`, also when written as a string; `Decimal` as a string, also
-/// inside structs and when written as a number (the digits as given, as `rust_decimal` keeps
-/// them); `Int` as a number; struct fields that are `null` left out.
-fn kernel_value(name: &str, v: &Value) -> Value {
-    match (name, v) {
-        ("summary", Value::String(c)) => json!({ "format": "MD", "content": c }),
-        (n, Value::Number(x)) if DECIMALS.contains(&n) => json!(x.to_string()),
-        (n, Value::String(t)) if INTS.contains(&n) => {
-            t.parse::<i64>().map_or(v.clone(), |i| json!(i))
-        }
-        (_, Value::Array(a)) => Value::Array(a.iter().map(|x| kernel_value(name, x)).collect()),
-        (_, Value::Object(o)) if name != "summary" => Value::Object(
-            o.iter()
-                .filter(|(_, x)| !x.is_null())
-                .map(|(k, x)| (k.clone(), kernel_value(k, x)))
-                .collect(),
-        ),
-        _ => v.clone(),
-    }
+/// The value type of an attribute or struct field of `i3cm/types/colors.ts`, as the kernel's
+/// catalog has it (references are links, not attributes, and are not listed).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Vt {
+    Str,
+    Bool,
+    Int,
+    /// `Decimal<precision, scale>`: the scale
+    Dec(u32),
+    Enum(Vec<String>),
+    /// `Text<formats>`: the allowed formats, the first the default
+    Text(Vec<String>),
+    Struct(Vec<Field>),
 }
 
-/// The attributes of a write as the kernel stores them; `null` means absent.
-pub(crate) fn stored(attrs: &Value) -> Map<String, Value> {
-    attrs
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter(|(_, v)| !v.is_null())
-        .map(|(k, v)| (k.clone(), kernel_value(k, v)))
+/// An attribute of a type or a field of a struct.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Field {
+    pub name: String,
+    pub required: bool,
+    pub list: bool,
+    pub vt: Vt,
+}
+
+/// A class of `i3cm/types/colors.ts`: qualified name, qualified supertype, attributes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TypeDef {
+    pub name: String,
+    pub parent: Option<String>,
+    pub fields: Vec<Field>,
+}
+
+/// `text` without `/* … */` and `// …` comments.
+pub fn without_comments(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        let block = rest.find("/*");
+        let line = rest.find("//");
+        match (block, line) {
+            (Some(b), l) if l.is_none_or(|l| b < l) => {
+                out.push_str(&rest[..b]);
+                rest = rest[b..].find("*/").map_or("", |e| &rest[b + e + 2..]);
+            }
+            (_, Some(l)) => {
+                out.push_str(&rest[..l]);
+                rest = rest[l..].find('\n').map_or("", |e| &rest[l + e..]);
+            }
+            _ => {
+                out.push_str(rest);
+                rest = "";
+            }
+        }
+    }
+    out
+}
+
+/// `text` split at `sep` outside braces.
+fn split_top(text: &str, sep: char) -> Vec<String> {
+    let (mut out, mut cur, mut depth) = (Vec::new(), String::new(), 0i32);
+    for ch in text.chars() {
+        match ch {
+            '{' => depth += 1,
+            '}' => depth -= 1,
+            _ => {}
+        }
+        if ch == sep && depth == 0 {
+            out.push(std::mem::take(&mut cur));
+        } else {
+            cur.push(ch);
+        }
+    }
+    out.push(cur);
+    out.into_iter()
+        .map(|x| x.trim().to_string())
+        .filter(|x| !x.is_empty())
         .collect()
+}
+
+/// The quoted strings in `text`.
+fn quoted(text: &str) -> Vec<String> {
+    text.split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_string)
+        .collect()
+}
+
+/// The value type of a type expression; `None` for a reference. Panics on an unknown form, so a
+/// new kind of attribute in `colors.ts` is noticed here.
+fn value_type(expr: &str) -> Option<Vt> {
+    let e = expr.trim();
+    Some(match e {
+        "string" => Vt::Str,
+        "boolean" => Vt::Bool,
+        "Int" => Vt::Int,
+        _ if e.starts_with("Ref<") => return None,
+        _ if e.starts_with("Decimal<") => {
+            let inner = e["Decimal<".len()..].trim_end_matches('>');
+            let scale = inner.split(',').nth(1).expect("Decimal<p,s>").trim();
+            Vt::Dec(scale.parse().expect("scale"))
+        }
+        _ if e.starts_with("Enum<") => Vt::Enum(quoted(e)),
+        _ if e.starts_with("Text<") => Vt::Text(quoted(e)),
+        _ if e.starts_with("Struct<{") && e.ends_with("}>") => {
+            let inner = &e["Struct<{".len()..e.len() - 2];
+            Vt::Struct(
+                split_top(inner, ';')
+                    .iter()
+                    .filter_map(|f| field(f))
+                    .collect(),
+            )
+        }
+        _ => panic!("fake: unknown value type in colors.ts: {e}"),
+    })
+}
+
+/// An attribute or struct field `@decorators name!: Type` / `name?: Type[]`; `None` for a
+/// reference.
+fn field(stmt: &str) -> Option<Field> {
+    let words: Vec<&str> = stmt.split_whitespace().collect();
+    let start = words.iter().position(|w| !w.starts_with('@'))?;
+    let stmt = words[start..].join(" ");
+    let (name, ty) = stmt.split_once(':').expect("name: Type");
+    let required = !name.ends_with('?');
+    let name = name.trim_end_matches(['!', '?']).trim().to_string();
+    let ty = ty.trim();
+    let (list, ty) = match ty.strip_suffix("[]") {
+        Some(t) => (true, t),
+        None => (false, ty),
+    };
+    Some(Field {
+        name,
+        required,
+        list,
+        vt: value_type(ty)?,
+    })
+}
+
+/// The classes of `i3cm/types/colors.ts` with their attributes.
+pub fn colors_types() -> &'static [TypeDef] {
+    static TYPES: std::sync::OnceLock<Vec<TypeDef>> = std::sync::OnceLock::new();
+    TYPES.get_or_init(|| {
+        let text = without_comments(include_str!("../../../i3cm/types/colors.ts"));
+        let mut out = Vec::new();
+        for part in text.split("export ").skip(1) {
+            let Some(head) = part.split('{').next().filter(|h| h.contains("class ")) else {
+                continue;
+            };
+            let words: Vec<&str> = head.split_whitespace().collect();
+            let at = words.iter().position(|w| *w == "class").expect("class");
+            let name = words[at + 1];
+            let parent = words
+                .iter()
+                .position(|w| *w == "extends")
+                .map(|i| words[i + 1]);
+            let body_start = part.find('{').expect("body") + 1;
+            let mut depth = 1;
+            let mut end = body_start;
+            for (i, ch) in part[body_start..].char_indices() {
+                match ch {
+                    '{' => depth += 1,
+                    '}' => depth -= 1,
+                    _ => {}
+                }
+                if depth == 0 {
+                    end = body_start + i;
+                    break;
+                }
+            }
+            let qualify = |n: &str| match n {
+                "ModuleConfig" | "PersonSettings" => format!("base:{n}"),
+                _ => format!("colors:{n}"),
+            };
+            out.push(TypeDef {
+                name: qualify(name),
+                parent: parent.map(qualify),
+                fields: split_top(&part[body_start..end], ';')
+                    .iter()
+                    .filter_map(|f| field(f))
+                    .collect(),
+            });
+        }
+        out
+    })
+}
+
+/// The attributes of type `ty` with those of its supertypes; `None` for a type `colors.ts` does
+/// not declare.
+fn attributes_of(ty: &str) -> Option<Vec<&'static Field>> {
+    let mut t = colors_types().iter().find(|d| d.name == ty)?;
+    let mut out: Vec<&Field> = t.fields.iter().collect();
+    while let Some(p) = &t.parent {
+        let Some(d) = colors_types().iter().find(|d| &d.name == p) else {
+            break;
+        };
+        out.extend(d.fields.iter());
+        t = d;
+    }
+    Some(out)
+}
+
+fn value_invalid(attr: &str, why: &str) -> String {
+    kernel_error(
+        "value.invalid",
+        400,
+        json!({ "attribute": attr, "reason": why }),
+    )
+}
+
+/// A decimal as `rust_decimal` reads and prints it: an optional sign, digits, an optional point
+/// with digits; no exponent. The digits after the point are kept as given.
+fn decimal(text: &str) -> Option<(String, u32)> {
+    let (sign, digits) = match text.strip_prefix('-') {
+        Some(d) => ("-", d),
+        None => ("", text.strip_prefix('+').unwrap_or(text)),
+    };
+    let (int, frac) = match digits.split_once('.') {
+        Some((i, f)) => (i, Some(f)),
+        None => (digits, None),
+    };
+    let all = |x: &str| x.chars().all(|c| c.is_ascii_digit());
+    if !all(int)
+        || frac.is_some_and(|f| f.is_empty() || !all(f))
+        || (int.is_empty() && frac.is_none())
+    {
+        return None;
+    }
+    let int = int.trim_start_matches('0');
+    let int = if int.is_empty() { "0" } else { int };
+    Some(match frac {
+        Some(f) => (format!("{sign}{int}.{f}"), f.len() as u32),
+        None => (format!("{sign}{int}"), 0),
+    })
+}
+
+/// One value as the kernel's `normalize` (v0.12.8 `values.rs`) takes and stores it, or its
+/// `value.invalid`.
+pub fn normalize(vt: &Vt, attr: &str, v: &Value) -> Result<Value, String> {
+    let s = || {
+        v.as_str()
+            .ok_or_else(|| value_invalid(attr, "string expected"))
+    };
+    Ok(match vt {
+        Vt::Str => json!(s()?),
+        Vt::Bool => json!(
+            v.as_bool()
+                .ok_or_else(|| value_invalid(attr, "boolean expected"))?
+        ),
+        Vt::Int => json!(
+            v.as_i64()
+                .ok_or_else(|| value_invalid(attr, "integer expected"))?
+        ),
+        Vt::Dec(scale) => {
+            let text = match v {
+                Value::String(t) => t.clone(),
+                Value::Number(n) => n.to_string(),
+                _ => return Err(value_invalid(attr, "decimal expected")),
+            };
+            let (d, places) =
+                decimal(&text).ok_or_else(|| value_invalid(attr, "decimal expected"))?;
+            if places > *scale {
+                return Err(value_invalid(attr, "too many decimal places"));
+            }
+            json!(d)
+        }
+        Vt::Text(formats) => {
+            let (format, content) = match v {
+                Value::String(c) => (formats[0].clone(), c.clone()),
+                Value::Object(o) => (
+                    o.get("format")
+                        .and_then(Value::as_str)
+                        .unwrap_or(&formats[0])
+                        .to_string(),
+                    o.get("content")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| value_invalid(attr, "content missing"))?
+                        .to_string(),
+                ),
+                _ => return Err(value_invalid(attr, "text expected")),
+            };
+            if !formats.contains(&format) {
+                return Err(value_invalid(attr, "text format not allowed"));
+            }
+            json!({ "format": format, "content": content })
+        }
+        Vt::Enum(values) => {
+            let x = s()?;
+            if !values.iter().any(|e| e == x) {
+                return Err(value_invalid(attr, "value not in enum"));
+            }
+            json!(x)
+        }
+        Vt::Struct(fields) => {
+            let o = v
+                .as_object()
+                .ok_or_else(|| value_invalid(attr, "object expected"))?;
+            let mut out = Map::new();
+            for f in fields {
+                match o.get(&f.name) {
+                    Some(x) if !x.is_null() => {
+                        out.insert(
+                            f.name.clone(),
+                            normalize(&f.vt, &format!("{attr}.{}", f.name), x)?,
+                        );
+                    }
+                    _ if f.required => {
+                        return Err(kernel_error(
+                            "value.invalid",
+                            400,
+                            json!({
+                                "attribute": attr, "reason": "struct field missing", "field": f.name
+                            }),
+                        ));
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(k) = o.keys().find(|k| !fields.iter().any(|f| &f.name == *k)) {
+                return Err(kernel_error(
+                    "value.invalid",
+                    400,
+                    json!({ "attribute": attr, "reason": "unknown struct field", "field": k }),
+                ));
+            }
+            Value::Object(out)
+        }
+    })
+}
+
+/// The value of attribute `a` as the kernel stores it (`to_val`): `None` for `null` (absent),
+/// `value.required` for `null` in a required attribute, a list element by element.
+fn attribute_value(a: &Field, v: &Value) -> Result<Option<Value>, String> {
+    if v.is_null() {
+        if a.required {
+            return Err(kernel_error(
+                "value.required",
+                400,
+                json!({ "attribute": a.name }),
+            ));
+        }
+        return Ok(None);
+    }
+    if a.list {
+        let items = v
+            .as_array()
+            .ok_or_else(|| value_invalid(&a.name, "list expected"))?;
+        return items
+            .iter()
+            .map(|x| normalize(&a.vt, &a.name, x))
+            .collect::<Result<Vec<_>, _>>()
+            .map(|l| Some(Value::Array(l)));
+    }
+    normalize(&a.vt, &a.name, v).map(Some)
+}
+
+/// The attributes of a write on an object of type `ty` as the kernel stores them: per attribute
+/// its value, `None` to remove it. `attribute.unknown` for a name neither the type nor a
+/// supertype declares (`named`: the type the write names). A type `colors.ts` does not declare
+/// is taken as given.
+fn write_values(
+    ty: &str,
+    named: &str,
+    attrs: &Value,
+) -> Result<Vec<(String, Option<Value>)>, String> {
+    let fields = attributes_of(ty);
+    let mut out = Vec::new();
+    for (k, v) in attrs.as_object().into_iter().flatten() {
+        let value = match &fields {
+            None => (!v.is_null()).then(|| v.clone()),
+            Some(fs) => {
+                let a = fs.iter().find(|f| &f.name == k).ok_or_else(|| {
+                    kernel_error(
+                        "attribute.unknown",
+                        400,
+                        json!({ "type": named, "attribute": k }),
+                    )
+                })?;
+                attribute_value(a, v)?
+            }
+        };
+        out.push((k.clone(), value));
+    }
+    Ok(out)
+}
+
+/// The attributes of a new object as the kernel stores them; `null` means absent.
+pub(crate) fn stored(ty: &str, attrs: &Value) -> Result<Map<String, Value>, String> {
+    Ok(write_values(ty, ty, attrs)?
+        .into_iter()
+        .filter_map(|(k, v)| v.map(|v| (k, v)))
+        .collect())
 }
 
 fn kernel_error(id: &str, status: u16, params: Value) -> String {
@@ -653,12 +1007,35 @@ impl Fake {
             Obj {
                 ty: ty.into(),
                 room: room.into(),
-                attrs: stored(&attrs),
+                attrs: stored(ty, &attrs)
+                    .unwrap_or_else(|e| panic!("fake: put of invalid values: {e}")),
                 links: BTreeMap::new(),
                 frozen,
                 version,
             },
         );
+        id
+    }
+
+    /// Puts an object into the tenant as given (`null` left out), without the kernel's value
+    /// checks: for states a write through the kernel could not reach, such as a scheme of a newer
+    /// catalog.
+    pub fn put_raw(&self, ty: &str, room: &str, attrs: Value) -> String {
+        let id = self.put(ty, room, json!({}), false);
+        let raw: Map<String, Value> = attrs
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(_, v)| !v.is_null())
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        self.state
+            .borrow_mut()
+            .store
+            .objects
+            .get_mut(&id)
+            .expect("object")
+            .attrs = raw;
         id
     }
 
@@ -774,13 +1151,14 @@ impl Fake {
                     if !may(&rights, "create", &ty, &room) {
                         return Err(denied("create", &room));
                     }
+                    let attrs = stored(&ty, &attrs)?;
                     let id = s.new_id();
                     s.objects.insert(
                         id.clone(),
                         Obj {
                             ty,
                             room,
-                            attrs: stored(&attrs),
+                            attrs,
                             links: BTreeMap::new(),
                             frozen: false,
                             version: txn,
@@ -857,11 +1235,16 @@ impl Fake {
                             }
                         }
                     }
+                    let mut values = Vec::new();
+                    for (t, attrs) in op["types"].as_object().into_iter().flatten() {
+                        values.extend(write_values(&ty, t, attrs)?);
+                    }
                     let o = s.objects.get_mut(&id).expect("object");
-                    for attrs in op["types"].as_object().into_iter().flat_map(|t| t.values()) {
-                        for (k, v) in attrs.as_object().into_iter().flatten() {
-                            o.attrs.insert(k.clone(), kernel_value(k, v));
-                        }
+                    for (k, v) in values {
+                        match v {
+                            Some(v) => o.attrs.insert(k, v),
+                            None => o.attrs.remove(&k),
+                        };
                     }
                     o.version = txn;
                     written.push(id);

@@ -319,7 +319,7 @@ fn a_clone_keeps_its_values_and_origin() {
     let version = obj(&f, &clone).version;
     run_setup(&f, "upgrade", &test_package()).unwrap();
     let o = obj(&f, &clone);
-    assert_eq!(o.attrs, crate::fake::stored(&attrs));
+    assert_eq!(o.attrs, crate::fake::stored(&ty, &attrs).unwrap());
     assert_eq!(o.version, version);
     assert_eq!(o.links["colors:Scheme.origin"], [first]);
 }
@@ -1064,6 +1064,189 @@ fn host_functions_the_flows_do_not_use_are_not_modelled() {
 
 /// The references of the fake are those of `i3cm/types/colors.ts`: name, holder, target, list,
 /// required, and the cardinality of the opposite end.
+/// The fake checks values by the attribute types it reads from `i3cm/types/colors.ts`: every
+/// `Decimal`, `Int`, `Enum`, `Text`, `boolean` and `Struct` there is read, and the names of the
+/// decimal, integer and text attributes and fields are the known ones.
+#[test]
+fn the_fake_reads_the_value_types_of_colors_ts() {
+    use crate::fake::{Field, Vt, colors_types};
+    let body = crate::fake::without_comments(include_str!("../../../i3cm/types/colors.ts"));
+    fn walk<'a>(fields: &'a [Field], out: &mut Vec<(&'a str, &'a Vt)>) {
+        for f in fields {
+            out.push((&f.name, &f.vt));
+            if let Vt::Struct(inner) = &f.vt {
+                walk(inner, out);
+            }
+        }
+    }
+    let mut all = Vec::new();
+    for t in colors_types() {
+        walk(&t.fields, &mut all);
+    }
+    let count = |p: fn(&Vt) -> bool| all.iter().filter(|(_, v)| p(v)).count();
+    assert_eq!(
+        count(|v| matches!(v, Vt::Dec(_))),
+        body.matches("Decimal<").count()
+    );
+    assert_eq!(
+        count(|v| matches!(v, Vt::Int)),
+        body.matches(": Int;").count()
+    );
+    assert_eq!(
+        count(|v| matches!(v, Vt::Enum(_))),
+        body.matches("Enum<").count()
+    );
+    assert_eq!(
+        count(|v| matches!(v, Vt::Text(_))),
+        body.matches("Text<").count()
+    );
+    assert_eq!(
+        count(|v| matches!(v, Vt::Bool)),
+        body.matches(": boolean").count()
+    );
+    assert_eq!(
+        count(|v| matches!(v, Vt::Struct(_))),
+        body.matches("Struct<").count()
+    );
+    let names = |p: fn(&Vt) -> bool| {
+        let mut n: Vec<&str> = all.iter().filter(|(_, v)| p(v)).map(|(n, _)| *n).collect();
+        n.sort();
+        n.dedup();
+        n
+    };
+    let mut decimals = vec![
+        "l",
+        "c",
+        "h",
+        "darkL",
+        "darkC",
+        "darkH",
+        "amount",
+        "chroma",
+        "l0",
+        "l1",
+        "cf",
+        "add",
+        "min",
+        "max",
+        "surfaceLight",
+        "surfaceDark",
+    ];
+    decimals.sort();
+    assert_eq!(names(|v| matches!(v, Vt::Dec(_))), decimals);
+    assert_eq!(
+        names(|v| matches!(v, Vt::Int)),
+        ["edition", "format", "length"]
+    );
+    assert_eq!(names(|v| matches!(v, Vt::Text(_))), ["summary"]);
+    let scales: Vec<(&str, u32)> = all
+        .iter()
+        .filter_map(|(n, v)| match v {
+            Vt::Dec(s) if ["h", "darkH", "surfaceLight", "surfaceDark"].contains(n) => {
+                Some((*n, *s))
+            }
+            Vt::Dec(s) => {
+                assert_eq!(*s, 5, "{n}");
+                None
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(scales.iter().all(|(_, s)| *s == 2), "{scales:?}");
+    let names_of = |t: &str| -> Vec<String> {
+        colors_types()
+            .iter()
+            .find(|d| d.name == t)
+            .unwrap()
+            .fields
+            .iter()
+            .map(|f| f.name.clone())
+            .collect()
+    };
+    assert_eq!(
+        names_of("colors:Scheme"),
+        [
+            "key",
+            "family",
+            "title",
+            "summary",
+            "colorModel",
+            "derivation",
+            "format",
+            "builtin",
+            "edition"
+        ]
+    );
+    assert_eq!(
+        names_of("colors:SignalScheme"),
+        ["classes", "darkRule", "surfaceLight", "surfaceDark"]
+    );
+}
+
+/// The fake answers values as the kernel's `normalize` does.
+#[test]
+fn the_fake_normalizes_values_as_the_kernel() {
+    use crate::fake::{Vt, normalize};
+    let ok = |vt: &Vt, v: Value| normalize(vt, "x", &v).unwrap();
+    let reason = |vt: &Vt, v: Value| {
+        let e: Value = serde_json::from_str(&normalize(vt, "x", &v).unwrap_err()).unwrap();
+        assert_eq!(e["error_id"], "value.invalid");
+        e["params"]["reason"].as_str().unwrap().to_string()
+    };
+    assert_eq!(ok(&Vt::Int, json!(5)), json!(5));
+    assert_eq!(reason(&Vt::Int, json!("5")), "integer expected");
+    assert_eq!(reason(&Vt::Int, json!(5.0)), "integer expected");
+    let d = Vt::Dec(5);
+    assert_eq!(ok(&d, json!(0.67176)), json!("0.67176"));
+    assert_eq!(ok(&d, json!("0.50")), json!("0.50"));
+    assert_eq!(ok(&d, json!(".5")), json!("0.5"));
+    assert_eq!(ok(&d, json!(1)), json!("1"));
+    assert_eq!(reason(&d, json!(0.671764321)), "too many decimal places");
+    assert_eq!(
+        reason(&Vt::Dec(2), json!("25.125")),
+        "too many decimal places"
+    );
+    assert_eq!(reason(&d, json!("abc")), "decimal expected");
+    assert_eq!(reason(&d, json!(true)), "decimal expected");
+    let e = Vt::Enum(vec!["light".into(), "dark".into()]);
+    assert_eq!(ok(&e, json!("dark")), json!("dark"));
+    assert_eq!(reason(&e, json!("grey")), "value not in enum");
+    let t = Vt::Text(vec!["MD".into()]);
+    let md = json!({ "format": "MD", "content": "x" });
+    assert_eq!(ok(&t, json!("x")), md);
+    assert_eq!(ok(&t, json!({ "content": "x" })), md);
+    assert_eq!(ok(&t, md.clone()), md);
+    assert_eq!(
+        reason(&t, json!({ "format": "HTML", "content": "x" })),
+        "text format not allowed"
+    );
+    assert_eq!(reason(&t, json!({ "format": "MD" })), "content missing");
+    let s = Vt::Struct(vec![
+        crate::fake::Field {
+            name: "l".into(),
+            required: true,
+            list: false,
+            vt: Vt::Dec(5),
+        },
+        crate::fake::Field {
+            name: "darkL".into(),
+            required: false,
+            list: false,
+            vt: Vt::Dec(5),
+        },
+    ]);
+    assert_eq!(
+        ok(&s, json!({ "l": 0.5, "darkL": null })),
+        json!({ "l": "0.5" })
+    );
+    assert_eq!(reason(&s, json!({ "darkL": 0.5 })), "struct field missing");
+    assert_eq!(reason(&s, json!({ "l": null })), "struct field missing");
+    assert_eq!(
+        reason(&s, json!({ "l": 0.5, "foo": 1 })),
+        "unknown struct field"
+    );
+}
+
 #[test]
 fn the_fake_knows_the_references_of_the_types() {
     let source = include_str!("../../../i3cm/types/colors.ts");
@@ -1125,6 +1308,39 @@ fn the_fake_knows_the_references_of_the_types() {
         assert!(REFERENCES.iter().any(|r| r.0 == reference), "{reference}");
     }
     assert!(REFERENCES.iter().any(|r| r.0 == LINK_SUPERSEDES));
+}
+
+/// The guard test below rests on the line parser of the fake: it must have read every profile and
+/// every right of the manifest, each right whole, and every `includes` must name a profile it read.
+#[test]
+fn the_manifest_parser_reads_every_profile_and_right() {
+    let section = crate::fake::profiles_section();
+    let profiles = crate::fake::manifest_profiles();
+    assert_eq!(profiles.len(), section.matches("assign:").count());
+    let parsed: usize = profiles.iter().map(|(_, _, r)| r.len()).sum();
+    let plus = section.matches("sign: \"+\"").count();
+    assert_eq!(parsed, plus, "rights with sign +");
+    // `assign:` contains `sign:`
+    let signs = section.matches("sign:").count() - section.matches("assign:").count();
+    assert_eq!(
+        signs,
+        plus + section.matches("sign: \"-\"").count(),
+        "every sign is + or -"
+    );
+    for (name, includes, rights) in &profiles {
+        for r in rights {
+            assert!(
+                !r.arts.is_empty() && !r.types.is_empty() && !r.room.is_empty(),
+                "{name}: a right not read whole: {r:?}"
+            );
+        }
+        for i in includes {
+            assert!(
+                profiles.iter().any(|(n, ..)| n == i),
+                "{name} includes {i}, which was not read"
+            );
+        }
+    }
 }
 
 /// The module tells that a scheme lies in `colors-builtin` by `may(id, "history")` when a view

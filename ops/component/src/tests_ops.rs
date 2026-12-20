@@ -368,7 +368,8 @@ fn check_refuses_an_unknown_format() {
         attrs["edition"] = json!(0);
         attrs["newAttribute"] = json!(true);
         attrs.as_object_mut().unwrap().remove("colors");
-        let x = f.put(&ty, ROOM_CUSTOM, attrs, false);
+        // a scheme of a newer catalog, which this version's types would refuse
+        let x = f.put_raw(&ty, ROOM_CUSTOM, attrs);
         let e = run(&f, READER, "check", json!({ "scheme": x })).unwrap_err();
         assert_eq!(e["error_id"], "colors.format");
         assert_eq!(e["params"]["field"], "format");
@@ -1020,7 +1021,8 @@ fn an_unreadable_stored_scheme_names_the_object() {
     let (ty, mut attrs) = setup::attributes(&builtin("standard"));
     attrs["key"] = json!("broken");
     attrs["colors"] = json!("none");
-    let broken = f.put(&ty, ROOM_CUSTOM, attrs, false);
+    // a state the kernel's types would refuse on a write
+    let broken = f.put_raw(&ty, ROOM_CUSTOM, attrs);
     let e = run(&f, READER, "check", json!({ "scheme": broken })).unwrap_err();
     assert_eq!(e["error_id"], "colors.kernel_answer");
     assert_eq!(e["params"]["function"], "get");
@@ -1243,16 +1245,21 @@ fn a_partial_list_of_rooms_counts_as_complete() {
     assert_eq!(before, after, "rooms named: may is not asked");
 }
 
-/// `check` without `base` asks the kernel for the room of one edition only: family and edition
-/// are read from the attributes first, the newest is asked first.
+/// `check` without `base` asks the kernel for the room of the default once and, in the search for
+/// the newest edition, of one edition only: family and edition are read from the attributes
+/// first, the newest is asked first, the older one not at all.
 #[test]
 fn the_newest_edition_is_asked_for_first() {
     let f = tenant();
     let signal = id(&f, ROOM_BUILTIN, "signal-standard-2");
     let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+    let (ty, mut attrs) = setup::attributes(&builtin("standard"));
+    attrs["key"] = json!("standard-2");
+    attrs["edition"] = json!(2);
+    let std2 = f.put(&ty, ROOM_BUILTIN, attrs, true);
     let before = f.calls().iter().filter(|c| c.function == "may").count();
     let out = run(&f, READER, "check", json!({ "scheme": signal })).unwrap();
-    assert_eq!(out["base"]["id"], json!(std1));
+    assert_eq!(out["base"]["id"], json!(std2));
     let asked: Vec<String> = f
         .calls()
         .iter()
@@ -1260,6 +1267,42 @@ fn the_newest_edition_is_asked_for_first() {
         .skip(before)
         .map(|c| c.arg.clone())
         .collect();
-    assert!(!asked.is_empty());
-    assert!(asked.iter().all(|a| a.starts_with(&std1)), "{asked:?}");
+    assert_eq!(
+        asked,
+        [format!("{std1} history"), format!("{std2} history")],
+        "the default, then only the newest edition"
+    );
+}
+
+/// A frozen object with `builtin: true` whose family or edition cannot be read is passed over by
+/// `check` and `preview` (it is no candidate of the family), where `setup` stops with
+/// `colors.kernel_answer`. Pinned as it is; documented in operations.md.
+#[test]
+fn a_malformed_frozen_built_in_object_is_passed_over_by_check() {
+    let f = tenant();
+    let signal = id(&f, ROOM_BUILTIN, "signal-standard-2");
+    let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+    let (ty, mut attrs) = setup::attributes(&builtin("standard"));
+    attrs["key"] = json!("standard-3");
+    attrs["edition"] = json!(3);
+    let no_family = f.put(&ty, ROOM_BUILTIN, attrs.clone(), true);
+    f.state
+        .borrow_mut()
+        .store
+        .objects
+        .get_mut(&no_family)
+        .unwrap()
+        .attrs
+        .remove("family");
+    let out = run(&f, READER, "check", json!({ "scheme": signal })).unwrap();
+    assert_eq!(out["base"]["id"], json!(std1));
+    assert!(
+        !f.calls()
+            .iter()
+            .any(|c| c.function == "may" && c.arg.starts_with(&no_family)),
+        "not asked for: no candidate"
+    );
+    let err =
+        crate::setup::setup(&f.as_(CARRIER), &activate(), colors_logic::builtin()).unwrap_err();
+    assert!(err.contains("colors.kernel_answer"), "{err}");
 }
