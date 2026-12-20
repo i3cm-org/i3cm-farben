@@ -1,6 +1,6 @@
 # i3cm-farben
 
-**Status.** Implemented so far: the pure logic library, the crate `colors-logic`. It resolves schemes to final values, checks them, validates their structure, clones them and determines the effective choice, with reference tests for every computed value. The TypeScript types of its results are checked against its snapshots. The declarative module part is in place and checked with the kernel's `typecat`: the types, the manifest with start number, rooms, profiles, pages, operations and hooks, the view `schemes`, and English and German texts. The runtime component (WebAssembly, crate `colors-component`) runs the lifecycle hook `setup` (on activation and upgrade it creates and freezes the built-in schemes and creates the tenant's configuration) and the operations `check`, `preview` and `clone`, which work only as the caller: `check` reads the active modules and the tenant's default base scheme itself. The operation `resolve`, the hooks on saving and the content of the pages follow. See [Building](#building).
+**Status.** Implemented so far: the pure logic library, the crate `colors-logic`. It resolves schemes to final values, checks them, validates their structure, clones them and determines the effective choice, with reference tests for every computed value. The TypeScript types of its results are checked against its snapshots. The declarative module part is in place and checked with the kernel's `typecat`: the types, the manifest with start number, rooms, profiles, pages, operations and hooks, the view `schemes`, and English and German texts. The runtime component (WebAssembly, crate `colors-component`) runs the lifecycle hook `setup` (on activation and upgrade it creates and freezes the built-in schemes and creates the tenant's configuration) the operations `check`, `preview` and `clone`, which work only as the caller: `check` reads the active modules and the tenant's default base scheme itself; and the data source `resolve`, which gives every account the final values of the scheme that applies to it, with an `etag` for the answer `unchanged`. The hooks on saving and the content of the pages follow. See [Building](#building).
 
 **i3cm brings agentic work to systems of record.** AI agents are fast, flexible and productive. Business software has to be traceable, true to its data and reliable. i3cm joins the two. Every change is a transaction and creates a new version, nothing is overwritten, and every state can be traced and restored. That makes it safe to let agents work directly on the data a business depends on. The same base scales from one person's knowledge store to replacing an ERP.
 
@@ -53,7 +53,9 @@ against the kernel's WIT world `i3cm:module@0.12.0` in [`ops/wit/`](ops/wit) (pi
 checksum; CI compares it with the kernel tag):
 `cargo build --release --target wasm32-wasip2 -p colors-component` gives
 `target/wasm32-wasip2/release/colors_component.wasm`, which the package carries as its module code.
-`cargo test -p colors-component` runs its flows natively against a fake kernel;
+`cargo test -p colors-component` runs its flows natively against a fake kernel, and pins the
+form of a whole `resolve` result in [`ops/component/tests/snapshot/`](ops/component/tests/snapshot),
+which the TypeScript type check reads too;
 `--features test-package` adds a second edition of `standard` to the built-in schemes, for
 runtime tests of upgrades on throwaway tenants only; it is never released, CI never packs with
 it, and `setup` answers `"testPackage": true` with it. A tenant that has seen a test package keeps
@@ -67,7 +69,7 @@ against kernel 0.12.7 (`node tools/typecat/typecat.mjs check types --module <thi
 checkout of the kernel; see the kernel's
 [module repos](https://github.com/i3cm-org/i3cm-base/blob/main/docs/developer/modules.md#building-against-the-kernel)).
 The server's own catalog check needs an `i3cm-server` binary (`--server`) and does not run in
-CI. The operation `resolve`, the hooks on saving and the content of the pages follow;
+CI. The hooks on saving and the content of the pages follow;
 the pages under [docs/](docs/README.md) describe the module as specified, including these parts.
 
 ## Documentation

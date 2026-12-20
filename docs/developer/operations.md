@@ -24,10 +24,10 @@ rules, text rows and signal classes by their name (`shadeRules.muchLighter.amoun
 `dataSource` operations only read data. They return a result and write nothing; the kernel runs
 them on a read-only handle, also when another module calls them with `call-data`.
 
-**Built so far:** the WebAssembly component with [`check`](#check), [`preview`](#preview),
-[`clone`](#clone), the lifecycle hook [`setup`](#setup) and the [error form](#error-form).
-`resolve` and the hooks `validate` and `checkChoice` follow; their computations are in the logic
-crate already.
+**Built so far:** the WebAssembly component with [`resolve`](#resolve), [`check`](#check),
+[`preview`](#preview), [`clone`](#clone), the lifecycle hook [`setup`](#setup) and the
+[error form](#error-form). The hooks `validate` and `checkChoice` follow; their computations are in
+the logic crate already.
 
 `check`, `preview` and `clone` work only as the caller: they read what the caller may read and
 `clone` writes with the caller's rights. None of them acts as the module's system account. What
@@ -39,6 +39,11 @@ account may read) and needs no profile; creating the copy of `clone` needs `colo
 back unchanged (`object.not_found` for a scheme the caller may not read, `rights.denied` for a
 create the caller may not make). An id the kernel cannot read as an id at all gives its
 `object.bad_id`.
+
+`resolve` is the one operation that also reads as the module's system account: it reads the
+person's settings and the schemes named in its parameters as the caller, and the tenant's
+configuration and the schemes chosen there as the system account, so that every account gets the
+values of the scheme that applies to it ([`resolve`](#resolve)).
 
 Errors come in a fixed order in `check` and `preview`: first the scheme (reading it, its
 `format`, its values), then `modules`, then `base`.
@@ -57,10 +62,9 @@ Changing a scheme is an ordinary kernel `update`. There is no separate operation
 separate "recompute" either: derived values are never stored
 ([decision 0009](../decisions/0009-colors-computed-on-the-server.md)).
 
-**Open question:** whether a `dataSource` operation may read as the module's system account is
-not yet confirmed with the kernel. If it may not, `resolve` without parameters fails for persons
-without the profile `colors:reader` with `colors.no_access`, and the frame keeps its fallback
-look, until the kernel can give every account a profile of a mandatory module
+A `dataSource` operation may act as the module's system account when the manifest lists it in
+`impersonates`; the kernel keeps that handle read-only, like the caller's. `resolve` reads as the
+system account this way until the kernel can give every account a profile of a mandatory module
 ([decision 0011](../decisions/0011-rights-and-reading-on-behalf.md)).
 
 ## `resolve`
@@ -68,9 +72,40 @@ look, until the kernel can give every account a profile of a mandatory module
 | Call | Result |
 |---|---|
 | without parameters | resolves the caller's effective choice (see [tenant-admin/README.md](../tenant-admin/README.md#effective-choice)) |
-| with `base` and/or `signal` | resolves exactly these schemes, if the caller may read them; with `base` alone, together with the tenant's signal scheme; with `signal` alone, on the paper of the tenant's default base scheme |
+| with `base` and/or `signal` | resolves exactly these schemes, if the caller may read them; with `base` alone, together with the tenant's signal scheme; with `signal` alone, on the paper of the caller's effective base scheme |
 | with `person: false` | ignores the person's settings and uses the tenant default (`person` defaults to `true`) |
 | with `etag` | if the caller's last result is still valid, answers only `{ "etag": "…", "unchanged": true }` without computing |
+
+All parameters are optional; `null` counts as not given. `base` and `signal` are ids, `person` is
+`true` or `false`, `etag` is the text of an earlier result. A parameter of another kind, a `base`
+that names no base scheme and a `signal` that names no signal scheme give `colors.params`.
+
+Who reads what, in this order:
+
+1. **The person's settings**, with the caller's own access, before anything else: `mode`,
+   `highContrast` and the chosen `scheme`
+   ([`colors:Settings`](types.md#colorssettings-choice-of-a-person)). The system account does not
+   reach a person's own room. An agent, a drone or the system account has no settings, nor has
+   code that does not run in a request of the person (the kernel's `settings.not_person` and
+   `settings.not_requested`): for them the tenant's default applies, and `mode` is `system`.
+   `person: false` skips this step.
+2. **Schemes named in `base` and `signal`**, with the caller's access: a scheme the caller may not
+   read gives the kernel's `object.not_found`. A named scheme is used as it is, also an older
+   edition of a built-in scheme.
+3. **The tenant's choice**, as the module's system account: the configuration and the schemes it
+   and the person chose, for the [effective choice](../tenant-admin/README.md#effective-choice)
+   and the tenant's signal scheme. A reference whose scheme the system account cannot read
+   (deleted, moved out of the module's rooms, hidden) counts as ended: a person's choice then gives
+   way to the default, and a tenant default that cannot be read to the newest edition of
+   `standard`. A reference to an older edition of a built-in scheme resolves to the newest edition
+   of its family ([decision 0018](../decisions/0018-families-and-editions.md)); a custom scheme
+   never counts as an edition, whatever its key or family.
+4. **The logo**, with the caller's access: the logo of the resolved base scheme, else the logo of
+   the tenant's default scheme, else none; `null` also when the caller may not read it.
+
+Nothing is written. Who may call it: every account of the tenant, also without a profile of the
+module, for the values of its effective choice; naming `base` or `signal` needs the right to read
+them (`colors:reader`), and so does seeing a logo.
 
 Result (shortened: `colors` has `length` entries, `signals` has 16, `scale` has 5; the values are
 those of the built-in `standard` scheme, color 0, of the class `ok` and of step 0 of the scale):
@@ -122,7 +157,9 @@ What the result contains:
 - **`logo`:** `{ "id": "…", "version": 1 }` for the [logo that applies](types.md#colorslogo), or `null`. The frame loads the image through the kernel's content path with the person's own read right; for a caller without `colors:reader` the value is therefore `null`.
 - **`clipped`:** lists every value whose chroma was [clipped](color-rules.md#clipping) to sRGB by more than 0.002 (the reduction rounded to five decimals, as in the findings), with its place (`where`), the target C (`cTarget`) and the actual C (`cActual`), in the order of computation: base colors, shades and `rowHover` per number, then per mode the paper and the text colors, then the signal colors per class, light before dark, then the steps of the scale, light before dark, each from step 0 to 4 (both only when a signal scheme is resolved). The places have the mode as second word: `0 light muchLighter`, `3 dark base`, `paper light`, `text dark muted`, `new dark signal`, `scale light 2`. Smaller reductions are not listed. The size of the reduction is not a field here; it is the `value` of the finding `clip.base`, `clip.shade`, `clip.text`, `clip.signal` or `clip.scale` in the [`check`](#check) result.
 - **`calc`:** the version of the color rules ([architecture](../architecture.md#determinism)).
-- **`etag`:** changes exactly when one of the two scheme versions, the choice (tenant configuration, the person's settings), the logo, `calc` or the version of the module changes. The module version is part of it because a new version may add fields to the result (such as `scale`) without changing `calc`. A conditional HTTP request (`If-None-Match`) does not exist for operations; pass the `etag` as a parameter instead.
+- **`etag`:** changes exactly when one of the two scheme versions, the choice (tenant configuration, the person's settings), the logo, `calc` or the version of the module changes. The module version is part of it because a new version may add fields to the result (such as `scale`) without changing `calc`. It is a hash (32 hexadecimal digits) of the version of the module, `calc`, and the id and version of the base scheme, the signal scheme, the configuration, the person's settings and the logo; a choice that leads to another scheme changes the id in it. Compare it only for equality. A conditional HTTP request (`If-None-Match`) does not exist for operations; pass the `etag` as a parameter instead: if it still holds, the answer is only `{ "etag": "…", "unchanged": true }` (TypeScript `ResolveUnchanged`), and nothing is computed.
+- **`base`, `signal`:** id and version of the two schemes, with `key`, `title` and, for the base scheme, `length`. `signal` is always there: `resolve` always resolves a signal scheme.
+- **`mode`:** the person's setting (`system`, `light` or `dark`), `system` without one; the frame decides the mode that is shown.
 
 ## `check`
 
@@ -339,16 +376,16 @@ The data-source operations reject:
 | `colors.format` | `resolve`, `check`, `preview` | a scheme whose `format` is newer than the module, or below 1; every format from 1 up to the module's current one is valid (see [upgrades](../operator/README.md#upgrades)). `check` reads `format` before any other attribute of the stored scheme |
 | `colors.definition` | `preview` | the definition cannot be read: not a JSON object, a missing `type` or other missing or unknown field, or a value of the wrong kind; `field` names the place ([`preview`](#preview)) |
 | `colors.too_large` | `check`, `preview` | `definition` above 64 KiB (bytes of the UTF-8 text as the module receives it), more than 200 entries in a given `modules`, or a module name in it longer than 64 characters (Unicode characters, not bytes; the field names the entry) |
-| `colors.no_access` | `resolve`, `check`, `preview` | `resolve`: only if reading on behalf of the caller is not available (see the open question [above](#operations)): the caller may not read the chosen schemes. `check` and `preview` of a signal scheme without `base`: the caller can read no base scheme to check it on (neither the tenant's default nor a built-in `standard`); `field` is `base`, and the hint says that naming a readable base scheme there helps |
-| `colors.params` | `check`, `preview`, `clone` | a parameter is missing or of the wrong kind, or its id names an object of the wrong kind; `field` names the parameter (`scheme`, `base`, `modules`, `definition`, `source`, `title`, `key`) |
+| `colors.no_access` | `resolve`, `check`, `preview` | `resolve`: the tenant holds no readable base scheme or signal scheme at all, not even a built-in `standard` or `signal-standard` (the module's setup has not run); no `field`. `check` and `preview` of a signal scheme without `base`: the caller can read no base scheme to check it on (neither the tenant's default nor a built-in `standard`); `field` is `base`, and the hint says that naming a readable base scheme there helps |
+| `colors.params` | `resolve`, `check`, `preview`, `clone` | a parameter is missing or of the wrong kind, or its id names an object of the wrong kind; `field` names the parameter (`scheme`, `base`, `signal`, `person`, `etag`, `modules`, `definition`, `source`, `title`, `key`) |
 
 The component itself rejects:
 
 | Error | When |
 |---|---|
-| `colors.unknown_operation` | an operation name the module does not have (`params.op`; `params.operations` lists the operations a request may call: `check`, `preview` and `clone`). The kernel refuses an operation the manifest does not declare itself, so this error means the manifest and the component disagree |
+| `colors.unknown_operation` | an operation name the module does not have (`params.op`; `params.operations` lists the operations a request may call: `resolve`, `check`, `preview` and `clone`). The kernel refuses an operation the manifest does not declare itself, so this error means the manifest and the component disagree |
 | `colors.lifecycle_event` | `setup` called for another event than `activate` or `upgrade` (`field: "on"`); the kernel runs it only as the lifecycle hook |
-| `colors.kernel_answer` | an answer of the kernel without the form the module expects (`params.function`: `rooms`, `query`, `get`, `modules` or `order`), also an object with `builtin: true` in `colors-builtin` without a readable `key`, `family` or `edition`, a stored scheme whose attributes do not read as a scheme (its id in `target`), and a list from `modules()` beyond the limits of a given `modules` |
+| `colors.kernel_answer` | an answer of the kernel without the form the module expects (`params.function`: `rooms`, `query`, `get`, `ends`, `modules`, `person-settings` or `order`), also an object with `builtin: true` in `colors-builtin` without a readable `key`, `family` or `edition`, a stored scheme whose attributes do not read as a scheme (its id in `target`), and a list from `modules()` beyond the limits of a given `modules` |
 | `colors.builtin_conflict` | `setup` found built-in editions that contradict each other: two with the same key, two with the same family and edition, or one whose key is not `<family>-<edition>` (`params.key`, `params.id`). It writes nothing rather than create a second object ([`setup`](#setup)) |
 | `colors.builtin_missing` | `setup` would have to create the tenant's configuration, but for one of its references no built-in scheme of the family lives in `colors-builtin` (`field`: `colorScheme`, `allowed`, `signal` or `contrastScheme`; `params.family`), because another built-in object holds the key of the edition ([`setup`](#setup)) |
 

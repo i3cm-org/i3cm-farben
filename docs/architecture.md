@@ -2,8 +2,8 @@
 
 This page describes the target design. Implemented so far are the logic crate with all color
 rules, checks and the built-in schemes, the declarative part (types, manifest, view, texts,
-page declarations, operations, hooks), and the runtime component with the operations `check`,
-`preview` and `clone` and the lifecycle hook `setup`; `resolve`, the hooks on saving and the
+page declarations, operations, hooks), and the runtime component with the operations `resolve`,
+`check`, `preview` and `clone` and the lifecycle hook `setup`; the hooks on saving and the
 content of the pages follow ([status](README.md)). The
 sections below say where this matters.
 
@@ -52,8 +52,11 @@ ops/                  Rust workspace
     src/setup.rs      the lifecycle hook setup
     src/check.rs      the data sources check and preview
     src/clone.rs      the operation clone
-    src/read.rs       reading as the caller: parameters, stored schemes, the tenant's default, modules
+    src/resolve.rs    the data source resolve: the person's settings as the caller, the tenant's
+                      choice as the module's own account, the logo, the etag
+    src/read.rs       reading: parameters, stored schemes, editions, the tenant's default, modules
     src/fake.rs       a fake kernel for the unit tests of the flows
+    tests/snapshot/   a snapshot of a whole resolve result
   wit/module.wit      the kernel's WIT world i3cm:module@0.12.0, pinned with its checksum
 test/ui/              type check of i3cm/ui/resolved.ts against the snapshots (TypeScript)
 ```
@@ -81,11 +84,11 @@ CI.
 `i3cm/ui/resolved.ts` with its type check in `test/ui/`, the declarative part of `i3cm/`
 (manifest, types, view, texts, page templates without content, the operations with the hooks of
 `setup`), checked by `typecat` in CI, and `ops/component/` with the operations
-[`check`](developer/operations.md#check), [`preview`](developer/operations.md#preview) and
-[`clone`](developer/operations.md#clone), the lifecycle hook
-[`setup`](developer/operations.md#setup) and the [error form](developer/operations.md#error-form).
-The operation `resolve`, the hooks `validate` and `checkChoice`, `i3cm/ui/colors.ts` and the
-content of the pages follow.
+[`resolve`](developer/operations.md#resolve), [`check`](developer/operations.md#check),
+[`preview`](developer/operations.md#preview) and [`clone`](developer/operations.md#clone), the
+lifecycle hook [`setup`](developer/operations.md#setup) and the
+[error form](developer/operations.md#error-form). The hooks `validate` and `checkChoice`,
+`i3cm/ui/colors.ts` and the content of the pages follow.
 
 ## Data flow
 

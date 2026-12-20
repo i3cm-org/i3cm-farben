@@ -2,6 +2,7 @@
 
 - Status: proposed
 - Date: 2026-12-06
+- Updated: 2026-12-20 (reading on behalf of the caller in a data source answered)
 
 ## Context
 
@@ -24,5 +25,5 @@ Everyone gets colors without setup. Reading on behalf of the caller is an except
 
 ## Open questions
 
-- Whether a read-only operation may read as the module's system account is not yet confirmed with the kernel; if not, a person without the reader profile gets no colors from the module and the frame keeps its fallback look.
+- Answered: a read-only operation (`dataSource`) may act as the module's system account when it lists that account in `impersonates`, and the kernel keeps the handle read-only. `resolve` reads the tenant's choice this way since 0.10.0; the person's settings, schemes named in its parameters and the logo it still reads with the caller's own access.
 - Which other actions (choosing among the alternatives, seeing the logo) a person without the reader profile may take; until settled, choosing requires the reader profile.

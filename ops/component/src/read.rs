@@ -1,6 +1,8 @@
-//! Reading with the caller's access, for `check`, `preview` and `clone`: parameters, stored
-//! schemes, the tenant's default base scheme and the active modules. Nothing here impersonates
-//! the carrier: what the caller may not read, these functions do not see.
+//! Reading with the access of the handle given, for `check`, `preview`, `clone` and `resolve`:
+//! parameters, stored schemes, built-in editions, the tenant's default base scheme and the active
+//! modules. Nothing here impersonates the carrier: what the handle's identity may not read, these
+//! functions do not see. `check`, `preview` and `clone` pass the caller's handle; `resolve` passes
+//! the carrier's for the tenant's choice.
 
 use colors_logic::rules::{MAX_MODULE_NAME, MAX_MODULES};
 use colors_logic::{BaseScheme, FORMAT, Module, Scheme};
@@ -22,7 +24,7 @@ pub const TYPES: [&str; 2] = ["colors:BaseScheme", "colors:SignalScheme"];
 pub const DEFAULT_FAMILY: &str = "standard";
 
 /// A stored scheme: its id, its version and its values.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Stored {
     pub id: String,
     pub version: u64,
@@ -120,13 +122,17 @@ pub fn parse(text: &str, function: &str) -> Result<Value, String> {
     serde_json::from_str(text).map_err(|_| kernel_answer(function))
 }
 
-/// The built-in editions the caller may read, page by page; the newest of `family`. What counts
+/// The built-in editions the handle may read, page by page; the newest of `family`. What counts
 /// as an edition is decided by [`edition_in`], the same rule `setup` follows: `builtin: true`,
 /// frozen and in `colors-builtin` (`room` is its id). Objects that are not frozen are passed over
 /// before anything else of them is read, so an incomplete one never stops the check. Family and
 /// edition are read from the attributes first; the room is asked for only then, newest first,
 /// until one lies in `colors-builtin`, so mostly once.
-fn newest_edition<H: Host>(conn: &H, room: &str, family: &str) -> Result<Option<Edition>, String> {
+pub fn newest_edition<H: Host>(
+    conn: &H,
+    room: &str,
+    family: &str,
+) -> Result<Option<Edition>, String> {
     let mut candidates: Vec<(u64, Value)> = Vec::new();
     let mut after: Option<String> = None;
     loop {
@@ -165,7 +171,7 @@ fn newest_edition<H: Host>(conn: &H, room: &str, family: &str) -> Result<Option<
 }
 
 /// Whether an object view is frozen.
-fn frozen(view: &Value) -> bool {
+pub fn frozen(view: &Value) -> bool {
     view.get("frozen").and_then(Value::as_bool) == Some(true)
 }
 
@@ -257,16 +263,56 @@ pub fn stored_base<H: Host>(conn: &H, id: &str, field: &str) -> Result<Stored, S
     Ok(s)
 }
 
+/// The stored signal scheme `id`; another kind of object is `colors.params` naming `field`.
+pub fn stored_signal<H: Host>(conn: &H, id: &str, field: &str) -> Result<Stored, String> {
+    let s = stored(conn, id, field)?;
+    if s.base().is_some() {
+        return Err(params_error(field));
+    }
+    Ok(s)
+}
+
 /// A base scheme and its view, `None` when the object is another kind.
 fn base_view<H: Host>(conn: &H, id: &str) -> Result<Option<(Value, Stored)>, String> {
+    Ok(scheme_view(conn, id)?.filter(|(_, s)| s.base().is_some()))
+}
+
+/// A scheme of either kind and its view, `None` when the object is no scheme; an error of the
+/// kernel (`object.not_found` for an object the identity may not read) passes unchanged.
+pub fn scheme_view<H: Host>(conn: &H, id: &str) -> Result<Option<(Value, Stored)>, String> {
     let view = parse(&conn.get(id)?, "get")?;
-    Ok(from_view(&view)?
-        .filter(|s| s.base().is_some())
-        .map(|s| (view, s)))
+    Ok(from_view(&view)?.map(|s| (view, s)))
+}
+
+/// The scheme that applies for a stored scheme (`view` and `scheme` of it): a built-in edition
+/// counts as the newest built-in edition of its family, read with the same access; any other
+/// scheme, and an edition with no newer one readable, is itself. `room` is the id of
+/// `colors-builtin`. Built-in editions are told as `setup` tells them ([`edition_in`]).
+pub fn newest_of<H: Host>(
+    conn: &H,
+    room: &str,
+    view: &Value,
+    scheme: Stored,
+) -> Result<Stored, String> {
+    if !frozen(view) {
+        return Ok(scheme);
+    }
+    let Some(edition) = edition_in(conn, view, room)? else {
+        return Ok(scheme);
+    };
+    if let Some(n) = newest_edition(conn, room, &edition.family)?
+        && n.id != scheme.id
+        && n.edition > edition.edition
+        && let Some((_, newer)) = scheme_view(conn, &n.id)?
+        && newer.base().is_some() == scheme.base().is_some()
+    {
+        return Ok(newer);
+    }
+    Ok(scheme)
 }
 
 /// The id of the room `path` of the module, from `rooms()`.
-fn room<H: Host>(conn: &H, path: &str) -> Result<String, String> {
+pub fn room<H: Host>(conn: &H, path: &str) -> Result<String, String> {
     parse(&conn.rooms()?, "rooms")?
         .get(path)
         .and_then(Value::as_str)
@@ -306,22 +352,7 @@ pub fn tenant_base<H: Host>(conn: &H) -> Result<Option<Stored>, String> {
     if let Some(id) = default
         && let Some((view, base)) = base_view(conn, &id)?
     {
-        let edition = if frozen(&view) {
-            edition_in(conn, &view, &builtin_room)?
-        } else {
-            None
-        };
-        let Some(edition) = edition else {
-            return Ok(Some(base));
-        };
-        if let Some(n) = newest_edition(conn, &builtin_room, &edition.family)?
-            && n.id != base.id
-            && n.edition > edition.edition
-            && let Some((_, b)) = base_view(conn, &n.id)?
-        {
-            return Ok(Some(b));
-        }
-        return Ok(Some(base));
+        return newest_of(conn, &builtin_room, &view, base).map(Some);
     }
     match newest_edition(conn, &builtin_room, DEFAULT_FAMILY)? {
         Some(n) => Ok(base_view(conn, &n.id)?.map(|(_, b)| b)),

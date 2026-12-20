@@ -105,4 +105,6 @@ itself is not rewritten; the `choice` and `tenant` pages show it.
 
 If a person's chosen scheme is deleted or taken out of the allowed alternatives, step 3 (or
 step 1) applies to that person by itself; the page `choice` shows that the earlier choice no
-longer applies. Nothing is written.
+longer applies. Nothing is written. The same holds for a scheme moved where the module's own account cannot read it;
+a default scheme out of its reach counts as no default, and the newest edition of `standard`
+applies (step 4), with high contrast still in effect.

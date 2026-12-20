@@ -7,16 +7,18 @@
 //! thin layer that exists only on `wasm32`. All color rules and checks are in `colors-logic`,
 //! which makes no host calls.
 //!
-//! Built so far: the data sources [`check`](check::check) and [`preview`](check::preview), the
-//! operation [`clone`](clone::clone), all three only as the caller, and the lifecycle hook
-//! [`setup`](setup::setup). Parameters that are not JSON count as none; an unknown operation
-//! gives `colors.unknown_operation`.
+//! Built so far: the data source [`resolve`](resolve::resolve), which reads the person's settings
+//! and named schemes as the caller and the tenant's choice as the module's carrier; the data sources
+//! [`check`](check::check) and [`preview`](check::preview) and the operation [`clone`](clone::clone),
+//! all three only as the caller; and the lifecycle hook [`setup`](setup::setup). Parameters that
+//! are not JSON count as none; an unknown operation gives `colors.unknown_operation`.
 
 pub mod check;
 pub mod clone;
 pub mod error;
 pub mod host;
 pub mod read;
+pub mod resolve;
 pub mod setup;
 
 #[cfg(test)]
@@ -25,6 +27,8 @@ mod fake;
 mod tests;
 #[cfg(test)]
 mod tests_ops;
+#[cfg(test)]
+mod tests_resolve;
 
 use colors_logic::Scheme;
 use serde_json::{Map, Value, json};
@@ -33,11 +37,11 @@ use crate::host::Host;
 
 /// Every operation `run` dispatches; equal to the operations of `i3cm/module.ts` (a test compares
 /// them).
-pub const OPERATIONS: [&str; 4] = ["check", "preview", "clone", "setup"];
+pub const OPERATIONS: [&str; 5] = ["resolve", "check", "preview", "clone", "setup"];
 
 /// The operations a request or other module code may call (not `hookOnly`); named in the error of
 /// an unknown operation.
-pub const CALLABLE: [&str; 3] = ["check", "preview", "clone"];
+pub const CALLABLE: [&str; 4] = ["resolve", "check", "preview", "clone"];
 
 /// The version of the module: the version of the Cargo workspace, equal to `version` in
 /// `i3cm/module.ts` and to the release tag (CI compares them).
@@ -48,6 +52,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub fn run<H: Host>(conn: &H, op: &str, params: &str) -> Result<String, String> {
     let params: Value = serde_json::from_str(params).unwrap_or(Value::Null);
     match op {
+        "resolve" => resolve::resolve(conn, &params),
         "check" => check::check(conn, &params),
         "preview" => check::preview(conn, &params),
         "clone" => clone::clone(conn, &params),
