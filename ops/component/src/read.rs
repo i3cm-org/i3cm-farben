@@ -137,6 +137,8 @@ type Candidate = (String, String, u64, Value);
 pub struct Editions<'a, H: Host> {
     conn: &'a H,
     room: String,
+    /// the system account, when the handle knows it: only objects it created count
+    carrier: Option<String>,
     /// id, family, edition and view of the frozen candidates, once asked for
     list: RefCell<Option<Vec<Candidate>>>,
     told: RefCell<BTreeMap<String, Option<Edition>>>,
@@ -149,10 +151,19 @@ impl<'a, H: Host> Editions<'a, H> {
         Editions {
             conn,
             room: room.to_string(),
+            carrier: None,
             list: RefCell::new(None),
             told: RefCell::new(BTreeMap::new()),
             schemes: RefCell::new(BTreeMap::new()),
         }
+    }
+
+    /// The editions the module's system account may read, `sys` its handle: only objects that
+    /// account created count ([`edition_in`] with the creator).
+    pub fn of_carrier(sys: &'a H, room: &str) -> Self {
+        let mut e = Self::new(sys, room);
+        e.carrier = Some(sys.me());
+        e
     }
 
     fn candidates(&self) -> Result<Vec<Candidate>, String> {
@@ -211,7 +222,7 @@ impl<'a, H: Host> Editions<'a, H> {
         if let Some(e) = self.told.borrow().get(id) {
             return Ok(e.clone());
         }
-        let e = edition_in(self.conn, view, &self.room)?;
+        let e = edition_in(self.conn, view, &self.room, self.carrier.as_deref())?;
         self.told.borrow_mut().insert(id.to_string(), e.clone());
         Ok(e)
     }
@@ -326,12 +337,11 @@ pub fn from_view(view: &Value) -> Result<Option<Stored>, String> {
         error("colors.kernel_answer", None, target, params)
     };
     let mut attrs = object_attributes(view);
-    // whole numbers, also where they come as text
+    // whole numbers, also where they come as text: the conversion the hook reads them with
     for k in ["format", "edition", "length"] {
         if let Some(n) = attrs
             .get(k)
-            .and_then(Value::as_str)
-            .and_then(|t| t.parse::<i64>().ok())
+            .and_then(colors_logic::definition::whole_number)
         {
             attrs.insert(k.into(), json!(n));
         }

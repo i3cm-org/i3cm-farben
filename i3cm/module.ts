@@ -68,7 +68,8 @@ export const pages: PageDef[] = [
  * the module's own account, read only. `check` and `preview` read only as the caller. `clone` writes
  * a copy into the room `colors` as the caller, so it needs create there (colors:designer).
  * `validate` runs only as a hook, in the identity of the order; it reads as the module's own
- * account where the writer cannot, and compares both identities to tell who writes. `setup` runs
+ * account first (with the order's handle where that account cannot read), and compares both
+ * identities to tell who writes. `setup` runs
  * only as the lifecycle hook, as the module's own account. */
 export const operations: OperationDef[] = [
   { name: "resolve", dataSource: true, impersonates: ["system"] },
@@ -80,17 +81,22 @@ export const operations: OperationDef[] = [
 ];
 
 /** Hooks. `validate` checks every scheme once at the end of an order that created or changed it
- * (phase commit, on the end state; the hook on `colors:Scheme` holds for both of its subtypes),
- * refuses the deletion of a built-in scheme before it happens, and checks a logo at the end of an
- * order that created it or wrote its content. On activation and on every upgrade `setup` creates
+ * or linked its `supersedes` (phase commit, on the end state; the hook on `colors:Scheme` holds
+ * for both of its subtypes), refuses the deletion of a built-in scheme, and of any scheme in
+ * colors-builtin by another account than the module's own, before it happens, and checks a logo
+ * at the end of an order that created it, wrote its content or linked it to a scheme. A link is
+ * an event at both of its ends; the end `supersedes` is the holder's, so every link of it runs
+ * the hook on the scheme that carries it. On activation and on every upgrade `setup` creates
  * the built-in schemes the tenant lacks, freezes them, and creates the tenant's configuration if
  * there is none; its writes pass through `validate` too. */
 export const hooks: HookDef[] = [
   { type: "colors:Scheme", on: "create", phase: "commit", op: "validate" },
   { type: "colors:Scheme", on: "update", phase: "commit", op: "validate" },
+  { type: "colors:Scheme", on: "link", end: "supersedes", phase: "commit", op: "validate" },
   { type: "colors:Scheme", on: "delete", phase: "before", op: "validate" },
   { type: "colors:Logo", on: "create", phase: "commit", op: "validate" },
   { type: "colors:Logo", on: "content", phase: "commit", op: "validate" },
+  { type: "colors:Logo", on: "link", end: "scheme", phase: "commit", op: "validate" },
   { on: "activate", op: "setup" },
   { on: "upgrade", op: "setup" },
 ];

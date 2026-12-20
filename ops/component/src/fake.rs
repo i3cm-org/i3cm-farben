@@ -74,8 +74,9 @@
 //!   no person (the carrier after `impersonate`, the [`AGENT`]), `settings.not_requested` (409) with
 //!   [`State::not_requested`] (code outside a request of the person).
 //!
-//! - **Hooks.** The hooks of `i3cm/module.ts` on types (`create`, `update`, `delete`, `content`)
-//!   run as the kernel runs them ([`manifest_hooks`]; [`State::hooks`] switches them off for a
+//! - **Hooks.** The hooks of `i3cm/module.ts` on types (`create`, `update`, `delete`, `content`,
+//!   and `link` at an `end`: a link is an event at both of its ends, as the kernel's link events;
+//!   unlink is not modelled) run as the kernel runs them ([`manifest_hooks`]; [`State::hooks`] switches them off for a
 //!   test). Phase `before` runs inside the `order` call before the operation, before its rights
 //!   and frozen checks, in the identity of the writing handle, on the state the call has reached.
 //!   Phase `commit` runs in [`Fake::end`], once per operation and object, in the identity of the
@@ -84,7 +85,8 @@
 //!   refused with `module.read_only`, reason `hook`); its calls are logged in
 //!   [`State::hook_calls`], apart from the operation's own. A refusing hook aborts the order, with
 //!   `params.hook` added as the kernel adds it. A write left out at a frozen object in a lifecycle
-//!   order runs no hook.
+//!   order runs no hook. A view names `created_by`: the identity of the order that created the
+//!   object, the system account for objects put in directly.
 //! - **Content.** An order writes content with `{"op": "content", "id", "mediaType", "filename"?,
 //!   "base64"}` (the kernel's inline form; tickets are not modelled), with `write` on the object
 //!   (a logo takes it from its scheme). The media type is stored as the kernel stores it (lower
@@ -239,6 +241,8 @@ pub struct Obj {
     pub version: u64,
     /// media type (stored form) and bytes of the content
     pub content: Option<(String, Vec<u8>)>,
+    /// the account whose order created the object (`created_by` of its view)
+    pub created_by: String,
 }
 
 /// What the order calls change; copied for each call and kept only on success.
@@ -248,8 +252,9 @@ pub struct Store {
     pub frozen_skipped: u32,
     next: u64,
     txn: u64,
-    /// events of the open order for hooks of phase `commit`: object, event, explicit type
-    pub events: Vec<(String, String, String)>,
+    /// events of the open order for hooks of phase `commit`: object, event, explicit type, and
+    /// for `link` the end of the object
+    pub events: Vec<(String, String, String, Option<String>)>,
 }
 
 #[derive(Default)]
@@ -290,13 +295,14 @@ pub struct State {
     pub hook_calls: Vec<Call>,
 }
 
-/// A hook of the manifest on a type: type, event, phase, operation.
+/// A hook of the manifest on a type: type, event, phase, operation, and for `link` the end.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HookEntry {
     pub ty: String,
     pub on: String,
     pub phase: String,
     pub op: String,
+    pub end: Option<String>,
 }
 
 /// The value of `key: "…"` in a line of the manifest.
@@ -325,16 +331,18 @@ pub fn manifest_hooks() -> Vec<HookEntry> {
                 on: string_in(l, "on")?,
                 phase: string_in(l, "phase").unwrap_or_else(|| "after".into()),
                 op: string_in(l, "op")?,
+                end: string_in(l, "end"),
             })
         })
         .collect()
 }
 
-/// The hooks of the manifest for event `on` in `phase` on an object of type `ty`.
-pub fn hooks_for(on: &str, phase: &str, ty: &str) -> Vec<HookEntry> {
+/// The hooks of the manifest for event `on` in `phase` on an object of type `ty`; for `link`
+/// only those on `end`, the end of the object (the kernel's `hooks_for_link`).
+pub fn hooks_for(on: &str, phase: &str, ty: &str, end: Option<&str>) -> Vec<HookEntry> {
     manifest_hooks()
         .into_iter()
-        .filter(|h| h.on == on && h.phase == phase && is_a(ty, &h.ty))
+        .filter(|h| h.on == on && h.phase == phase && is_a(ty, &h.ty) && h.end.as_deref() == end)
         .collect()
 }
 
@@ -1108,6 +1116,7 @@ impl Store {
             "rooms": if rooms { json!([o.room]) } else { json!([]) },
             "types": [{ "type": o.ty, "implied": false }],
             "parts": parts, "frozen": o.frozen, "_version": o.version,
+            "created_by": o.created_by,
         });
         if o.ty == "colors:Logo" {
             v["content"] = match &o.content {
@@ -1307,14 +1316,17 @@ impl Fake {
     /// operation and object, in the order of their first event, every event in `triggers`.
     fn commit_hooks(&self, me: &str, store: &Store) -> Result<(), String> {
         let mut noted: Vec<(String, String, Value)> = Vec::new();
-        for (id, on, ty) in &store.events {
+        for (id, on, ty, end) in &store.events {
             let mut seen: Vec<(String, String)> = Vec::new();
-            for h in hooks_for(on, "commit", ty) {
+            for h in hooks_for(on, "commit", ty, end.as_deref()) {
                 if seen.contains(&(h.op.clone(), h.ty.clone())) {
                     continue;
                 }
                 seen.push((h.op.clone(), h.ty.clone()));
-                let p = json!({ "phase": "commit", "on": on, "type": h.ty, "id": id, "textType": null });
+                let mut p = json!({ "phase": "commit", "on": on, "type": h.ty, "id": id, "textType": null });
+                if let Some(end) = end {
+                    p["end"] = json!(end);
+                }
                 match noted.iter_mut().find(|(op, i, _)| *op == h.op && i == id) {
                     Some((_, _, params)) => {
                         params["triggers"].as_array_mut().expect("triggers").push(p)
@@ -1351,6 +1363,7 @@ impl Fake {
                 frozen,
                 version,
                 content: None,
+                created_by: CARRIER.into(),
             },
         );
         id
@@ -1513,10 +1526,11 @@ impl Fake {
                             frozen: false,
                             version: txn,
                             content: None,
+                            created_by: self.me.clone(),
                         },
                     );
                     s.events
-                        .push((id.clone(), "create".into(), s.objects[&id].ty.clone()));
+                        .push((id.clone(), "create".into(), s.objects[&id].ty.clone(), None));
                     written.push(id.clone());
                     local.insert(op["ref"].as_str().unwrap_or_default().into(), id);
                 }
@@ -1550,6 +1564,7 @@ impl Fake {
                             json!({ "reference": name, "from": f.ty, "to": t.ty }),
                         ));
                     }
+                    let (from_ty, to_ty) = (f.ty.clone(), t.ty.clone());
                     // a logo is linked to its scheme with write on the scheme (its whole)
                     let writes = if name == "colors:Logo.scheme" {
                         s.can(&rights, "write", &to)
@@ -1563,8 +1578,14 @@ impl Fake {
                         continue;
                     }
                     let o = s.objects.get_mut(&from).expect("object");
-                    o.links.entry(name.into()).or_default().push(to);
+                    o.links.entry(name.into()).or_default().push(to.clone());
                     o.version = txn;
+                    // both ends of the link, as the kernel's link events
+                    let holder_end = name.rsplit('.').next().unwrap_or(name).to_string();
+                    let other_end = target_end(name).unwrap_or_default().to_string();
+                    s.events
+                        .push((from, "link".into(), from_ty, Some(holder_end)));
+                    s.events.push((to, "link".into(), to_ty, Some(other_end)));
                 }
                 "update" => {
                     let id = resolve(&local, &op["id"]);
@@ -1606,7 +1627,7 @@ impl Fake {
                         };
                     }
                     o.version = txn;
-                    s.events.push((id.clone(), "update".into(), ty));
+                    s.events.push((id.clone(), "update".into(), ty, None));
                     written.push(id);
                 }
                 "delete" => {
@@ -1616,7 +1637,7 @@ impl Fake {
                     // hooks before the operation, before its rights and frozen checks, on the
                     // state this call has reached
                     if self.state.borrow().hooks {
-                        let hooks = hooks_for("delete", "before", &ty);
+                        let hooks = hooks_for("delete", "before", &ty, None);
                         if !hooks.is_empty() {
                             self.state.borrow_mut().open = Some(s.clone());
                         }
@@ -1664,7 +1685,7 @@ impl Fake {
                     o.content = Some((stored_media_type(mt), data));
                     o.version = txn;
                     let ty = o.ty.clone();
-                    s.events.push((id.clone(), "content".into(), ty));
+                    s.events.push((id.clone(), "content".into(), ty, None));
                 }
                 "freeze" => {
                     let id = resolve(&local, &op["id"]);

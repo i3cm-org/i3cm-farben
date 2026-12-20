@@ -454,7 +454,7 @@ pub fn resolve<H: Host>(conn: &H, params: &Value) -> Result<String, String> {
     let sys = conn.impersonate(CARRIER)?;
     let room = read::room(&sys, ROOM_BUILTIN)?;
     let mut tenant = Tenant {
-        editions: read::Editions::new(&sys, &room),
+        editions: read::Editions::of_carrier(&sys, &room),
         config: config(&sys)?,
         default: None,
     };

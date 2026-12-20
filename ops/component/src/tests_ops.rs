@@ -1229,7 +1229,7 @@ fn a_partial_list_of_rooms_counts_as_complete() {
     let r = f.as_(READER);
     let mut view = r.view(&std1);
     assert!(
-        setup::edition_in(&r, &view, ROOM_BUILTIN)
+        setup::edition_in(&r, &view, ROOM_BUILTIN, None)
             .unwrap()
             .is_some()
     );
@@ -1237,7 +1237,7 @@ fn a_partial_list_of_rooms_counts_as_complete() {
     let before = f.calls().iter().filter(|c| c.function == "may").count();
     assert!(!setup::lies_in(&r, &view, ROOM_BUILTIN).unwrap());
     assert!(
-        setup::edition_in(&r, &view, ROOM_BUILTIN)
+        setup::edition_in(&r, &view, ROOM_BUILTIN, None)
             .unwrap()
             .is_none()
     );

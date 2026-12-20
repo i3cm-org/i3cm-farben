@@ -186,10 +186,11 @@ fn setup_works_as_the_carrier_in_one_order() {
     );
     assert!(calls.iter().all(|c| c.who == CARRIER));
     let functions: Vec<&str> = calls[1..].iter().map(|c| c.function).collect();
-    assert_eq!(functions, ["rooms", "query", "query", "order"]);
-    assert!(calls[2].arg.starts_with("colors:Scheme "));
-    assert!(calls[2].arg.contains(r#""where":"builtin = true""#));
-    assert!(calls[3].arg.starts_with("colors:Config "));
+    // `me` tells the system account, whose own objects alone count as editions
+    assert_eq!(functions, ["rooms", "me", "query", "query", "order"]);
+    assert!(calls[3].arg.starts_with("colors:Scheme "));
+    assert!(calls[3].arg.contains(r#""where":"builtin = true""#));
+    assert!(calls[4].arg.starts_with("colors:Config "));
 }
 
 #[test]
@@ -566,7 +567,7 @@ fn edition_views_are_read_over_all_parts() {
     let f = Fake::tenant(CARRIER);
     run_setup(&f, "activate", &package()).unwrap();
     let id = id(&f, ROOM_BUILTIN, "signal-standard-2");
-    let e = setup::edition_in(&f, &f.view(&id), ROOM_BUILTIN)
+    let e = setup::edition_in(&f, &f.view(&id), ROOM_BUILTIN, None)
         .unwrap()
         .unwrap();
     assert_eq!(
@@ -578,12 +579,12 @@ fn edition_views_are_read_over_all_parts() {
     assert!(f.calls().iter().any(|c| c.function == "may"));
     rooms_named(&f);
     assert!(
-        setup::edition_in(&f, &f.view(&id), ROOM_BUILTIN)
+        setup::edition_in(&f, &f.view(&id), ROOM_BUILTIN, None)
             .unwrap()
             .is_some()
     );
     assert_eq!(
-        setup::edition_in(&f, &f.view(&id), ROOM_CUSTOM).unwrap(),
+        setup::edition_in(&f, &f.view(&id), ROOM_CUSTOM, None).unwrap(),
         None
     );
 }
@@ -601,7 +602,7 @@ fn a_frozen_built_in_scheme_in_colors_is_no_edition() {
     attrs["edition"] = json!(5);
     let forged = f.put(&ty, ROOM_CUSTOM, attrs, true);
     assert_eq!(
-        setup::edition_in(&f, &f.view(&forged), ROOM_BUILTIN).unwrap(),
+        setup::edition_in(&f, &f.view(&forged), ROOM_BUILTIN, None).unwrap(),
         None
     );
     let before = f.store().objects.len();

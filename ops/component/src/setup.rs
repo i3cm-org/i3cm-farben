@@ -2,7 +2,9 @@
 //! of the package and, if it has none, its configuration.
 //!
 //! - An edition of a built-in scheme is an object of `colors:Scheme` with `builtin: true` that is
-//!   frozen and lies in `colors-builtin` ([`edition_in`]). The kernel names an object's rooms in a
+//!   frozen, lies in `colors-builtin` and was created by the module's system account
+//!   ([`edition_in`]; the kernel records who created an object, `created_by` of its view, and
+//!   nobody can change it). The kernel names an object's rooms in a
 //!   view only to a caller who may read the room itself, which the carrier and the module's
 //!   persons may not; then the room is told by the right `history`, which the module's profiles
 //!   grant on schemes in `colors-builtin` only (`may(id, "history")`). As long as no other right
@@ -247,14 +249,32 @@ pub fn lies_in<H: Host>(conn: &H, view: &Value, room: &str) -> Result<bool, Stri
 /// `None` when it is none:
 ///
 /// - not `builtin: true`, or not in `colors-builtin` ([`lies_in`]): `None`;
+/// - with `carrier` given (the account of the module's system account, `me()` of the handle
+///   `impersonate("system")` gives): created by another account (`created_by` of the view), or
+///   without a creator: `None`. An object someone else marked and placed there never counts.
+///   Without `carrier` (the operations in a person's identity, which cannot tell the system
+///   account) this test is left out;
 /// - frozen: an edition (`frozen: true`);
 /// - not frozen: a built-in object that is no edition (`frozen: false`), which `setup` names
 ///   under `unfrozen`.
 ///
 /// `colors.kernel_answer` when an object it returns lacks a readable `key`, `family` or `edition`.
-pub fn edition_in<H: Host>(conn: &H, view: &Value, room: &str) -> Result<Option<Edition>, String> {
+pub fn edition_in<H: Host>(
+    conn: &H,
+    view: &Value,
+    room: &str,
+    carrier: Option<&str>,
+) -> Result<Option<Edition>, String> {
     let attrs = object_attributes(view);
-    if attrs.get("builtin").and_then(Value::as_bool) != Some(true) || !lies_in(conn, view, room)? {
+    if attrs.get("builtin").and_then(Value::as_bool) != Some(true) {
+        return Ok(None);
+    }
+    if let Some(c) = carrier
+        && created_by(view) != Some(c)
+    {
+        return Ok(None);
+    }
+    if !lies_in(conn, view, room)? {
         return Ok(None);
     }
     let frozen = view.get("frozen").and_then(Value::as_bool) == Some(true);
@@ -273,13 +293,18 @@ pub fn edition_in<H: Host>(conn: &H, view: &Value, room: &str) -> Result<Option<
     }
 }
 
-/// The attribute `edition` of a scheme, as a number or, as a fallback, a string of digits.
+/// The account that created the object of `view` (`created_by`), if the view names one.
+pub fn created_by(view: &Value) -> Option<&str> {
+    view.get("created_by").and_then(Value::as_str)
+}
+
+/// The attribute `edition` of a scheme, as a number or, as a fallback, a string of digits
+/// ([`colors_logic::definition::whole_number`], the one conversion of stored whole numbers).
 pub fn edition_number(attrs: &Map<String, Value>) -> Option<u64> {
-    match attrs.get("edition") {
-        Some(Value::Number(n)) => n.as_u64(),
-        Some(Value::String(s)) => s.parse().ok(),
-        _ => None,
-    }
+    attrs
+        .get("edition")
+        .and_then(colors_logic::definition::whole_number)
+        .and_then(|n| u64::try_from(n).ok())
 }
 
 /// `colors.builtin_conflict` when the editions contradict each other: a key twice, a family and
@@ -306,6 +331,7 @@ fn parse(text: &str, function: &str) -> Result<Value, String> {
 
 /// All built-in objects of the tenant that [`edition_in`] returns, page by page.
 fn builtins<H: Host>(sys: &H, room: &str) -> Result<Vec<Edition>, String> {
+    let carrier = sys.me();
     let mut out = Vec::new();
     let mut after: Option<String> = None;
     loop {
@@ -319,7 +345,7 @@ fn builtins<H: Host>(sys: &H, room: &str) -> Result<Vec<Edition>, String> {
             .and_then(Value::as_array)
             .ok_or_else(|| kernel_answer("query"))?;
         for v in items {
-            if let Some(e) = edition_in(sys, v, room)? {
+            if let Some(e) = edition_in(sys, v, room, Some(&carrier))? {
                 out.push(e);
             }
         }

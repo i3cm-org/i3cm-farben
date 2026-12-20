@@ -64,12 +64,25 @@ pub fn read_definition(text: &str) -> Result<Scheme, Error> {
     Ok(scheme)
 }
 
-/// Reads a stored scheme: a flat object of `type` and the attributes, in the form
-/// [`read_definition`] takes, without its size limit and without validating. Steps 3 to 5 of
-/// [`read_definition`] apply with the same errors. The hook `validate` reads the end state of an
-/// object this way and checks the marks of a built-in scheme before it validates the values.
+/// Reads a stored scheme: a flat object of `type` and the attributes as the kernel answers them,
+/// without the size limit of [`read_definition`] and without validating. Steps 3 to 5 of
+/// [`read_definition`] apply with the same errors, in the forms the kernel gives: a whole number
+/// also as an integral string ([`whole_number`]), and a field the module does not read (a system
+/// field such as `_version`, a field of a newer version) passes instead of being refused. The hook
+/// `validate` reads the end state of an object this way and checks the marks of a built-in scheme
+/// before it validates the values.
 pub fn read_stored(map: &Map<String, Value>) -> Result<Scheme, Error> {
-    read_scheme(map)
+    read_scheme_as(map, true)
+}
+
+/// A whole number as a stored object carries it: a JSON integer, or a string that holds one
+/// (surrounding white space allowed). One conversion for every reader of stored objects.
+pub fn whole_number(v: &Value) -> Option<i64> {
+    match v {
+        Value::Number(n) => n.as_i64(),
+        Value::String(s) => s.trim().parse::<i64>().ok(),
+        _ => None,
+    }
 }
 
 /// A JSON value read like [`serde_json::Value`], except that a key given twice in one object is
@@ -155,14 +168,17 @@ struct Fields<'a> {
     at: String,
     map: &'a Map<String, Value>,
     known: Vec<&'static str>,
+    /// a stored object: whole numbers also as text, fields not read pass
+    stored: bool,
 }
 
 impl<'a> Fields<'a> {
-    fn new(at: impl Into<String>, map: &'a Map<String, Value>) -> Self {
+    fn new(at: impl Into<String>, map: &'a Map<String, Value>, stored: bool) -> Self {
         Fields {
             at: at.into(),
             map,
             known: Vec::new(),
+            stored,
         }
     }
 
@@ -232,8 +248,12 @@ impl<'a> Fields<'a> {
 
     fn integer(&mut self, name: &'static str) -> Result<u64, Error> {
         let v = self.required(name)?;
-        v.as_u64()
-            .ok_or_else(|| self.wrong(name, "a whole number from 0"))
+        let n = if self.stored {
+            whole_number(v).and_then(|n| u64::try_from(n).ok())
+        } else {
+            v.as_u64()
+        };
+        n.ok_or_else(|| self.wrong(name, "a whole number from 0"))
     }
 
     fn small(&mut self, name: &'static str) -> Result<u32, Error> {
@@ -268,7 +288,7 @@ impl<'a> Fields<'a> {
     fn object(&mut self, name: &'static str) -> Result<Fields<'a>, Error> {
         let v = self.required(name)?;
         match v {
-            Value::Object(m) => Ok(Fields::new(self.path(name), m)),
+            Value::Object(m) => Ok(Fields::new(self.path(name), m, self.stored)),
             _ => Err(self.wrong(name, "an object")),
         }
     }
@@ -284,11 +304,12 @@ impl<'a> Fields<'a> {
             return Err(self.wrong(name, "a list"));
         };
         let base = self.path(name);
+        let stored = self.stored;
         items
             .iter()
             .enumerate()
             .map(|(i, item)| match item {
-                Value::Object(m) => read(Fields::new(format!("{base}[{i}]"), m)),
+                Value::Object(m) => read(Fields::new(format!("{base}[{i}]"), m, stored)),
                 _ => Err(unreadable(
                     format!("{base}[{i}]"),
                     format!("give {base}[{i}] as an object"),
@@ -300,6 +321,9 @@ impl<'a> Fields<'a> {
     /// Refuses the first field that was not read, in the order of names (sorted here, whatever
     /// order the JSON map keeps).
     fn done(self) -> Result<(), Error> {
+        if self.stored {
+            return Ok(());
+        }
         match self
             .map
             .keys()
@@ -324,7 +348,11 @@ const D5: u32 = 5;
 const D2: u32 = 2;
 
 fn read_scheme(map: &Map<String, Value>) -> Result<Scheme, Error> {
-    let mut f = Fields::new("", map);
+    read_scheme_as(map, false)
+}
+
+fn read_scheme_as(map: &Map<String, Value>, stored: bool) -> Result<Scheme, Error> {
+    let mut f = Fields::new("", map, stored);
     let kind = f.string("type")?;
     // the format before the value of type and before any other field: a newer format may have
     // other type names and other fields

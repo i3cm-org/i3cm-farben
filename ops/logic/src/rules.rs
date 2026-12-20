@@ -455,11 +455,15 @@ pub fn validate_room(s: &Scheme, room: &str) -> Result<(), Error> {
     if room == "colors"
         && let Some(field) = field
     {
-        return Err(err(
-            "colors.builtin_readonly",
-            "built-in schemes cannot be changed; clone the scheme and change the copy",
-            Some(field.into()),
-        ));
+        let hint = match field {
+            "builtin" => {
+                "built-in schemes cannot be changed; clone the scheme and change the copy, which has builtin false"
+            }
+            "edition" => "a custom scheme has edition 0; set edition to 0",
+            "supersedes" => "only a built-in scheme supersedes another; remove the supersedes link",
+            _ => "a custom scheme keeps family equal to key; set family to the key",
+        };
+        return Err(err("colors.builtin_readonly", hint, Some(field.into())));
     }
     Ok(())
 }

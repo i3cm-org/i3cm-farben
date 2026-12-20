@@ -125,20 +125,23 @@ fn hook_runs(f: &Fake) -> usize {
 
 #[test]
 fn the_manifest_declares_the_hooks_of_validate() {
-    let h = |ty: &str, on: &str, phase: &str| HookEntry {
+    let h = |ty: &str, on: &str, phase: &str, end: Option<&str>| HookEntry {
         ty: ty.into(),
         on: on.into(),
         phase: phase.into(),
         op: "validate".into(),
+        end: end.map(str::to_string),
     };
     assert_eq!(
         manifest_hooks(),
         [
-            h("colors:Scheme", "create", "commit"),
-            h("colors:Scheme", "update", "commit"),
-            h("colors:Scheme", "delete", "before"),
-            h("colors:Logo", "create", "commit"),
-            h("colors:Logo", "content", "commit"),
+            h("colors:Scheme", "create", "commit", None),
+            h("colors:Scheme", "update", "commit", None),
+            h("colors:Scheme", "link", "commit", Some("supersedes")),
+            h("colors:Scheme", "delete", "before", None),
+            h("colors:Logo", "create", "commit", None),
+            h("colors:Logo", "content", "commit", None),
+            h("colors:Logo", "link", "commit", Some("scheme")),
         ]
     );
     let manifest = include_str!("../../../i3cm/module.ts");
@@ -159,7 +162,7 @@ fn validate_refuses_parameters_of_another_hook() {
         ),
         (
             json!({ "phase": "before", "on": "update", "type": "colors:Scheme", "id": "x" }),
-            "phase",
+            "on",
         ),
         (
             json!({ "phase": "commit", "on": "create", "type": "colors:Scheme" }),
@@ -237,7 +240,7 @@ fn a_person_creates_and_changes_a_custom_scheme() {
     ]);
     order(&f, PERSON, ops).unwrap();
     assert_eq!(hook_runs(&f), 2);
-    // who writes is asked only of an object with builtin true
+    // who writes is asked only of an object with builtin true or in colors-builtin
     let hook_calls = f.state.borrow().hook_calls.clone();
     assert!(hook_calls.iter().all(|c| c.function != "me"));
     // a clone passes too
@@ -407,13 +410,194 @@ fn a_guardian_writes_and_deletes_no_built_in_scheme() {
         "colors.builtin_readonly",
         "edition",
     );
-    // a custom scheme in colors-builtin is no edition and passes
-    order(
+    // colors-builtin belongs to the module: no custom scheme there either
+    refused(
         &f,
         GUARDIAN,
         json!([create("a", &base("ours", |_| {}), ROOM_BUILTIN)]),
+        "colors.builtin_readonly",
+        "builtin",
+    );
+    // nor taking the mark off a built-in object that is not frozen
+    let unmark = json!([{ "op": "update", "id": loose, "types": { "colors:Scheme": { "builtin": false } } }]);
+    refused(&f, GUARDIAN, unmark, "colors.builtin_readonly", "builtin");
+}
+
+#[test]
+fn colors_builtin_belongs_to_the_module() {
+    let f = tenant();
+    let (ty, attrs) = setup::attributes(&base("spare", |_| {}));
+    let spare = f.put(&ty, ROOM_BUILTIN, attrs, false);
+    for who in [GUARDIAN, PERSON] {
+        let update = json!([{ "op": "update", "id": spare, "types": { "colors:Scheme": { "title": "X" } } }]);
+        let e = order(&f, who, update).unwrap_err();
+        // the hook, or for a designer the kernel's rights first
+        assert!(
+            e["error_id"] == "colors.builtin_readonly" || e["error_id"] == "rights.denied",
+            "{e}"
+        );
+    }
+    refused(
+        &f,
+        GUARDIAN,
+        json!([{ "op": "delete", "id": spare }]),
+        "colors.builtin_readonly",
+        "builtin",
+    );
+    // a logo of a scheme there
+    let e = order(&f, GUARDIAN, logo_ops(&spare, "image/png", &png(64))).unwrap_err();
+    assert_eq!(refusal(&e), ("colors.builtin_readonly", "builtin"), "{e}");
+    assert!(logos(&f).is_empty());
+}
+
+/// An object in `colors-builtin` that another account created is held to the room rule, also
+/// when the system account writes it: only what the module created there may carry the marks.
+#[test]
+fn only_what_the_module_created_in_colors_builtin_may_carry_the_marks() {
+    let f = tenant();
+    let (ty, mut attrs) = setup::attributes(&colors_logic::builtin_family("standard").unwrap());
+    attrs["key"] = json!("standard-5");
+    attrs["edition"] = json!(5);
+    let forged = f.put(&ty, ROOM_BUILTIN, attrs, false);
+    f.state
+        .borrow_mut()
+        .store
+        .objects
+        .get_mut(&forged)
+        .unwrap()
+        .created_by = GUARDIAN.into();
+    let update =
+        json!([{ "op": "update", "id": forged, "types": { "colors:Scheme": { "title": "X" } } }]);
+    refused(&f, CARRIER, update, "colors.builtin_readonly", "builtin");
+}
+
+/// Linking `supersedes` is no update: its own hook at the end `supersedes` checks the scheme
+/// that carries it, in an order of its own too.
+#[test]
+fn linking_supersedes_later_is_checked() {
+    let f = tenant();
+    let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+    order(
+        &f,
+        PERSON,
+        json!([create("a", &base("ours", |_| {}), ROOM_CUSTOM)]),
     )
     .unwrap();
+    let a = id(&f, ROOM_CUSTOM, "ours");
+    f.state.borrow_mut().hook_calls.clear();
+    let link = json!([{ "op": "link", "reference": LINK_SUPERSEDES, "from": a, "to": std1 }]);
+    refused(&f, PERSON, link, "colors.builtin_readonly", "supersedes");
+    assert_eq!(hook_runs(&f), 1, "the holder's end only");
+    // an origin link runs no hook
+    f.state.borrow_mut().hook_calls.clear();
+    let origin =
+        json!([{ "op": "link", "reference": "colors:Scheme.origin", "from": a, "to": std1 }]);
+    order(&f, PERSON, origin).unwrap();
+    assert_eq!(hook_runs(&f), 0);
+}
+
+#[test]
+fn a_kernel_error_other_than_not_found_is_the_answer() {
+    let f = tenant();
+    order(
+        &f,
+        PERSON,
+        json!([create("a", &base("ours", |_| {}), ROOM_CUSTOM)]),
+    )
+    .unwrap();
+    let a = id(&f, ROOM_CUSTOM, "ours");
+    let fail = json!({ "error_id": "module.timeout", "status": 503 }).to_string();
+    f.state
+        .borrow_mut()
+        .failures
+        .insert(format!("get {a}"), fail);
+    let update =
+        json!([{ "op": "update", "id": a, "types": { "colors:Scheme": { "title": "X" } } }]);
+    let e = order(&f, PERSON, update).unwrap_err();
+    assert_eq!(e["error_id"], "module.timeout");
+}
+
+#[test]
+fn an_object_that_is_no_scheme_at_the_end_passes() {
+    // as after [update, detach] of a scheme type in one order: the end state carries no scheme
+    // type; the fake has no detach, so the hook is called on a logo with the scheme hook's type
+    let (f, a) = with_scheme();
+    order(&f, PERSON, logo_ops(&a, "image/png", &png(64))).unwrap();
+    let logo = logos(&f)[0].clone();
+    let params = json!({ "phase": "commit", "on": "update", "type": "colors:Scheme", "id": logo });
+    let h = f.as_(PERSON);
+    assert_eq!(
+        crate::run(&h, "validate", &params.to_string()).unwrap(),
+        "{}"
+    );
+}
+
+#[test]
+fn stored_values_in_the_forms_of_the_kernel_pass() {
+    // whole numbers as text and fields the module does not read, as a view may carry them
+    let f = tenant();
+    let (ty, mut attrs) = setup::attributes(&base("ours", |_| {}));
+    let length = attrs["length"].as_u64().unwrap();
+    attrs["length"] = json!(length.to_string());
+    attrs["format"] = json!("1");
+    attrs["edition"] = json!(" 0");
+    attrs["_extra"] = json!(true);
+    let a = f.put_raw(&ty, ROOM_CUSTOM, attrs);
+    let update =
+        json!([{ "op": "update", "id": a, "types": { "colors:Scheme": { "title": "Ours" } } }]);
+    order(&f, PERSON, update).unwrap();
+}
+
+#[test]
+fn a_write_left_out_at_a_frozen_object_runs_no_hook() {
+    let f = tenant();
+    let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+    f.state.borrow_mut().lifecycle = true;
+    f.state.borrow_mut().hook_calls.clear();
+    let update =
+        json!([{ "op": "update", "id": std1, "types": { "colors:Scheme": { "title": "X" } } }]);
+    order(&f, CARRIER, update).unwrap();
+    assert_eq!(hook_runs(&f), 0);
+    assert_eq!(f.store().frozen_skipped, 1);
+}
+
+#[test]
+fn setup_counts_only_editions_the_module_created() {
+    // a frozen `standard-5` with builtin true that a guardian made and placed in colors-builtin
+    let f = tenant();
+    let (ty, mut attrs) = setup::attributes(&colors_logic::builtin_family("standard").unwrap());
+    attrs["key"] = json!("standard-5");
+    attrs["edition"] = json!(5);
+    let forged = f.put(&ty, ROOM_BUILTIN, attrs, true);
+    f.state
+        .borrow_mut()
+        .store
+        .objects
+        .get_mut(&forged)
+        .unwrap()
+        .created_by = GUARDIAN.into();
+    let view = f.view(&forged);
+    assert!(
+        setup::edition_in(&f, &view, ROOM_BUILTIN, None)
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        setup::edition_in(&f, &view, ROOM_BUILTIN, Some(CARRIER))
+            .unwrap()
+            .is_none()
+    );
+    // the upgrade still finds its own editions and adds standard-2 after standard-1
+    f.state.borrow_mut().lifecycle = true;
+    let upgrade = json!({ "on": "upgrade", "module": "colors", "from": "0.11.0", "to": "0.11.1" });
+    let package = crate::with_second_standard(colors_logic::builtin());
+    f.end(setup::setup(&f, &upgrade, &package)).unwrap();
+    let first = id(&f, ROOM_BUILTIN, "standard-1");
+    let second = id(&f, ROOM_BUILTIN, "standard-2");
+    assert_eq!(
+        f.store().objects[&second].links[LINK_SUPERSEDES],
+        vec![first]
+    );
 }
 
 #[test]
@@ -753,6 +937,30 @@ fn a_logo_without_content_passes_until_its_content_comes() {
     order(&f, PERSON, ops).unwrap();
     assert_eq!(logos(&f).len(), 1);
     assert!(!content_read(&f));
+    // a run that names content while none is to be seen cannot tell what was stored
+    let logo = logos(&f)[0].clone();
+    let params = json!({ "phase": "commit", "on": "create", "type": "colors:Logo", "id": logo,
+        "triggers": [{ "on": "create" }, { "on": "content" }] });
+    let e: Value = serde_json::from_str(
+        &crate::run(&f.as_(PERSON), "validate", &params.to_string()).unwrap_err(),
+    )
+    .unwrap();
+    assert_eq!(refusal(&e), ("colors.logo_type", ""));
+}
+
+#[test]
+fn a_logo_of_256_kib_passes_and_one_byte_more_does_not() {
+    let (f, a) = with_scheme();
+    order(&f, PERSON, logo_ops(&a, "image/png", &png(256 * 1024))).unwrap();
+    let (f, a) = with_scheme();
+    refused(
+        &f,
+        PERSON,
+        logo_ops(&a, "image/png", &png(256 * 1024 + 1)),
+        "colors.logo_size",
+        "",
+    );
+    assert!(!content_read(&f));
 }
 
 #[test]
@@ -768,7 +976,7 @@ fn unreadable_content_passes_a_png_by_its_media_type_and_refuses_an_svg() {
         .filter(|c| c.function == "content")
         .map(|c| c.who.as_str())
         .collect();
-    assert_eq!(reads, [PERSON, CARRIER]);
+    assert_eq!(reads, [CARRIER, PERSON]);
 
     let (f, a) = with_scheme();
     let fail = json!({ "error_id": "content.none", "status": 404 }).to_string();
