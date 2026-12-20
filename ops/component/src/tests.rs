@@ -562,7 +562,7 @@ fn edition_views_are_read_over_all_parts() {
     let f = Fake::tenant(CARRIER);
     run_setup(&f, "activate", &package()).unwrap();
     let id = id(&f, ROOM_BUILTIN, "signal-standard-2");
-    let e = setup::edition_in(&f.view(&id), ROOM_BUILTIN)
+    let e = setup::edition_in(&f, &f.view(&id), ROOM_BUILTIN)
         .unwrap()
         .unwrap();
     assert_eq!(
@@ -570,20 +570,46 @@ fn edition_views_are_read_over_all_parts() {
         ("signal-standard-2", "signal-standard", 2)
     );
     assert!(e.frozen);
-    // without rooms in the view a frozen built-in object counts wherever it lies; with rooms only
-    // in its room
-    assert!(
-        setup::edition_in(&f.view(&id), ROOM_CUSTOM)
-            .unwrap()
-            .is_some()
-    );
+    // without rooms in the view the room is told by `may(id, "history")`; with rooms by them
+    assert!(f.calls().iter().any(|c| c.function == "may"));
     rooms_named(&f);
     assert!(
-        setup::edition_in(&f.view(&id), ROOM_BUILTIN)
+        setup::edition_in(&f, &f.view(&id), ROOM_BUILTIN)
             .unwrap()
             .is_some()
     );
-    assert_eq!(setup::edition_in(&f.view(&id), ROOM_CUSTOM).unwrap(), None);
+    assert_eq!(
+        setup::edition_in(&f, &f.view(&id), ROOM_CUSTOM).unwrap(),
+        None
+    );
+}
+
+/// An account with rights beyond the module's profiles freezes a consistent built-in scheme in
+/// `colors` (`standard-5`): it is no edition, so `setup` neither counts it as the newest
+/// `standard` nor stops at it.
+#[test]
+fn a_frozen_built_in_scheme_in_colors_is_no_edition() {
+    let f = Fake::tenant(CARRIER);
+    run_setup(&f, "activate", &package()).unwrap();
+    let standard = colors_logic::builtin_family("standard").unwrap();
+    let (ty, mut attrs) = setup::attributes(&standard);
+    attrs["key"] = json!("standard-5");
+    attrs["edition"] = json!(5);
+    let forged = f.put(&ty, ROOM_CUSTOM, attrs, true);
+    assert_eq!(
+        setup::edition_in(&f, &f.view(&forged), ROOM_BUILTIN).unwrap(),
+        None
+    );
+    let before = f.store().objects.len();
+    let out = run_setup(&f, "upgrade", &test_package()).unwrap();
+    assert_eq!(out["created"], json!(["standard-2"]));
+    let std2 = id(&f, ROOM_BUILTIN, "standard-2");
+    let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+    assert_eq!(
+        f.store().objects[&std2].links["colors:Scheme.supersedes"],
+        vec![std1]
+    );
+    assert_eq!(f.store().objects.len(), before + 1);
 }
 
 /// The carrier may also read the module's rooms as objects (as from kernel 0.12.9 on), so views
@@ -606,9 +632,19 @@ fn squatter(f: &Fake, frozen: bool, family: &str) -> String {
 
 #[test]
 fn a_taken_key_is_reported_and_nothing_else_is_written() {
+    for named in [true, false] {
+        a_taken_key_is_reported(named);
+    }
+}
+
+/// With rooms named in the views or without (then `may(id, "history")` tells the room), the
+/// same answer.
+fn a_taken_key_is_reported(named: bool) {
     let firsts = first_editions();
     let f = tenant_with(&firsts.iter().collect::<Vec<_>>());
-    rooms_named(&f);
+    if named {
+        rooms_named(&f);
+    }
     let squatter = squatter(&f, false, "other");
     let before = versions(&f);
     let out = run_setup(&f, "upgrade", &package()).unwrap();
@@ -622,20 +658,6 @@ fn a_taken_key_is_reported_and_nothing_else_is_written() {
     assert!(orders(&f).is_empty());
     assert_eq!(versions(&f), before);
     assert!(obj(&f, &squatter).links.is_empty());
-}
-
-#[test]
-fn a_taken_key_the_carrier_cannot_place_fails_at_the_kernel() {
-    // without the rooms in the view an unfrozen object is no edition and not known as built in:
-    // setup creates the edition and the kernel refuses the key, loudly, writing nothing
-    let firsts = first_editions();
-    let f = tenant_with(&firsts.iter().collect::<Vec<_>>());
-    squatter(&f, false, "other");
-    let before = versions(&f);
-    let e: Value =
-        serde_json::from_str(&run_setup(&f, "upgrade", &package()).unwrap_err()).unwrap();
-    assert_eq!(e["error_id"], "integrity.not_unique");
-    assert_eq!(versions(&f), before);
 }
 
 #[test]
@@ -657,7 +679,8 @@ fn a_taken_key_without_an_edition_of_the_family_refuses_an_incomplete_configurat
 
 #[test]
 fn contradictory_editions_stop_the_run() {
-    // a frozen built-in object whose key is not <family>-<edition>; then a key twice
+    // in colors-builtin: a frozen built-in object whose key is not <family>-<edition>; a key
+    // twice; a family and edition twice under another key
     for case in 0..3 {
         let f = Fake::tenant(CARRIER);
         run_setup(&f, "activate", &package()).unwrap();
@@ -667,12 +690,12 @@ fn contradictory_editions_stop_the_run() {
             }
             1 => {
                 let (ty, attrs) = setup::attributes(&package()[0]);
-                f.put(&ty, ROOM_CUSTOM, attrs, true);
+                f.put(&ty, ROOM_BUILTIN, attrs, true);
             }
             _ => {
                 let (ty, mut attrs) = setup::attributes(&package()[0]);
                 attrs["key"] = json!("x-1");
-                f.put(&ty, ROOM_CUSTOM, attrs, true);
+                f.put(&ty, ROOM_BUILTIN, attrs, true);
             }
         }
         f.state.borrow_mut().calls.clear();
@@ -685,6 +708,16 @@ fn contradictory_editions_stop_the_run() {
         assert!(orders(&f).is_empty());
         assert_eq!(versions(&f), before);
     }
+    // the same objects frozen in colors are no editions and stop nothing
+    let f = Fake::tenant(CARRIER);
+    run_setup(&f, "activate", &package()).unwrap();
+    let (ty, attrs) = setup::attributes(&package()[0]);
+    f.put(&ty, ROOM_CUSTOM, attrs.clone(), true);
+    let mut other = attrs;
+    other["key"] = json!("x-1");
+    f.put(&ty, ROOM_CUSTOM, other, true);
+    let out = run_setup(&f, "upgrade", &test_package()).unwrap();
+    assert_eq!(out["created"], json!(["standard-2"]));
 }
 
 #[test]

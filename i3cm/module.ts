@@ -21,10 +21,14 @@ export const rooms: string[] = ["colors", "colors-builtin"];
 // and takes every right on the scheme except create, so only create names `colors:Logo`.
 // Profiles carry no conditions.
 export const profiles: ProfileDef[] = [
-  /** Reads every scheme, logo and the tenant's configuration. */
+  /** Reads every scheme, logo and the tenant's configuration. `history` on the built-in schemes,
+   * and only there, also tells the module code that a scheme lies in colors-builtin: the kernel
+   * names rooms in a view only to an account that may read the room, and no profile of the module
+   * grants that, nor `history` in colors (all profiles include this one, the module's own account
+   * too). */
   { name: "reader", assign: "person", rights: [
     { sign: "+", art: ["read"], types: ["colors:Scheme", "colors:BaseScheme", "colors:SignalScheme", "colors:Config", "base:ModuleConfig"], room: "colors" },
-    { sign: "+", art: ["read"], types: ["colors:Scheme", "colors:BaseScheme", "colors:SignalScheme"], room: "colors-builtin" } ] },
+    { sign: "+", art: ["read", "history"], types: ["colors:Scheme", "colors:BaseScheme", "colors:SignalScheme"], room: "colors-builtin" } ] },
   /** Also creates, changes and deletes custom schemes and their logos. A logo is created with
    * create on the logo and write on its scheme; changing and deleting it follow the scheme. */
   { name: "designer", assign: "person", includes: ["colors:reader"], rights: [

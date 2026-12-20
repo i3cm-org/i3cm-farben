@@ -866,9 +866,9 @@ fn an_unreadable_default_falls_back_to_standard() {
 }
 
 /// A built-in scheme that is not frozen is no edition: as the default it counts as a custom
-/// scheme, and it never becomes the newest edition of its family. Where the view names rooms, a
-/// frozen built-in scheme outside `colors-builtin` does not count either: the same rule as in
-/// `setup`.
+/// scheme, and it never becomes the newest edition of its family. A frozen built-in scheme
+/// outside `colors-builtin` does not count either, whether the view names rooms or not: the same
+/// rule as in `setup`.
 #[test]
 fn editions_are_told_as_setup_tells_them() {
     let f = tenant();
@@ -899,8 +899,45 @@ fn editions_are_told_as_setup_tells_them() {
     let out = run(&f, READER, "check", json!({ "scheme": signal })).unwrap();
     assert_eq!(
         out["base"]["id"],
-        json!(frozen),
-        "rooms not named: frozen and built in is all a reader can tell"
+        json!(std1),
+        "rooms not named: the right history tells the room"
+    );
+    assert_ne!(json!(frozen), json!(std1));
+}
+
+/// The guardian case: a frozen, consistent `standard-5` with `builtin: true` in `colors` is no
+/// edition, for a reader as for the carrier, also as the tenant's default; a built-in object in
+/// `colors-builtin` that is not frozen and lacks key, family and edition does not stop the check.
+#[test]
+fn a_frozen_built_in_scheme_in_colors_never_counts() {
+    let f = tenant();
+    let signal = id(&f, ROOM_BUILTIN, "signal-standard-2");
+    let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+    let (ty, mut attrs) = setup::attributes(&builtin("standard"));
+    attrs["key"] = json!("standard-5");
+    attrs["edition"] = json!(5);
+    let forged = f.put(&ty, ROOM_CUSTOM, attrs, true);
+    let out = run(&f, READER, "check", json!({ "scheme": signal })).unwrap();
+    assert_eq!(out["base"]["id"], json!(std1));
+    // as the default it is used as it is, as a custom scheme, not as an edition of standard
+    set_default(&f, &forged);
+    let out = run(&f, READER, "check", json!({ "scheme": signal })).unwrap();
+    assert_eq!(out["base"]["id"], json!(forged));
+    set_default(&f, &std1);
+
+    let incomplete = f.put(
+        "colors:BaseScheme",
+        ROOM_BUILTIN,
+        json!({ "builtin": true }),
+        false,
+    );
+    let out = run(&f, READER, "check", json!({ "scheme": signal })).unwrap();
+    assert_eq!(out["base"]["id"], json!(std1));
+    assert!(
+        !f.calls()
+            .iter()
+            .any(|c| c.function == "may" && c.arg.starts_with(&incomplete)),
+        "not frozen: passed over before it is read"
     );
 }
 

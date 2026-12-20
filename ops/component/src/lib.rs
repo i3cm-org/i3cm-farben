@@ -138,6 +138,9 @@ impl Host for Kernel<'_> {
     fn modules(&self) -> Result<String, String> {
         self.c().modules()
     }
+    fn may(&self, id: &str, art: &str, fallback: Option<&str>) -> Result<bool, String> {
+        self.c().may(id, art, fallback)
+    }
     fn person_settings(&self) -> Result<String, String> {
         self.c().person_settings()
     }

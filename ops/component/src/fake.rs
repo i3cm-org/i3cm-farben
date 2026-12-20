@@ -34,6 +34,8 @@
 //!   "limit"}` (a page `{"items", "next"}`, `next` set when the page is full, as the kernel
 //!   pages by key).
 //!
+//! - **`may`** answers `read` and `history` from the same rights, at the object's room; an
+//!   object the identity cannot read gives `false`.
 //! - **Modules.** `modules()` answers [`State::modules`] in the kernel's form
 //!   `[{"name", "active", "mandatory", "color"}]`, for every identity and also on a read-only
 //!   handle (it needs no right); [`State::failures`] lets it fail.
@@ -988,6 +990,22 @@ impl Host for Fake {
             return Err(e.clone());
         }
         Ok(s.modules.to_string())
+    }
+
+    fn may(&self, id: &str, art: &str, fallback: Option<&str>) -> Result<bool, String> {
+        self.log("may", format!("{id} {art}"));
+        assert!(
+            (art == "read" || art == "history") && fallback.is_none(),
+            "fake host: may is modelled for read and history only"
+        );
+        let rights = self.rights();
+        let s = self.state.borrow();
+        let store = s.open.as_ref().unwrap_or(&s.store);
+        // `history`, like `read`, on a type of the object in its room; nothing for an object the
+        // identity cannot read
+        Ok(store.objects.get(id).is_some_and(|o| {
+            may(&rights, "read", &o.ty, &o.room) && may(&rights, art, &o.ty, &o.room)
+        }))
     }
 
     fn person_settings(&self) -> Result<String, String> {

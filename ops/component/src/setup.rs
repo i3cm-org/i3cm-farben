@@ -2,12 +2,12 @@
 //! of the package and, if it has none, its configuration.
 //!
 //! - An edition of a built-in scheme is an object of `colors:Scheme` with `builtin: true` that is
-//!   frozen. Only the module's carrier may freeze schemes under the module's profiles, and only in
-//!   `colors-builtin`, so a custom scheme in `colors` never counts, whatever its key, family or
-//!   `builtin`. The kernel names an object's rooms in a view only to a caller who may read the
-//!   room itself, which the carrier may not; where a view does name rooms, an object outside
-//!   `colors-builtin` never counts either. The search pages through all objects with
-//!   `builtin: true`. An edition without a readable `key`, `family` or `edition` stops the run with
+//!   frozen and lies in `colors-builtin` ([`edition_in`]). The kernel names an object's rooms in a
+//!   view only to a caller who may read the room itself, which the carrier and the module's
+//!   persons may not; then the room is told by the right `history`, which the module's profiles
+//!   grant on schemes in `colors-builtin` only (`may(id, "history")`). An object in `colors` never
+//!   counts, whatever its key, family, `builtin` or freezing. The search pages through all objects
+//!   with `builtin: true`. An edition without a readable `key`, `family` or `edition` stops the run with
 //!   `colors.kernel_answer`; two editions with the same key or the same family and edition, or one
 //!   whose key is not `<family>-<edition>`, stop it with `colors.builtin_conflict`. Contradictory
 //!   data never leads to a second object.
@@ -223,31 +223,40 @@ pub fn object_attributes(view: &Value) -> Map<String, Value> {
     out
 }
 
-/// A built-in object of the tenant from its view, or `None` when it is none:
-///
-/// - not `builtin: true`, or a view that names its rooms without `room`: `None`;
-/// - frozen: an edition (`frozen: true`);
-/// - not frozen, and the view names `room`: a built-in object that is no edition (`frozen:
-///   false`), which `setup` names under `unfrozen`; not frozen and the room unknown: `None`.
-///
-/// `colors.kernel_answer` when an object it returns lacks a readable `key`, `family` or `edition`.
-pub fn edition_in(view: &Value, room: &str) -> Result<Option<Edition>, String> {
+/// Whether the object of `view` lies in the room `room` (the id of `colors-builtin`): by the rooms
+/// the view names, else, for a caller the kernel names no rooms to, by `may(id, "history")`. The
+/// module's profiles grant `history` on schemes only in `colors-builtin`, so for the carrier and
+/// the module's persons it holds exactly there, without a right on rooms.
+pub fn lies_in<H: Host>(conn: &H, view: &Value, room: &str) -> Result<bool, String> {
     let rooms: Vec<&str> = view
         .get("rooms")
         .and_then(Value::as_array)
         .map(|rs| rs.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default();
-    let in_room = rooms.contains(&room);
+    if !rooms.is_empty() {
+        return Ok(rooms.contains(&room));
+    }
+    match view.get("id").and_then(Value::as_str) {
+        Some(id) => conn.may(id, "history", None),
+        None => Ok(false),
+    }
+}
+
+/// A built-in object of the tenant in `colors-builtin` (`room` is its id) from its view, or
+/// `None` when it is none:
+///
+/// - not `builtin: true`, or not in `colors-builtin` ([`lies_in`]): `None`;
+/// - frozen: an edition (`frozen: true`);
+/// - not frozen: a built-in object that is no edition (`frozen: false`), which `setup` names
+///   under `unfrozen`.
+///
+/// `colors.kernel_answer` when an object it returns lacks a readable `key`, `family` or `edition`.
+pub fn edition_in<H: Host>(conn: &H, view: &Value, room: &str) -> Result<Option<Edition>, String> {
     let attrs = object_attributes(view);
-    if attrs.get("builtin").and_then(Value::as_bool) != Some(true)
-        || (!rooms.is_empty() && !in_room)
-    {
+    if attrs.get("builtin").and_then(Value::as_bool) != Some(true) || !lies_in(conn, view, room)? {
         return Ok(None);
     }
     let frozen = view.get("frozen").and_then(Value::as_bool) == Some(true);
-    if !frozen && !in_room {
-        return Ok(None);
-    }
     let edition = match attrs.get("edition") {
         Some(Value::Number(n)) => n.as_u64(),
         Some(Value::String(s)) => s.parse().ok(),
@@ -304,7 +313,7 @@ fn builtins<H: Host>(sys: &H, room: &str) -> Result<Vec<Edition>, String> {
             .and_then(Value::as_array)
             .ok_or_else(|| kernel_answer("query"))?;
         for v in items {
-            if let Some(e) = edition_in(v, room)? {
+            if let Some(e) = edition_in(sys, v, room)? {
                 out.push(e);
             }
         }

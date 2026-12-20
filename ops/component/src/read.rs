@@ -119,8 +119,9 @@ pub fn parse(text: &str, function: &str) -> Result<Value, String> {
 }
 
 /// The built-in editions the caller may read, page by page; the newest of `family`. What counts
-/// as an edition is decided by [`edition_in`], the same rule `setup` follows: `builtin: true` and
-/// frozen, and in `colors-builtin` where the view names the room (`room` is its id).
+/// as an edition is decided by [`edition_in`], the same rule `setup` follows: `builtin: true`,
+/// frozen and in `colors-builtin` (`room` is its id). Objects that are not frozen are passed over
+/// before anything else of them is read, so an incomplete one never stops the check.
 fn newest_edition<H: Host>(conn: &H, room: &str, family: &str) -> Result<Option<Edition>, String> {
     let mut newest: Option<Edition> = None;
     let mut after: Option<String> = None;
@@ -134,9 +135,8 @@ fn newest_edition<H: Host>(conn: &H, room: &str, family: &str) -> Result<Option<
             .get("items")
             .and_then(Value::as_array)
             .ok_or_else(|| kernel_answer("query"))?;
-        for v in items {
-            if let Some(e) = edition_in(v, room)?
-                && e.frozen
+        for v in items.iter().filter(|v| frozen(v)) {
+            if let Some(e) = edition_in(conn, v, room)?
                 && e.family == family
                 && newest.as_ref().is_none_or(|n| e.edition > n.edition)
             {
@@ -151,6 +151,11 @@ fn newest_edition<H: Host>(conn: &H, room: &str, family: &str) -> Result<Option<
             _ => return Err(kernel_answer("query")),
         }
     }
+}
+
+/// Whether an object view is frozen.
+fn frozen(view: &Value) -> bool {
+    view.get("frozen").and_then(Value::as_bool) == Some(true)
 }
 
 /// The scheme type an object view names explicitly, if it is a scheme.
@@ -288,7 +293,12 @@ pub fn tenant_base<H: Host>(conn: &H) -> Result<Option<Stored>, String> {
     if let Some(id) = default
         && let Some((view, base)) = base_view(conn, &id)?
     {
-        let Some(edition) = edition_in(&view, &builtin_room)?.filter(|e| e.frozen) else {
+        let edition = if frozen(&view) {
+            edition_in(conn, &view, &builtin_room)?
+        } else {
+            None
+        };
+        let Some(edition) = edition else {
             return Ok(Some(base));
         };
         if let Some(n) = newest_edition(conn, &builtin_room, &edition.family)?
