@@ -7,7 +7,9 @@ use colors_logic::{BaseScheme, Module, Scheme};
 use serde_json::{Value, json};
 
 use crate::clone::LINK_ORIGIN;
-use crate::fake::{CARRIER, Fake, OUTSIDER, PERSON, READER, ROOM_BUILTIN, ROOM_CUSTOM};
+use crate::fake::{
+    CARRIER, Fake, OUTSIDER, PERSON, READER, ROOM_BUILTIN, ROOM_CUSTOM, ROOM_OTHER, Right,
+};
 use crate::setup::{self, LINK_COLOR_SCHEME};
 
 fn activate() -> Value {
@@ -27,12 +29,16 @@ fn tenant() -> Fake {
     f
 }
 
-/// Runs `op` as `who` from the raw text of the parameters, as the kernel does: `check` and
-/// `preview` as data sources, and the order ends with the operation.
-fn raw(f: &Fake, who: &str, op: &str, params: &str) -> Result<Value, Value> {
+/// Runs `op` as `who` with the text of a request, as the kernel does: it parses the request and
+/// hands the parameters over as compact JSON (a key given twice is then given once, the last
+/// value); `check` and `preview` as data sources, and the order ends with the operation.
+fn raw(f: &Fake, who: &str, op: &str, request: &str) -> Result<Value, Value> {
+    let params = serde_json::from_str::<Value>(request)
+        .map(|v| v.to_string())
+        .unwrap_or_else(|_| request.to_string());
     let h = f.as_(who);
     f.state.borrow_mut().read_only = op != "clone";
-    let r = h.end(crate::run(&h, op, params));
+    let r = h.end(crate::run(&h, op, &params));
     f.state.borrow_mut().read_only = false;
     let parse = |s: String| serde_json::from_str::<Value>(&s).expect("JSON");
     r.map(parse).map_err(parse)
@@ -103,13 +109,14 @@ fn functions(f: &Fake) -> Vec<(String, &'static str)> {
 
 // check
 
-/// Without `modules`, the active modules of the tenant from
-/// `modules()`; an inactive module does not count, one without `color` counts as without start.
+/// Without `modules`, the active modules of the tenant from `modules()`, as the kernel lists them:
+/// an inactive module does not count, one without `color` counts as without start, and the
+/// kernel's own entry `base` (without `color`) is left out.
 #[test]
 fn check_reads_the_active_modules_from_the_host() {
     let f = tenant();
     f.state.borrow_mut().modules = json!([
-        { "name": "base", "active": true, "mandatory": true, "color": { "start": 0 } },
+        { "name": "base", "active": true, "mandatory": true, "color": null },
         { "name": "tasks", "active": true, "mandatory": true, "color": { "start": 1 } },
         { "name": "old", "active": false, "mandatory": false, "color": { "start": 5 } },
         { "name": "probe", "active": true, "mandatory": false, "color": null },
@@ -123,7 +130,6 @@ fn check_reads_the_active_modules_from_the_host() {
         assert!(out["summary"].get(c).is_some(), "{c}");
     }
     let modules = [
-        module("base", Some(0)),
         module("tasks", Some(1)),
         module("probe", None),
         module("colors", Some(22)),
@@ -393,24 +399,17 @@ fn the_data_sources_read_only_as_the_caller() {
     assert_eq!(f.store().objects.len(), before);
 }
 
-/// The fields of the stored objects come first in the answer, before the result of the logic
-/// crate.
+/// The answer carries the fields of the checked object beside the result of the logic crate (the
+/// kernel passes the answer on as parsed JSON, so their order is not part of it).
 #[test]
-fn the_answer_names_the_checked_object_first() {
+fn the_answer_names_the_checked_object() {
     let f = tenant();
     let std1 = id(&f, ROOM_BUILTIN, "standard-1");
-    let text = f
-        .end(crate::run(
-            &f.as_(READER),
-            "check",
-            &json!({ "scheme": std1 }).to_string(),
-        ))
-        .unwrap();
-    assert!(
-        text.starts_with(&format!("{{\"scheme\":\"{std1}\",\"version\":")),
-        "{text}"
-    );
-    assert!(text.contains("\"link\":\"#a=_id&n=o:"));
+    let out = run(&f, READER, "check", json!({ "scheme": std1 })).unwrap();
+    assert_eq!(out["scheme"], json!(std1));
+    assert!(out["version"].is_u64());
+    assert_eq!(out["link"], json!(format!("#a=_id&n=o:{std1}")));
+    assert!(out.get("calc").is_some());
 }
 
 // preview
@@ -431,11 +430,7 @@ fn preview_of_a_base_scheme() {
     let resolved: Value =
         serde_json::from_str(&colors_logic::resolve_json(&b, None).unwrap()).unwrap();
     assert_eq!(out["resolve"], resolved);
-    let modules = [
-        module("base", None),
-        module("tasks", Some(1)),
-        module("colors", Some(22)),
-    ];
+    let modules = [module("tasks", Some(1)), module("colors", Some(22))];
     let expected = colors_logic::check_base(&b, Some(&modules)).unwrap();
     assert_eq!(out["check"], value(&expected));
     for k in ["scheme", "version", "link", "base"] {
@@ -477,8 +472,8 @@ fn preview_of_a_signal_scheme() {
     assert_ne!(out["resolve"]["dark"]["paper"], resolved["dark"]["paper"]);
 }
 
-/// The definition through the operation: rounding, an invalid enumeration value, the size limits, the
-/// strict reader (a key given twice), and a missing definition.
+/// The definition through the operation: rounding, an invalid enumeration value, the size limits,
+/// a key given twice in the request (reduced to one by the kernel), and a missing definition.
 #[test]
 fn preview_reads_its_definition_strictly() {
     let f = tenant();
@@ -517,16 +512,15 @@ fn preview_reads_its_definition_strictly() {
         error(&json!({ "definition": copied }).to_string()),
         ("colors.value_enum".into(), "colors[0].origin".into())
     );
-    // a key given twice in the definition: the strict reader sees the raw text
+    // a key given twice in the request: the kernel has parsed it, the last value counts
     let text = definition.to_string();
     let twice = format!(
         "{{\"definition\":{},\"x\":1}}",
         text.replacen("{", "{\"title\":\"a\",", 1)
     );
-    assert_eq!(
-        error(&twice),
-        ("colors.definition".into(), "definition".into())
-    );
+    let once = raw(&f, READER, "preview", &twice).unwrap();
+    let plain = run(&f, READER, "preview", json!({ "definition": definition })).unwrap();
+    assert_eq!(once, plain);
     // more than 64 KiB, counted in bytes of the definition
     let mut big = definition.clone();
     big["summary"] = json!("x".repeat(64 * 1024));
@@ -712,4 +706,363 @@ fn clone_works_only_as_the_caller() {
     let calls = functions(&f);
     assert!(!calls.iter().any(|(_, func)| *func == "impersonate"));
     assert!(calls.iter().all(|(who, _)| who != CARRIER));
+}
+
+// after the reviews
+
+/// The order of the errors: the scheme first (read, then its values), then `modules`, then
+/// `base`.
+#[test]
+fn errors_come_scheme_first_then_modules_then_base() {
+    let f = tenant();
+    let hidden = f.put("colors:BaseScheme", ROOM_OTHER, json!({}), false);
+    let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+    let signal = id(&f, ROOM_BUILTIN, "signal-standard-2");
+    let error = |op: &str, params: Value| {
+        let e = run(&f, READER, op, params).unwrap_err();
+        (
+            e["error_id"].as_str().unwrap().to_string(),
+            e["params"]["field"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string(),
+        )
+    };
+    // an unreadable scheme before a malformed modules
+    assert_eq!(
+        error("check", json!({ "scheme": hidden, "modules": "x" })),
+        ("object.not_found".into(), String::new())
+    );
+    // a broken definition before a malformed modules
+    assert_eq!(
+        error("preview", json!({ "definition": [1], "modules": "x" })),
+        ("colors.definition".into(), "definition".into())
+    );
+    // an invalid stored signal scheme before an unreadable base
+    let (ty, mut attrs) = setup::attributes(&builtin("signal-standard"));
+    attrs["key"] = json!("bad");
+    attrs["family"] = json!("bad");
+    attrs["builtin"] = json!(false);
+    attrs["edition"] = json!(0);
+    attrs["title"] = json!("");
+    let bad = f.put(&ty, ROOM_CUSTOM, attrs, false);
+    assert_eq!(
+        error("check", json!({ "scheme": bad, "base": hidden })),
+        ("colors.text_length".into(), "title".into())
+    );
+    // modules before base
+    assert_eq!(
+        error(
+            "check",
+            json!({ "scheme": signal, "modules": "x", "base": hidden })
+        ),
+        ("colors.params".into(), "modules".into())
+    );
+    assert_eq!(
+        error(
+            "check",
+            json!({ "scheme": signal, "modules": [], "base": 5 })
+        ),
+        ("colors.params".into(), "base".into())
+    );
+    assert_eq!(
+        error("check", json!({ "scheme": signal, "base": hidden })),
+        ("object.not_found".into(), String::new())
+    );
+    // for a base scheme only the kind of `base` is checked, the object is not read
+    run(
+        &f,
+        READER,
+        "check",
+        json!({ "scheme": std1, "base": hidden }),
+    )
+    .unwrap();
+    assert_eq!(
+        error("check", json!({ "scheme": std1, "base": 5 })),
+        ("colors.params".into(), "base".into())
+    );
+}
+
+/// `colors.no_access` names `base` and says that a base scheme named there helps.
+#[test]
+fn no_access_names_base_and_how_it_helps() {
+    let f = Fake::tenant(CARRIER);
+    let (ty, attrs) = setup::attributes(&builtin("signal-standard"));
+    let signal = f.put(&ty, ROOM_BUILTIN, attrs, true);
+    let e = run(&f, READER, "check", json!({ "scheme": signal })).unwrap_err();
+    assert_eq!(e["error_id"], "colors.no_access");
+    assert_eq!(e["params"]["field"], "base");
+    assert!(e["hint"].as_str().unwrap().contains("base"), "{e}");
+    let (ty, attrs) = setup::attributes(&builtin("standard"));
+    let std1 = f.put(&ty, ROOM_BUILTIN, attrs, true);
+    let out = run(
+        &f,
+        READER,
+        "check",
+        json!({ "scheme": signal, "base": std1 }),
+    )
+    .unwrap();
+    assert_eq!(out["base"]["id"], json!(std1));
+}
+
+/// `preview` of a base scheme definition reads nothing of the tenant and needs no profile; a
+/// signal scheme definition reads its base scheme as the caller.
+#[test]
+fn preview_rights_follow_what_it_reads() {
+    let f = tenant();
+    let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+    let mut base = serde_json::to_value(builtin("standard")).unwrap();
+    base["key"] = json!("draft");
+    base["family"] = json!("draft");
+    base["builtin"] = json!(false);
+    base["edition"] = json!(0);
+    let out = run(&f, OUTSIDER, "preview", json!({ "definition": base })).unwrap();
+    assert!(out["check"].get("modulesWithoutStart").is_some());
+    let calls = functions(&f);
+    assert!(
+        calls
+            .iter()
+            .all(|(_, func)| *func == "modules" || *func == "me"),
+        "{calls:?}"
+    );
+
+    let signal = serde_json::to_value(builtin("signal-standard")).unwrap();
+    let e = run(&f, OUTSIDER, "preview", json!({ "definition": signal })).unwrap_err();
+    assert_eq!(e["error_id"], "colors.no_access");
+    let e = run(
+        &f,
+        OUTSIDER,
+        "preview",
+        json!({ "definition": signal, "base": std1 }),
+    )
+    .unwrap_err();
+    assert_eq!(e["error_id"], "object.not_found");
+    let out = run(
+        &f,
+        READER,
+        "preview",
+        json!({ "definition": signal, "base": std1 }),
+    )
+    .unwrap();
+    assert_eq!(out["check"]["base"]["id"], json!(std1));
+}
+
+/// A default the caller may not read: the configuration's view does not name it, and the newest
+/// `standard` takes its place.
+#[test]
+fn an_unreadable_default_falls_back_to_standard() {
+    let f = tenant();
+    let (ty, mut attrs) = setup::attributes(&builtin("standard"));
+    attrs["key"] = json!("elsewhere");
+    attrs["family"] = json!("elsewhere");
+    attrs["builtin"] = json!(false);
+    attrs["edition"] = json!(0);
+    let hidden = f.put(&ty, ROOM_OTHER, attrs, false);
+    set_default(&f, &hidden);
+    let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+    let signal = id(&f, ROOM_BUILTIN, "signal-standard-2");
+    let out = run(&f, READER, "check", json!({ "scheme": signal })).unwrap();
+    assert_eq!(out["base"]["id"], json!(std1));
+}
+
+/// A built-in scheme that is not frozen is no edition: as the default it counts as a custom
+/// scheme, and it never becomes the newest edition of its family. Where the view names rooms, a
+/// frozen built-in scheme outside `colors-builtin` does not count either: the same rule as in
+/// `setup`.
+#[test]
+fn editions_are_told_as_setup_tells_them() {
+    let f = tenant();
+    let signal = id(&f, ROOM_BUILTIN, "signal-standard-2");
+    let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+    let (ty, mut attrs) = setup::attributes(&builtin("standard"));
+    attrs["key"] = json!("standard-5");
+    attrs["edition"] = json!(5);
+    let unfrozen = f.put(&ty, ROOM_CUSTOM, attrs.clone(), false);
+    set_default(&f, &unfrozen);
+    let out = run(&f, READER, "check", json!({ "scheme": signal })).unwrap();
+    assert_eq!(out["base"]["id"], json!(unfrozen), "used as it is");
+    set_default(&f, &std1);
+    let out = run(&f, READER, "check", json!({ "scheme": signal })).unwrap();
+    assert_eq!(out["base"]["id"], json!(std1), "not the newest edition");
+
+    // frozen in colors, by an account with rights beyond the module's profiles
+    attrs["key"] = json!("standard-6");
+    attrs["edition"] = json!(6);
+    let frozen = f.put(&ty, ROOM_CUSTOM, attrs, true);
+    f.state
+        .borrow_mut()
+        .extra_rights
+        .push((READER.into(), Right::new(&["read"], &["base:Room"], "root")));
+    let out = run(&f, READER, "check", json!({ "scheme": signal })).unwrap();
+    assert_eq!(out["base"]["id"], json!(std1), "rooms named: outside");
+    f.state.borrow_mut().extra_rights.clear();
+    let out = run(&f, READER, "check", json!({ "scheme": signal })).unwrap();
+    assert_eq!(
+        out["base"]["id"],
+        json!(frozen),
+        "rooms not named: frozen and built in is all a reader can tell"
+    );
+}
+
+/// A signal scheme definition with `modules`: checked against the limits, not evaluated, nothing
+/// skipped.
+#[test]
+fn preview_of_a_signal_scheme_with_modules() {
+    let f = tenant();
+    let signal = serde_json::to_value(builtin("signal-standard")).unwrap();
+    let out = run(
+        &f,
+        READER,
+        "preview",
+        json!({ "definition": signal, "modules": [{ "name": "tasks", "start": 1 }] }),
+    )
+    .unwrap();
+    assert!(out["check"].get("skipped").is_none());
+    assert!(out["check"].get("modulesWithoutStart").is_none());
+    assert!(!functions(&f).iter().any(|(_, func)| *func == "modules"));
+}
+
+/// An empty `modules` is given: `modules()` is not asked, and no module lacks a start number.
+#[test]
+fn check_with_an_empty_module_list() {
+    let f = tenant();
+    let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+    let out = run(
+        &f,
+        READER,
+        "check",
+        json!({ "scheme": std1, "modules": [] }),
+    )
+    .unwrap();
+    assert_eq!(out["modulesWithoutStart"], 0);
+    assert!(out.get("skipped").is_none());
+    assert!(!functions(&f).iter().any(|(_, func)| *func == "modules"));
+    let expected = colors_logic::check_base(&base_of(builtin("standard")), Some(&[])).unwrap();
+    assert_eq!(findings_only(out), value(&expected));
+}
+
+/// A list from `modules()` beyond the limits of a given list is an answer of the kernel the
+/// module does not expect, not a parameter of the caller; 200 active modules beside `base` pass.
+#[test]
+fn modules_from_the_host_beyond_the_limits() {
+    let f = tenant();
+    let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+    let list = |n: usize| {
+        let mut l =
+            vec![json!({ "name": "base", "active": true, "mandatory": true, "color": null })];
+        l.extend((0..n).map(|i| {
+            json!({ "name": format!("m{i}"), "active": true, "mandatory": false,
+                "color": { "start": i % 24 + 1 } })
+        }));
+        Value::Array(l)
+    };
+    f.state.borrow_mut().modules = list(200);
+    run(&f, READER, "check", json!({ "scheme": std1 })).unwrap();
+    f.state.borrow_mut().modules = list(201);
+    let e = run(&f, READER, "check", json!({ "scheme": std1 })).unwrap_err();
+    assert_eq!(e["error_id"], "colors.kernel_answer");
+    assert_eq!(e["params"]["function"], "modules");
+    assert!(e["params"].get("field").is_none());
+    f.state.borrow_mut().modules = json!([
+        { "name": "x".repeat(65), "active": true, "mandatory": false, "color": null },
+    ]);
+    let e = run(&f, READER, "check", json!({ "scheme": std1 })).unwrap_err();
+    assert_eq!(e["error_id"], "colors.kernel_answer");
+    // an inactive module is not counted against the limits
+    f.state.borrow_mut().modules = json!([
+        { "name": "x".repeat(65), "active": false, "mandatory": false, "color": null },
+    ]);
+    run(&f, READER, "check", json!({ "scheme": std1 })).unwrap();
+}
+
+/// A stored scheme whose attributes do not read as a scheme: `colors.kernel_answer` naming the
+/// object.
+#[test]
+fn an_unreadable_stored_scheme_names_the_object() {
+    let f = tenant();
+    let (ty, mut attrs) = setup::attributes(&builtin("standard"));
+    attrs["key"] = json!("broken");
+    attrs["colors"] = json!("none");
+    let broken = f.put(&ty, ROOM_CUSTOM, attrs, false);
+    let e = run(&f, READER, "check", json!({ "scheme": broken })).unwrap_err();
+    assert_eq!(e["error_id"], "colors.kernel_answer");
+    assert_eq!(e["params"]["function"], "get");
+    assert_eq!(e["params"]["target"], json!(broken));
+}
+
+/// The running numbers end at `-copy-101`: with `-copy` to `-copy-100` taken the copy gets
+/// `-copy-101`; with that taken too, the kernel refuses the order at its end and nothing is
+/// created.
+#[test]
+fn clone_tries_a_hundred_running_numbers() {
+    let f = tenant();
+    let own = custom_base(&f, "own", |_| {});
+    custom_base(&f, "own-copy", |_| {});
+    for n in 2..=100 {
+        custom_base(&f, &format!("own-copy-{n}"), |_| {});
+    }
+    let out = clone(&f, PERSON, json!({ "source": own, "title": "Again" })).unwrap();
+    assert_eq!(out["key"], "own-copy-101");
+    let count = f.store().objects.len();
+    let e = clone(&f, PERSON, json!({ "source": own, "title": "Again" })).unwrap_err();
+    assert_eq!(e["error_id"], "integrity.not_unique");
+    assert_eq!(f.store().objects.len(), count);
+}
+
+/// A family too long for `<family>-copy`: `colors.key`, and a given key helps; an empty title.
+#[test]
+fn clone_of_a_long_family_needs_a_key() {
+    let f = tenant();
+    let long = "a".repeat(60);
+    let own = custom_base(&f, &long, |_| {});
+    let e = clone(&f, PERSON, json!({ "source": own, "title": "Ours" })).unwrap_err();
+    assert_eq!(e["error_id"], "colors.key");
+    assert_eq!(e["params"]["field"], "key");
+    assert!(e["hint"].as_str().unwrap().contains("pass a key"), "{e}");
+    let out = clone(
+        &f,
+        PERSON,
+        json!({ "source": own, "title": "Ours", "key": "short" }),
+    )
+    .unwrap();
+    assert_eq!(out["key"], "short");
+    let source = id(&f, ROOM_BUILTIN, "standard-1");
+    let e = clone(&f, PERSON, json!({ "source": source, "title": "" })).unwrap_err();
+    assert_eq!(e["error_id"], "colors.text_length");
+    assert_eq!(e["params"]["field"], "title");
+}
+
+/// `clone` creates in the room named `colors`, without asking `rooms()`, and renumbers through the
+/// part `colors:Scheme`, which the fake accepts only for attributes that type declares.
+#[test]
+fn clone_names_the_room_and_renumbers_through_the_scheme_part() {
+    let f = tenant();
+    let source = id(&f, ROOM_BUILTIN, "standard-1");
+    clone(&f, PERSON, json!({ "source": source, "title": "One" })).unwrap();
+    let out = clone(&f, PERSON, json!({ "source": source, "title": "Two" })).unwrap();
+    assert_eq!(out["key"], "standard-copy-2");
+    let calls = f.calls();
+    assert!(!calls.iter().any(|c| c.function == "rooms"));
+    let orders: Vec<&str> = calls
+        .iter()
+        .filter(|c| c.function == "order")
+        .map(|c| c.arg.as_str())
+        .collect();
+    assert!(orders.iter().any(|o| o.contains("\"room\":\"colors\"")));
+    assert!(
+        orders
+            .iter()
+            .any(|o| o.contains("\"op\":\"update\"") && o.contains("\"colors:Scheme\""))
+    );
+    // the fake refuses an update of a type the object does not carry, as the kernel does
+    let copy = out["id"].as_str().unwrap();
+    let bad = json!([{ "op": "update", "id": copy,
+        "types": { "colors:SignalScheme": { "key": "x" } } }]);
+    let p = f.as_(PERSON);
+    let e: Value = serde_json::from_str(
+        &p.end(crate::host::Host::order(&p, &bad.to_string()))
+            .unwrap_err(),
+    )
+    .unwrap();
+    assert_eq!(e["error_id"], "type.not_attached");
 }

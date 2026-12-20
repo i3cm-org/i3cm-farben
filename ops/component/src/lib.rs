@@ -46,12 +46,10 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Runs operation `op` with the JSON text `params`; answers JSON text, or an error in the
 /// kernel's form.
 pub fn run<H: Host>(conn: &H, op: &str, params: &str) -> Result<String, String> {
-    let raw = params;
-    let params: Value = serde_json::from_str(raw).unwrap_or(Value::Null);
+    let params: Value = serde_json::from_str(params).unwrap_or(Value::Null);
     match op {
         "check" => check::check(conn, &params),
-        // the definition is read from the raw text, strictly
-        "preview" => check::preview(conn, raw),
+        "preview" => check::preview(conn, &params),
         "clone" => clone::clone(conn, &params),
         "setup" => setup::setup(conn, &params, &package()),
         _ => {

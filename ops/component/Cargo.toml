@@ -18,8 +18,7 @@ test-package = []
 
 [dependencies]
 colors-logic = { path = "../logic" }
-# raw_value: `preview` reads its definition from the raw text of the parameters
-serde_json = { version = "1", features = ["raw_value"] }
+serde_json = "1"
 
 # The binding to the kernel exists only in the component; natively the crate builds and tests
 # its flows against the fake host in src/fake.rs.

@@ -2,12 +2,16 @@
 //! schemes, the tenant's default base scheme and the active modules. Nothing here impersonates
 //! the carrier: what the caller may not read, these functions do not see.
 
+use colors_logic::rules::{MAX_MODULE_NAME, MAX_MODULES};
 use colors_logic::{BaseScheme, FORMAT, Module, Scheme};
 use serde_json::{Map, Value, json};
 
 use crate::error::{error, from_logic, kernel_answer};
 use crate::host::Host;
-use crate::setup::{CONFIG, PAGE, ROOM_CUSTOM, SCHEME, object_attributes};
+use crate::setup::{CONFIG, Edition, PAGE, ROOM_BUILTIN, SCHEME, edition_in, object_attributes};
+
+/// The kernel itself in the list of `modules()`: no module with a place on the color wheel.
+pub const KERNEL: &str = "base";
 
 /// The types of a scheme an object can have.
 pub const TYPES: [&str; 2] = ["colors:BaseScheme", "colors:SignalScheme"];
@@ -73,9 +77,12 @@ pub fn modules_param(params: &Value) -> Result<Option<Vec<Module>>, String> {
 }
 
 /// The active modules with their start numbers, from the host function `modules()`: the entries
-/// with `active: true`, `start` from `color.start`, `None` where `color` is `null`. `Ok(None)` when
+/// with `active: true`, `start` from `color.start`, `None` where `color` is `null`. The entry
+/// [`KERNEL`] is left out: it is the kernel, not a module with a start number. `Ok(None)` when
 /// the host function fails: then the start-number checks are skipped rather than passed. An
-/// answer of another form is `colors.kernel_answer`.
+/// answer of another form, or a list beyond the limits of a given `modules` (more than 200
+/// active modules, a name longer than 64 characters), is `colors.kernel_answer`: the caller
+/// did not send it.
 pub fn active_modules<H: Host>(conn: &H) -> Result<Option<Vec<Module>>, String> {
     let Ok(text) = conn.modules() else {
         return Ok(None);
@@ -85,8 +92,11 @@ pub fn active_modules<H: Host>(conn: &H) -> Result<Option<Vec<Module>>, String> 
     let mut out = Vec::new();
     for m in list.as_array().ok_or_else(bad)? {
         let name = m.get("name").and_then(Value::as_str).ok_or_else(bad)?;
-        if !m.get("active").and_then(Value::as_bool).ok_or_else(bad)? {
+        if !m.get("active").and_then(Value::as_bool).ok_or_else(bad)? || name == KERNEL {
             continue;
+        }
+        if name.chars().count() > MAX_MODULE_NAME {
+            return Err(bad());
         }
         let start = match m.get("color") {
             None | Some(Value::Null) => None,
@@ -97,6 +107,9 @@ pub fn active_modules<H: Host>(conn: &H) -> Result<Option<Vec<Module>>, String> 
             start,
         });
     }
+    if out.len() > MAX_MODULES {
+        return Err(bad());
+    }
     Ok(Some(out))
 }
 
@@ -105,39 +118,10 @@ pub fn parse(text: &str, function: &str) -> Result<Value, String> {
     serde_json::from_str(text).map_err(|_| kernel_answer(function))
 }
 
-/// A built-in edition as the caller sees it: id, family and edition.
-#[derive(Debug)]
-struct Edition {
-    id: String,
-    family: String,
-    edition: u64,
-}
-
-/// The built-in edition an object view shows, `None` when it is not built in: `builtin: true`
-/// and frozen. Never read from `rooms`, which the reading account may not be allowed to see. Only
-/// the module's own account creates and freezes objects with `builtin: true`, in
-/// `colors-builtin`; in `colors` the module refuses them.
-fn edition_of(view: &Value) -> Option<Edition> {
-    let attrs = object_attributes(view);
-    if attrs.get("builtin").and_then(Value::as_bool) != Some(true)
-        || view.get("frozen").and_then(Value::as_bool) != Some(true)
-    {
-        return None;
-    }
-    let edition = match attrs.get("edition") {
-        Some(Value::Number(n)) => n.as_u64(),
-        Some(Value::String(t)) => t.parse().ok(),
-        _ => None,
-    }?;
-    Some(Edition {
-        id: view.get("id")?.as_str()?.to_string(),
-        family: attrs.get("family")?.as_str()?.to_string(),
-        edition,
-    })
-}
-
-/// The built-in editions the caller may read, page by page; the newest of `family`.
-fn newest_edition<H: Host>(conn: &H, family: &str) -> Result<Option<Edition>, String> {
+/// The built-in editions the caller may read, page by page; the newest of `family`. What counts
+/// as an edition is decided by [`edition_in`], the same rule `setup` follows: `builtin: true` and
+/// frozen, and in `colors-builtin` where the view names the room (`room` is its id).
+fn newest_edition<H: Host>(conn: &H, room: &str, family: &str) -> Result<Option<Edition>, String> {
     let mut newest: Option<Edition> = None;
     let mut after: Option<String> = None;
     loop {
@@ -150,8 +134,12 @@ fn newest_edition<H: Host>(conn: &H, family: &str) -> Result<Option<Edition>, St
             .get("items")
             .and_then(Value::as_array)
             .ok_or_else(|| kernel_answer("query"))?;
-        for e in items.iter().filter_map(edition_of) {
-            if e.family == family && newest.as_ref().is_none_or(|n| e.edition > n.edition) {
+        for v in items {
+            if let Some(e) = edition_in(v, room)?
+                && e.frozen
+                && e.family == family
+                && newest.as_ref().is_none_or(|n| e.edition > n.edition)
+            {
                 newest = Some(e);
             }
         }
@@ -188,13 +176,19 @@ fn format_error() -> String {
 
 /// The scheme of an object view, `None` when the object is no scheme. `format` is read before
 /// any other attribute: a format this module does not read is `colors.format`, whatever else the
-/// object carries. Attributes that do not read as a scheme are `colors.kernel_answer`; the values
-/// are validated where they are used, with the errors of the logic crate.
+/// object carries. Attributes that do not read as a scheme are `colors.kernel_answer` with the
+/// object's id as `target` (until the module checks what is stored, an object can carry them);
+/// the values are validated where they are used, with the errors of the logic crate.
 pub fn from_view(view: &Value) -> Result<Option<Stored>, String> {
     let Some(ty) = scheme_type(view) else {
         return Ok(None);
     };
-    let bad = || kernel_answer("get");
+    let target = view.get("id").and_then(Value::as_str);
+    let bad = || {
+        let mut params = Map::new();
+        params.insert("function".into(), json!("get"));
+        error("colors.kernel_answer", None, target, params)
+    };
     let mut attrs = object_attributes(view);
     // whole numbers, also where they come as text
     for k in ["format", "edition", "length"] {
@@ -262,11 +256,6 @@ fn room<H: Host>(conn: &H, path: &str) -> Result<String, String> {
         .ok_or_else(|| kernel_answer("rooms"))
 }
 
-/// The id of the room `colors`.
-pub fn custom_room<H: Host>(conn: &H) -> Result<String, String> {
-    room(conn, ROOM_CUSTOM)
-}
-
 /// The tenant's default base scheme, as far as the caller may read it:
 ///
 /// 1. `colorScheme` of the tenant's configuration; a built-in edition there counts as the newest
@@ -274,8 +263,12 @@ pub fn custom_room<H: Host>(conn: &H) -> Result<String, String> {
 /// 2. Without a configuration the caller can read, or without a readable base scheme as its
 ///    default: the newest built-in edition of `standard`.
 ///
-/// Built-in editions are told by `builtin: true` and frozen, not by the rooms in a view. `None` when the caller can read none of them.
+/// A default the caller may not read is not named in the configuration's view, so the newest
+/// `standard` takes its place. Built-in editions are told as `setup` tells them ([`edition_in`]):
+/// a built-in scheme that is not frozen is no edition and counts as a custom scheme. `None` when
+/// the caller can read none of them.
 pub fn tenant_base<H: Host>(conn: &H) -> Result<Option<Stored>, String> {
+    let builtin_room = room(conn, ROOM_BUILTIN)?;
     let page = parse(
         &conn.query(
             CONFIG,
@@ -295,10 +288,10 @@ pub fn tenant_base<H: Host>(conn: &H) -> Result<Option<Stored>, String> {
     if let Some(id) = default
         && let Some((view, base)) = base_view(conn, &id)?
     {
-        let Some(edition) = edition_of(&view) else {
+        let Some(edition) = edition_in(&view, &builtin_room)?.filter(|e| e.frozen) else {
             return Ok(Some(base));
         };
-        if let Some(n) = newest_edition(conn, &edition.family)?
+        if let Some(n) = newest_edition(conn, &builtin_room, &edition.family)?
             && n.id != base.id
             && n.edition > edition.edition
             && let Some((_, b)) = base_view(conn, &n.id)?
@@ -307,7 +300,7 @@ pub fn tenant_base<H: Host>(conn: &H) -> Result<Option<Stored>, String> {
         }
         return Ok(Some(base));
     }
-    match newest_edition(conn, DEFAULT_FAMILY)? {
+    match newest_edition(conn, &builtin_room, DEFAULT_FAMILY)? {
         Some(n) => Ok(base_view(conn, &n.id)?.map(|(_, b)| b)),
         None => Ok(None),
     }
@@ -315,10 +308,11 @@ pub fn tenant_base<H: Host>(conn: &H) -> Result<Option<Stored>, String> {
 
 /// The base scheme a signal scheme is checked and resolved with: the one named in `base` (read
 /// with the caller's access), else the tenant's default; `colors.no_access` when the caller can
-/// read none.
+/// read none, naming `field: "base"`: a base scheme named there helps.
 pub fn base_for_signal<H: Host>(conn: &H, base: Option<&str>) -> Result<Stored, String> {
     match base {
         Some(id) => stored_base(conn, id, "base"),
-        None => tenant_base(conn)?.ok_or_else(|| error("colors.no_access", None, None, Map::new())),
+        None => tenant_base(conn)?
+            .ok_or_else(|| error("colors.no_access", Some("base"), None, Map::new())),
     }
 }
