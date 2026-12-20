@@ -3032,3 +3032,31 @@ fn every_error_names_its_field() {
     assert_eq!(v["target"], "cfg");
     assert!(serde_json::to_value(&e).unwrap().get("target").is_none());
 }
+
+/// `summary` is read by the same rule on both paths: through serde (a stored scheme) and in a
+/// definition (`md_text::content`).
+#[test]
+fn a_markdown_text_reads_the_same_on_both_paths() {
+    #[derive(serde::Deserialize)]
+    struct T {
+        #[serde(default, with = "crate::model::md_text")]
+        summary: Option<String>,
+    }
+    let cases = [
+        serde_json::json!("x"),
+        serde_json::json!({ "content": "x" }),
+        serde_json::json!({ "content": "x", "format": "MD" }),
+        serde_json::json!({ "content": "x", "format": "HTML" }),
+        serde_json::json!({ "content": "x", "foo": 1 }),
+        serde_json::json!({ "format": "MD" }),
+        serde_json::json!(5),
+    ];
+    for v in cases {
+        let by_serde = serde_json::from_value::<T>(serde_json::json!({ "summary": v.clone() }))
+            .ok()
+            .and_then(|t| t.summary);
+        assert_eq!(by_serde, crate::model::md_text::content(&v), "{v}");
+    }
+    let none = serde_json::from_value::<T>(serde_json::json!({ "summary": null })).unwrap();
+    assert_eq!(none.summary, None);
+}

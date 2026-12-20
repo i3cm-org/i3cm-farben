@@ -308,18 +308,9 @@ pub mod dec {
 pub mod md_text {
     use serde::{Deserialize, Deserializer, Serializer, de::Error};
 
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Raw {
-        Plain(String),
-        Text {
-            content: String,
-            #[serde(default)]
-            format: Option<String>,
-        },
-    }
-
-    /// The content of a text value in either form, `None` when it is neither or not Markdown.
+    /// The content of a text value in either form, `None` when it is neither or not Markdown: a
+    /// string, or an object with a string `content`, an optional `format` that is `MD`, and no
+    /// other key.
     pub fn content(v: &serde_json::Value) -> Option<String> {
         match v {
             serde_json::Value::String(s) => Some(s.clone()),
@@ -338,14 +329,13 @@ pub mod md_text {
         }
     }
 
+    /// The same rule as [`content`]; `null` or absent is `None`.
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-        match Option::<Raw>::deserialize(d)? {
-            None => Ok(None),
-            Some(Raw::Plain(s)) => Ok(Some(s)),
-            Some(Raw::Text { content, format }) => match format.as_deref() {
-                None | Some("MD") => Ok(Some(content)),
-                Some(f) => Err(D::Error::custom(format!("a text in format {f}, not MD"))),
-            },
+        match Option::<serde_json::Value>::deserialize(d)? {
+            None | Some(serde_json::Value::Null) => Ok(None),
+            Some(v) => content(&v).map(Some).ok_or_else(|| {
+                D::Error::custom("a Markdown text expected: a string or {content, format: \"MD\"}")
+            }),
         }
     }
 
