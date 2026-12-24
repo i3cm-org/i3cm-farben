@@ -54,7 +54,7 @@ Errors come in a fixed order in `check` and `preview`: first the scheme (reading
 | [`check`](#check) | `dataSource` | the caller | `{ scheme, base?, modules? }` | check results |
 | [`preview`](#preview) | `dataSource` | the caller | `{ definition, base?, modules? }` | resolution and check results for a definition that is not saved; writes nothing |
 | [`clone`](#clone) | writing | the caller | `{ source, title, key? }` | creates a copy in the room `colors` |
-| [`validate`](#validate) | `hookOnly`, `impersonates: ["system"]`; phase `commit` on create and update of schemes and on create and content of logos, phase `before` on delete of schemes | the identity of the order; reads as the system account where the writer cannot, and tells the room of a scheme as the system account | the kernel's hook parameters | structural validation of schemes and logos, built-in schemes only by the system account |
+| [`validate`](#validate) | `hookOnly`, `impersonates: ["system"]`; phase `commit` on create and update of schemes and on create and content of logos, phase `before` on attaching a scheme type and on delete of schemes | the identity of the order; reads as the system account where the writer cannot, and tells the room of a scheme as the system account | the kernel's hook parameters | structural validation of schemes and logos, built-in schemes only by the system account |
 | [`checkChoice`](#checkchoice) | `hookOnly`, `impersonates: ["system"]`; phase `commit` on create of `colors:Config`, and on link and unlink of the references to schemes in `colors:Config` and of `colorScheme` in every module's configuration, and on link of `scheme` in `colors:Settings` | the identity of the order, with which it reads a person's settings; reads the configuration and the referenced schemes as the system account | the kernel's hook parameters | validation of the tenant's choice and of a person's new choice |
 | [`setup`](#setup) | `hookOnly`, `impersonates: ["system"]` | the system account | — | lifecycle hooks `activate` and `upgrade` |
 
@@ -413,7 +413,8 @@ asked for it.
 | Hook | Phase | What it checks |
 |---|---|---|
 | `colors:Scheme` (both subtypes), `create`, `update`, and `link` at the end `supersedes` | `commit`: once per scheme at the end of the order, on its end state; `triggers` lists every event | an object that carries no scheme type at the end (a type detached later in the order) passes; otherwise, in this order: `builtin: true` written by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`); any write to a scheme in `colors-builtin` by another account (the same error and field); attributes that do not read as a scheme (`colors.definition` with the place, `colors.format`); on every scheme but one the system account created in `colors-builtin`, the marks of a built-in scheme (`colors.builtin_readonly`, `field` the first of `builtin`, `edition`, `supersedes`, `family`); both scheme types on one object (`colors.definition`, `field: "type"`); the values (the other [errors](#validate-errors)) |
-| `colors:Scheme`, `delete` (also detaching a scheme type) | `before`: on the state before the delete | an object with `builtin: true`, or any scheme in `colors-builtin`, deleted by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`) |
+| `colors:Scheme`, `create`, looked at only when it is an `attach` | `before`: on the state before the attach | an object that carries one scheme type gets the other one, for every account (`colors.kind_fixed`, `field: "type"`, the object in `target`; [the kind of a scheme](#the-kind-of-a-scheme)) |
+| `colors:Scheme`, `delete` (also detaching a scheme type) | `before`: on the state before the delete | an object with `builtin: true`, or any scheme in `colors-builtin`, deleted by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`). Then, only for a detach of `colors:BaseScheme` and for every account: an object that the `colorScheme` of a configuration names, of this module or another, as far as the system account can read the configuration (`colors.kind_fixed`, `field: "colorScheme"`, the configuration in `target` if the writer may read it) |
 | `colors:Logo`, `create`, `content`, and `link` at the end `scheme` | `commit`: at the end of the order, on its end state | a logo whose scheme lies in `colors-builtin`, written by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`; built-in schemes carry no logo); then the media type and the size of the stored content; more than 256 KiB is refused before the bytes are read (`colors.logo_size`, or `colors.logo_type` for a media type other than PNG and SVG); then the bytes, read with `content(id)`: PNG signature, size, and the [SVG check](types.md#svg-check) for `image/svg+xml`. Bytes that cannot be read: a PNG is judged by its media type, an SVG is refused (`colors.logo_svg`, `field: "syntax"`). A logo without content passes when the order wrote none, and writing its content runs the hook again; when the order wrote content and neither the system account's view nor the writer's shows any, what was stored cannot be told, and the hook refuses with `colors.kernel_answer` (`function: "get"`, the object's id in `target`) |
 
 - **Who writes.** The hook compares `me()` of its handle with `me()` of the handle it gets from
@@ -435,7 +436,7 @@ asked for it.
   end of the scheme that carries the reference, so every link of it runs the hook on that scheme,
   in an order of its own too; the other end (`supersededBy`) adds nothing. A logo's link to its
   scheme runs the logo's hook at the end `scheme`.
-- **Before or at the end.** The checks run in phase `commit`, on the end state, not in `before`:
+- **Before or at the end.** The checks of values run in phase `commit`, on the end state, not in `before`:
   only the end state shows what several operations, an `attach` and the links of one order make
   together. A refusal in `commit` undoes the whole order, so nothing of it is written either way.
 - **Media type.** The kernel stores the media type of a content in lower case and without
@@ -486,6 +487,43 @@ asked for it.
     missing for `setup` and `resolve` until it is shown again.
   - `check`, `preview` and `clone` tell editions without the creator ([what counts as an
     edition](#setup)).
+  - While an object carries the settings type of another module, the kernel runs no hook of this module
+    for its updates, content, links and deletion: values, the marks of a built-in scheme and the
+    content of a logo are not checked, and the checks return with the first change after the type is
+    gone. Only attaching and detaching a type of this module is still checked, because the kernel
+    looks at that type alone. It takes an account that may create the other module's settings
+    type in the room of the scheme; no profile of this module grants it. The built-in schemes are
+    frozen and take no type.
+
+### The kind of a scheme
+
+A base scheme stays a base scheme and a signal scheme a signal scheme. References that name a scheme
+rely on it, and one of them, `colorScheme` of a module's configuration, takes any object, so the kernel
+does not protect it. The rule holds for every account, the system account included:
+
+- **Attaching the second scheme type is refused** (`colors.kind_fixed`, 409, `field: "type"`), whatever
+  the rest of the order does: also when it detaches one of the two types afterwards, and when it
+  created the object itself. An attach runs the kernel's `create` hooks, in phase `before` with the id of
+  the object, so the hook sees the types it has.
+- **Detaching `colors:BaseScheme` is refused while a configuration names the object as `colorScheme`**
+  (`field: "colorScheme"`), whatever type is left. The order may end that reference first, but only
+  by an operation that comes before the `detach`.
+- **Allowed:** detaching one type of an object stored with both
+  ([operation](../operator/README.md#an-object-that-is-a-base-scheme-and-a-signal-scheme)), but for the
+  case above; taking the scheme type off an object that also has a type of another kind (a logo) and
+  that no configuration names; deleting.
+
+Creating an object with both types at once is refused at the end of the order
+(`colors.definition`). To get a scheme of the other kind, [clone](#clone) or create one and choose it.
+
+Limits:
+
+- A configuration the system account cannot read (in a park room of its module, or hidden) is not seen:
+  an object it names can lose `colors:BaseScheme`.
+- An object that also has a type of another kind can lose its scheme type and then get the other one.
+  No configuration the system account reads names it as `colorScheme` at that point, and a new
+  reference is checked.
+- An object that neither the system account nor the writer can read is not checked.
 
 ## `checkChoice`
 
@@ -548,13 +586,11 @@ first.
 
 **Not covered:**
 
-- **A scheme that changes its kind.** An order that attaches `colors:SignalScheme` to a base scheme
-  and detaches `colors:BaseScheme` leaves a `colorScheme` that names it in place, in this module's
-  configuration and in any other: the kernel (0.12.8) checks only references with a declared target
-  type (`allowed`, `signal`, `contrastScheme`: `integrity.violated`), `colorScheme` takes any object,
-  and the configuration sees no event. The right to write schemes (`colors:designer`) is enough for
-  it. The effect is that of a default that ended: `resolve` takes the newest built-in `standard`, and
-  the next change of the module's configuration is refused until it names a base scheme.
+- A scheme that loses its type gives the configuration no event, so this hook does not see it.
+  [`validate`](#the-kind-of-a-scheme) refuses the change instead. A configuration whose default was
+  turned into a signal scheme before 0.14.0 stays as it is: `resolve` takes the newest built-in
+  `standard`, and the next change of the module's configuration is refused until it names a base
+  scheme.
 - Deleting a scheme a configuration names is not refused by the module. Kernel 0.12.8 refuses it for
   the tenant's signal scheme, which is required (`integrity.violated`); the other references end.
 - A reference that was there before the order and whose target the system account cannot read is
@@ -639,6 +675,7 @@ Check results never block a save ([decision 0008](../decisions/0008-checks-are-l
 | Error | When |
 |---|---|
 | `colors.builtin_readonly` | writing or deleting an object with `builtin: true` by any account other than the module's system account (`field: "builtin"`); any write to a scheme in `colors-builtin`, or to a logo of one, by another account (`field: "builtin"`); and on every other scheme (any room but `colors-builtin`, and an object there another account created), `builtin: true`, an `edition` other than 0, a `supersedes` reference or a `family` different from its `key` (`field` names the first of these four) |
+| `colors.kind_fixed` | attaching the other scheme type to a scheme (`field: "type"`, `target` the scheme), or detaching `colors:BaseScheme` from an object a configuration names as `colorScheme` (`field: "colorScheme"`, `target` the configuration if the writer may read it); [the kind of a scheme](#the-kind-of-a-scheme) |
 | `colors.definition`, `colors.format` | the stored attributes of a scheme do not read as a scheme, or a `format` newer than the module or below 1; `field` names the place, as for a [`preview`](#preview) definition. Also an object that carries both scheme types at the end of the order (`field: "type"`; the `hint` says to detach one). The kernel refuses a missing required attribute itself (`value.required`), so `colors.definition` comes from a form inside a value the kernel lets through. Whole numbers also as text, and fields the module does not read, pass, as in the forms the kernel answers with. The status stays 400, as for a definition: one status per error, and the kernel's own `value.invalid` is 400 too |
 | `colors.key` | `key` or `family` violates the pattern `[a-z][a-z0-9-]*` or is longer than 64 characters; for a built-in scheme, `key` is not `<family>-<edition>` |
 | `colors.length` | `length` below 6 or above 48, or not equal to the number of colors |
