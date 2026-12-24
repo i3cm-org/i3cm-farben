@@ -45,7 +45,8 @@
 //!   `field: "type"`, the object in `target`; [`attach`]).
 //! - **What phase `before` tells.** It runs before the kernel checks any right. An `attach` or
 //!   `detach` of a scheme type on an object the writer cannot read gets the kernel's
-//!   `object.not_found`, whatever the object is. On a delete the hook leaves a frozen built-in scheme
+//!   `object.not_found`, whatever the object is; an object the same order created is exempt
+//!   ([`known`]). On a delete the hook leaves a frozen built-in scheme
 //!   the writer may neither read nor delete to the kernel ([`keep_builtin`]).
 //! - **Logos, phase `commit`, on `create`, `content` and `link` at the end `scheme`.** A logo
 //!   whose scheme lies in `colors-builtin` is refused for every account but the system account
@@ -125,11 +126,18 @@ fn readable<H: Host>(conn: &H, id: &str) -> Result<(), String> {
 
 /// [`readable`], or an object the same order created: the operation then names it by its local name.
 /// Its writer knows what it is, and need not read it (a logo not linked to a scheme yet).
+///
+/// The kernel takes a name for a local one first and reads it as a UUID only when the order has none
+/// of that name. A name that is no form of `id`, the object it stands for, is therefore a local one,
+/// also when it looks like the id of another object.
 fn known<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
-    // every form of a UUID the kernel reads has 32 hexadecimal digits
-    let digits = |s: &str| s.chars().filter(char::is_ascii_hexdigit).count();
+    let digits = |s: &str| -> String {
+        let hex = s.chars().filter(char::is_ascii_hexdigit);
+        hex.map(|c| c.to_ascii_lowercase()).collect()
+    };
     match op_text(params, "id") {
-        Some(name) if digits(name) < 32 => Ok(()),
+        // the end only: the prefix of `urn:uuid:…` has a hexadecimal digit too
+        Some(name) if !digits(name).ends_with(&digits(id)) => Ok(()),
         _ => readable(conn, id),
     }
 }
