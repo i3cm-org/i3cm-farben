@@ -43,6 +43,10 @@
 //! - **Schemes, phase `before`, on `create`**: only an `attach` is looked at. An object that carries
 //!   one scheme type does not get the other one, for every account (`colors.kind_fixed`,
 //!   `field: "type"`, the object in `target`; [`attach`]).
+//! - **What phase `before` tells.** It runs before the kernel checks any right. An `attach` or
+//!   `detach` of a scheme type on an object the writer cannot read gets the kernel's
+//!   `object.not_found`, whatever the object is. On a delete the hook leaves a frozen built-in scheme
+//!   the writer may neither read nor delete to the kernel ([`keep_builtin`]).
 //! - **Logos, phase `commit`, on `create`, `content` and `link` at the end `scheme`.** A logo
 //!   whose scheme lies in `colors-builtin` is refused for every account but the system account
 //!   (`colors.builtin_readonly`, `field: "builtin"`; built-in schemes carry no logo). Media type
@@ -78,7 +82,7 @@ use serde_json::{Map, Value, json};
 
 use crate::error::{error, from_logic, kernel_answer};
 use crate::host::Host;
-use crate::read::{TYPES, params_error, parse, room};
+use crate::read::{TYPES, frozen, params_error, parse, room};
 use crate::setup::{CARRIER, ROOM_BUILTIN, SCHEME, created_by, lies_in};
 
 /// The logo type.
@@ -113,6 +117,23 @@ fn op_text<'a>(params: &'a Value, name: &str) -> Option<&'a str> {
     params.get("op")?.get(name)?.as_str()
 }
 
+/// `Ok` when the writer reads object `id`, else the kernel's own answer (`object.not_found`), which
+/// is the same for an id that names nothing.
+fn readable<H: Host>(conn: &H, id: &str) -> Result<(), String> {
+    conn.get(id).map(|_| ())
+}
+
+/// [`readable`], or an object the same order created: the operation then names it by its local name.
+/// Its writer knows what it is, and need not read it (a logo not linked to a scheme yet).
+fn known<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
+    // every form of a UUID the kernel reads has 32 hexadecimal digits
+    let digits = |s: &str| s.chars().filter(char::is_ascii_hexdigit).count();
+    match op_text(params, "id") {
+        Some(name) if digits(name) < 32 => Ok(()),
+        _ => readable(conn, id),
+    }
+}
+
 /// `colors.kind_fixed` naming `field` and, where given, `target`.
 fn kind_fixed(field: &str, target: Option<&str>) -> String {
     error("colors.kind_fixed", Some(field), target, Map::new())
@@ -120,8 +141,13 @@ fn kind_fixed(field: &str, target: Option<&str>) -> String {
 
 /// Attaching a scheme type to object `id`, on the state before it: an object that carries the other
 /// scheme type keeps it. The kernel gives an `attach` in the form of a create, the type as the key
-/// of `op.types`. A type the object has already is left to the kernel (`type.already_attached`), and
-/// so is an object nobody here can read.
+/// of `op.types`. A type the object has already is left to the kernel (`type.already_attached`).
+///
+/// The writer has to read the object. The kernel asks an `attach` for `create` on the type only, so
+/// an account that holds it without `read` could attach the second type unseen: leaving the
+/// operation to the kernel would let it through, and refusing only the wrong kind would tell the kind.
+/// Every object the writer cannot read, and every id that names nothing, gets the same answer
+/// ([`known`]).
 fn attach<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
     let [base, signal] = TYPES;
     let types = params.pointer("/op/types").and_then(Value::as_object);
@@ -132,6 +158,7 @@ fn attach<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
         // a type another module derived from a scheme type
         _ => return Ok(()),
     };
+    known(conn, id, params)?;
     let sys = conn.impersonate(CARRIER)?;
     let Some(view) = view_of(&sys, conn, id)? else {
         return Ok(());
@@ -359,8 +386,13 @@ fn scheme<H: Host>(writer: &Writer<H>, view: &Value) -> Result<(), String> {
 }
 
 /// Delete of a scheme or `detach` of a scheme type (`op` of `params` tells which), on the state
-/// before it.
+/// before it. A `detach` needs an object the writer reads, as an [`attach`] does: the kernel asks for
+/// `delete` on the type only.
 fn delete<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
+    let detach = op_text(params, "op") == Some("detach");
+    if detach {
+        known(conn, id, params)?;
+    }
     let sys = conn.impersonate(CARRIER)?;
     let Some(view) = view_of(&sys, conn, id)? else {
         return Ok(());
@@ -370,13 +402,13 @@ fn delete<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
     let view = showing(conn, id, &view, true, is_scheme)?.unwrap_or(view);
     let writer = Writer::new(conn, &sys);
     if builtin(&scheme_attributes(&view, SCHEME)) && !writer.is_carrier() {
-        return Err(readonly("builtin"));
+        return keep_builtin(conn, id, &view);
     }
     let builtin_room = room(&sys, ROOM_BUILTIN)?;
     if lies_in(&sys, &view, &builtin_room)? && !writer.is_carrier() {
-        return Err(readonly("builtin"));
+        return keep_builtin(conn, id, &view);
     }
-    if op_text(params, "op") == Some("detach")
+    if detach
         && op_text(params, "type") == Some(TYPES[0])
         && let Some(config) = reference(&view, "colorSchemeOf")
     {
@@ -386,6 +418,19 @@ fn delete<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
         return Err(kind_fixed("colorScheme", readable.then_some(config)));
     }
     Ok(())
+}
+
+/// The answer to a delete of a built-in scheme: `colors.builtin_readonly` for a writer who reads it.
+/// For anyone else the hook says nothing where the kernel refuses the delete itself, with its answer
+/// for an unknown id. That takes both, no right to delete it and a frozen object, so that neither
+/// alone carries the protection; otherwise the answer is `object.not_found`.
+fn keep_builtin<H: Host>(conn: &H, id: &str, view: &Value) -> Result<(), String> {
+    match readable(conn, id) {
+        Ok(()) => Err(readonly("builtin")),
+        Err(e) if !not_found(&e) => Err(e),
+        Err(_) if frozen(view) && !conn.may(id, "delete", None)? => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 /// A logo on the end state of the order, `view`; `wrote_content`: the order wrote content to it.

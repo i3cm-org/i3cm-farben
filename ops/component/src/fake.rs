@@ -48,7 +48,8 @@
 //!   pages by key).
 //!
 //! - **`may`** answers `read` and `history` from the same rights, at the object's room; an
-//!   object the identity cannot read gives `false`. A right names an art or `*` (every art but
+//!   object the identity cannot read gives `false`. `delete` asks for the right on each explicit type
+//!   and not for `read`, as the kernel's. A right names an art or `*` (every art but
 //!   `backup`) and a type or `*`; a right on a supertype does not reach its subtypes here, so a
 //!   test names the explicit type. An object has one room: a second place, which the kernel
 //!   allows, is not modelled; a test that needs one writes the view's `rooms` itself.
@@ -81,11 +82,14 @@
 //!   also makes (`base:PersonSettings.person`), a second settings object in the room
 //!   (`settings.exists`) and the types the room refuses (`personal.type_not_allowed`) are not
 //!   modelled. An object that also carries the settings type of another module ([`OTHER_SETTINGS`])
-//!   runs no hook of this module.
+//!   runs no hook of this module, as in kernel 0.12.8 (from 0.12.10 on its other types keep theirs).
 //!
 //! - **Objects with several types.** An object carries one or more explicit types ([`Obj::ty`], and
 //!   [`Obj::also`] for the others with the attributes they declare): `create` with several types,
-//!   `attach` and `detach`, as the kernel's order. `attach` needs `create` on the type, refuses one
+//!   `attach` and `detach`, as the kernel's order. Both run their hooks before
+//!   anything else, also for an id that names nothing, and ask for no `read`: only where the right
+//!   itself is missing does an identity that cannot read the object get `object.not_found` (as for a
+//!   `delete`). `attach` needs `create` on the type, refuses one
 //!   the object has (`type.already_attached`), the abstract `colors:Scheme` (`type.abstract`) and a
 //!   frozen object, and is an event `create` of the attached type alone, in phase `before` with the
 //!   id of the object and `op` as `{"op": "attach", "id", "types": {type: values}}`. `detach` needs `delete` on
@@ -1774,6 +1778,11 @@ impl Fake {
             kernel_error("rights.denied", 404, json!({ "art": what, "id": id }))
         };
         let not_found = |id: &str| kernel_error("object.not_found", 404, json!({ "id": id }));
+        // a right missing on an object the identity cannot read (the kernel's `hidden`)
+        let hidden = |s: &Store, art: &str, id: &str| match s.can(&rights, "read", id) {
+            false if !s.created.contains(id) => not_found(id),
+            _ => denied(art, id),
+        };
         for op in ops {
             match op["op"].as_str().unwrap_or_default() {
                 "create" => {
@@ -1817,14 +1826,12 @@ impl Fake {
                 "attach" => {
                     let id = resolve(&local, &op["id"]);
                     let ty = op["type"].as_str().unwrap_or_default().to_string();
-                    if !s.objects.contains_key(&id) {
-                        return Err(not_found(&id));
-                    }
-                    // hooks see an attach in the form of a create (the kernel's `hook_op_json`)
+                    // hooks see an attach in the form of a create (the kernel's `hook_op_json`), also
+                    // for an id that names nothing
                     let seen =
                         json!({ "op": "attach", "id": op["id"], "types": { &ty: op["values"] } });
                     self.before(&s, "create", std::slice::from_ref(&ty), Some(&id), &seen)?;
-                    let o = &s.objects[&id];
+                    let o = s.objects.get(&id).ok_or_else(|| not_found(&id))?;
                     let refuse = |error: &str, status: u16| {
                         Err(kernel_error(error, status, json!({ "type": ty, "id": id })))
                     };
@@ -1841,7 +1848,7 @@ impl Fake {
                     if !may(&rights, "create", &ty, &o.room)
                         || (above && !may(&rights, "create", "colors:Scheme", &o.room))
                     {
-                        return Err(denied("create", &id));
+                        return Err(hidden(&s, "create", &id));
                     }
                     if s.frozen(&id, lifecycle)? {
                         continue;
@@ -1859,17 +1866,14 @@ impl Fake {
                 "detach" => {
                     let id = resolve(&local, &op["id"]);
                     let ty = op["type"].as_str().unwrap_or_default().to_string();
-                    if !s.objects.contains_key(&id) {
-                        return Err(not_found(&id));
-                    }
                     self.before(&s, "delete", std::slice::from_ref(&ty), Some(&id), op)?;
-                    let types = s.objects[&id].types();
+                    let types = s.objects.get(&id).ok_or_else(|| not_found(&id))?.types();
                     if !types.contains(&ty) {
                         let params = json!({ "type": ty, "id": id });
                         return Err(kernel_error("type.not_attached", 400, params));
                     }
                     if !s.can_as(&rights, "delete", &id, &ty) {
-                        return Err(denied("delete", &id));
+                        return Err(hidden(&s, "delete", &id));
                     }
                     if s.frozen(&id, lifecycle)? {
                         continue;
@@ -2049,7 +2053,7 @@ impl Fake {
                     self.before(&s, "delete", &types, Some(&id), op)?;
                     // on each explicit type
                     if types.iter().any(|t| !s.can_as(&rights, "delete", &id, t)) {
-                        return Err(denied("delete", &id));
+                        return Err(hidden(&s, "delete", &id));
                     }
                     if s.frozen(&id, lifecycle)? {
                         continue;
@@ -2332,12 +2336,19 @@ impl Host for Fake {
     fn may(&self, id: &str, art: &str, fallback: Option<&str>) -> Result<bool, String> {
         self.log("may", format!("{id} {art}"));
         assert!(
-            (art == "read" || art == "history") && fallback.is_none(),
-            "fake host: may is modelled for read and history only"
+            matches!(art, "read" | "history" | "delete") && fallback.is_none(),
+            "fake host: may is modelled for read, history and delete only"
         );
         let rights = self.rights();
         let s = self.state.borrow();
         let store = s.open.as_ref().unwrap_or(&s.store);
+        if art == "delete" {
+            // on each explicit type, as a delete needs it; it does not ask for `read`
+            return Ok(store.objects.get(id).is_some_and(|o| {
+                let mut types = o.types().into_iter();
+                types.all(|t| store.can_as(&rights, "delete", id, &t))
+            }));
+        }
         // `history`, like `read`, on a type of the object in its room; nothing for an object the
         // identity cannot read
         Ok(store.can(&rights, "read", id) && store.can(&rights, art, id))
