@@ -75,7 +75,10 @@ The hooks run once per module version and tenant: after a successful run, `setup
 only when a higher version of the module reaches the tenant, not at every start. A failed run
 leaves the module held in that tenant: its operations answer `module.upgrade_pending`, and the
 kernel retries the run at the next start (or when the operator syncs the module), until it
-succeeds. The answer of a run, successful or not, appears in the log of the sync. Built-in schemes
+succeeds. The error of a failed run is reported by the sync, in the log of the server too. The answer
+of a successful run is not: the kernel (0.12.8) discards it. To see whether an edition was left out,
+look at the room `colors-builtin`: a scheme there with `builtin: false`, or created by another
+account than `colors:system`, is not the module's. Built-in schemes
 are frozen: they can be neither renamed nor deleted, by anyone, so no remedy below asks for that.
 The usual causes:
 
@@ -83,6 +86,9 @@ The usual causes:
   account cannot see, because it was moved out of the room `colors` or hidden. `setup` then finds
   none, creates one, and the kernel refuses the second. Remedy: move the configuration back into
   the room `colors`, or make it visible to the module again; the next start completes the run.
+  Do not delete the configuration: the kernel 0.12.8 keeps the place of a deleted configuration
+  taken, so no new one can be created and the next upgrade of the module fails with this error,
+  without a remedy in the tenant. Change it instead.
 - **`colors.builtin_missing`:** the tenant has no configuration yet, and an object in
   `colors-builtin` that is no edition (not created by the module, or not frozen) holds the key of
   the only edition of a family the configuration needs (`params.family`). Only an account with
