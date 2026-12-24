@@ -33,8 +33,10 @@ jobs:
       # in their entries, settings only in personal rooms). Before this is merged, the commit of
       # the tag of the kernel pre-release goes here, with the tag in the comment. The job pins checks
       # that this kernel still runs the module world the component is built against and, on main and
-      # on a tag, that the commit is the one of a kernel tag. Move it on
-      # purpose, never to a moving branch.
+      # on a tag, that the commit is the one of a kernel tag. That step does not run on other
+      # branches: set the commit of the tag on the branch already, before the merge, and check it by
+      # hand (git ls-remote --tags), or the first run on main fails. Move it on purpose, never to a
+      # moving branch.
       kernel-ref: c69631120520989c6792d18ead2fcf31d9ccd67d        # kern-0.13, no tag yet
       rust-targets: wasm32-wasip2
       # the component the package carries (module.wasm)
