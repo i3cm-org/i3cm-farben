@@ -548,7 +548,8 @@ Refused is taking `colors:BaseScheme` off
 - a hidden object.
 
 An object the same order or transaction created is no exception. The kernel itself refuses a logo without
-a scheme (`integrity.violated`); as the hook runs before that check, `colors.kind_fixed` is the answer
+a scheme (`integrity.violated`), at the end of an order or of a transaction, not at its requests; as the
+hook runs before that check, `colors.kind_fixed` is the answer
 when an order turns a scheme into one. The way out: link the logo to a scheme of the tenant in the same
 order, move the object to `colors` first if a scheme type or such a logo stays, or delete the object. To
 keep content of another module, create a new object for it.
