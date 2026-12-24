@@ -31,7 +31,8 @@ jobs:
       # The kernel the module is built against: the commit of the tag v0.12.8 of i3cm-org/i3cm-base
       # (module world 0.12.0 with modules(), base:ModuleConfig, base:PersonSettings, color.start,
       # pages per level, freezing). The job pins checks the same commit. Move both on purpose,
-      # never to a moving branch.
+      # never to a moving branch. The manifest needs kernel 0.13.0 (hooks of phase transaction):
+      # typecat of an older kernel refuses it, so move to the tag of 0.13 once it exists.
       kernel-ref: a50a5a0cdf703160b26016616186de8ee46e6e95        # v0.12.8
       rust-targets: wasm32-wasip2
       # the component the package carries (module.wasm)

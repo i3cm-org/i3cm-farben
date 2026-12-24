@@ -44,8 +44,8 @@ scheme of its kind ([`checkChoice`](../developer/operations.md#checkchoice)). Be
 custom scheme, look whether the configuration still names it: with kernel 0.12.8 the tenant's signal
 scheme cannot be deleted, but from the other settings a deleted scheme disappears without a message.
 If it was the default, the newest edition of `standard` applies, and the next change of the
-configuration asks for a new default. The same happens when a designer turns the default scheme into
-a signal scheme.
+configuration asks for a new default. A scheme cannot change its kind: to replace a base scheme by a
+signal scheme, create the new one and choose it.
 
 ## Profiles
 

@@ -8,7 +8,7 @@ package carries the WebAssembly component with the lifecycle hook `setup`, since
 operations `check`, `preview` and `clone`, since 0.10.0 `resolve`, since 0.11.0 the hook
 `validate`, which checks schemes and logos when they are saved, since 0.12.0 the hook
 `checkChoice`, which checks the schemes a configuration names, and since 0.13.0 also the scheme a person
-chooses; the content of the pages follows (see the [status](../../README.md)). `validate` checks what an order
+chooses, and since 0.14.0 `validate` also keeps the kind of a scheme; the content of the pages follows (see the [status](../../README.md)). `validate` checks what an order
 writes, not what is stored already: schemes and logos saved before 0.11.0 are checked the next time
 they are changed. Each run of `validate` takes the module's system account once
 (`impersonate`), so the audit trail holds one such line per saved scheme or logo; `checkChoice` does the same per
@@ -21,7 +21,7 @@ have content, the package goes into no image.
 
 | Need | Value |
 |---|---|
-| Kernel | 0.12.8 or later (`minKernel`; an older kernel refuses the package with `module.kernel_too_old`) |
+| Kernel | 0.13.0 or later, its pre-releases included (`minKernel`; an older kernel refuses the package with `module.kernel_too_old`) |
 | Required modules | `base` |
 | Secrets, external services | none |
 | Network access | none |
@@ -156,7 +156,11 @@ and as the tenant's default it stops `resolve` the same way for everyone. Remedy
 that is wrong (`{"op": "detach", "id": "<id>", "type": "colors:SignalScheme"}`), or choose another
 scheme in the configuration and delete the object. With `builtin: true` the module refuses both
 alone; set `builtin` to `false` and detach the type in one order. A frozen object can be neither
-changed nor deleted: choose another scheme in the configuration.
+changed nor deleted: choose another scheme in the configuration. Detach the wrong type in an order of
+its own: detaching one type leaves an object of the other, which the module allows; an order that
+also attaches a scheme type can count as a change of kind and is then refused (`colors.kind_fixed`).
+If a configuration of another module names the object as `colorScheme`, detaching one of two scheme
+types still passes.
 
 ### If `resolve` answers `colors.no_access`
 
@@ -184,6 +188,16 @@ What an upgrade brings in detail:
   hinders no other setting. No rights, types or profiles change, and the kernel required stays 0.12.8. A
   client that links `scheme` again with every save has to stop doing so for an unchanged choice, or it
   is refused once the permission is withdrawn.
+- **To 0.14.0:** needs kernel 0.13.0; update the kernel first, an older one refuses the package
+  (`module.kernel_too_old`). A scheme no longer changes its
+  [kind](../developer/operations.md#the-kind-of-a-scheme) (`colors.kind_fixed`), nor does it stop
+  being a scheme while a configuration names it as `colorScheme`. Until 0.13.0 a designer could turn
+  the default scheme into a signal scheme, and the default silently gave way to `standard`. Nothing stored
+  is changed: if `resolve` shows `standard` although another default was chosen, look at the
+  configuration and choose a default again. With kernel 0.13 a change of a logo gives its
+  scheme a new version, so every person who uses that scheme loads the colors once more, and a write
+  lock on a scheme now also stops writing its logo. No rights, types or profiles change. The first
+  `resolve` of every person after the upgrade computes anew, as after every upgrade.
 - **Higher data format:** the hook lifts custom schemes to the new format (`format`). Frozen built-in schemes are skipped and stay in the format they were created in. The module therefore reads every format from 1 up to its current one, permanently. Only a scheme whose format is newer than the module (for example after going back to an older module release) or below 1 is rejected, with `colors.format`. A format change alone needs no new edition of the built-in schemes.
 - **Changed color rule:** the result field `calc` goes up ([architecture](../architecture.md#determinism)). The release notes name the roles whose visible values change.
 
