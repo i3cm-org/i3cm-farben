@@ -13,6 +13,10 @@
 //! - **The settings of a person** (`colors:Settings`; on `link` at `scheme`): a scheme the order chose
 //!   is the default or allowed, by the rule `resolve` applies ([`Tenant::chosen`]).
 //!
+//! The types of all events of the object decide which check runs. Settings outside a person's own
+//! room apply to nobody, but an administrator can create them, also on a configuration: such an
+//! object gets both checks when the order touched both sides.
+//!
 //! A refusal of a configuration is `colors.config_scheme`; `field` names the reference and `target`
 //! the object it points to. A refusal of a person's choice is `colors.not_allowed`; `field` is
 //! `scheme`, and `target` the default scheme, only if the person may read it.
@@ -49,7 +53,7 @@ use crate::host::Host;
 use crate::read::{params_error, parse};
 use crate::resolve::{ALLOWED, Tenant, config_of, find_allowed};
 use crate::setup::{CARRIER, CONFIG, PAGE};
-use crate::validate::{PASSED, carries, get};
+use crate::validate::{PASSED, carries, get, has_event};
 
 /// The kernel's type every module's configuration extends.
 pub const MODULE_CONFIG: &str = "base:ModuleConfig";
@@ -74,27 +78,35 @@ pub fn check_choice<H: Host>(conn: &H, params: &Value) -> Result<String, String>
     if text("phase") != Some("commit") {
         return Err(params_error("phase"));
     }
-    if text("type") == Some(SETTINGS) {
-        person(conn, id, params)?;
-        return Ok(PASSED.into());
+    // one run answers for every event of the object, and only the first stands at the top level: an
+    // object that is a configuration and settings at once gets both checks, in either order
+    if has_event(params, "type", CONFIG) || has_event(params, "type", MODULE_CONFIG) {
+        configuration(conn, id, params)?;
     }
+    if has_event(params, "type", SETTINGS) {
+        person(conn, id, params)?;
+    }
+    Ok(PASSED.into())
+}
+
+/// A configuration on the end state of the order.
+fn configuration<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
     let sys = conn.impersonate(CARRIER)?;
     let (view, reader) = match get(&sys, id)? {
         Some(view) => (view, &sys),
         None => match get(conn, id)? {
             Some(view) => (view, conn),
             // gone from the end state: deleted later in the same order
-            None => return Ok(PASSED.into()),
+            None => return Ok(()),
         },
     };
     // the types at the end of the order decide, not the event; a view names a type as soon as its
     // reader may read one part of it, `base:ModuleConfig` here, and references with it
     if carries(&view, CONFIG) {
-        own_config(&sys, reader, &view, params)?;
+        own_config(&sys, reader, &view, params)
     } else {
-        other_config(&sys, &view, params)?;
+        other_config(&sys, &view, params)
     }
-    Ok(PASSED.into())
 }
 
 /// The settings of a person on the end state of the order: a scheme it newly names is one the person

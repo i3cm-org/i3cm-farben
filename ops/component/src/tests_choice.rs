@@ -1035,11 +1035,77 @@ fn the_hook_reads_the_settings_as_the_person() {
         [common.to_vec(), [&common[..], &["may", "get"]].concat()]
     );
     passes(&f, READER, choose(&f, &s, &office));
-    // nobody else writes them
+    // to everybody else they are not there
     for who in [ADMIN, GUARDIAN, CARRIER] {
-        let e = order(&f, who, json!([unlink(&s, "scheme", &office)])).unwrap_err();
-        assert_eq!(e["error_id"], "rights.denied", "{who}");
+        let by_id = json!({ "op": "unlink", "reference": LINK_CHOSEN, "id": link_id(&s, &office) });
+        let on = link(LINK_CHOSEN, &s, &office);
+        for op in [unlink(&s, "scheme", &office), by_id, on] {
+            let e = order(&f, who, json!([op])).unwrap_err();
+            assert_eq!(e["error_id"], "object.not_found", "{who}");
+            assert_eq!(e["status"], 404);
+        }
     }
+}
+
+/// An administrator can put settings on the configuration. One run of the hook then answers for the
+/// events of both sides: each side is checked, whichever event came first, and only a side the order
+/// touched.
+#[test]
+fn a_configuration_that_is_settings_too_gets_both_checks() {
+    let f = tenant();
+    let c = config(&f);
+    let [std1, office, duet, vivid] =
+        ["standard-1", "office-1", "duet-1", "vivid-1"].map(|k| builtin(&f, k));
+    let sig = builtin(&f, "signal-standard-2");
+    let attach = json!({ "op": "attach", "id": c, "type": "colors:Settings", "values": {} });
+    let choose = |x: &str| link(LINK_CHOSEN, &c, x);
+    let no_default = unlink(&c, "colorScheme", &std1);
+    let both = |a: &Value, b: &Value| [json!([a, b]), json!([b, a])];
+    // attached in the same order
+    let ops = json!([attach, choose(&office), no_default]);
+    refused(&f, GUARDIAN, ops, "colorScheme", None);
+    passes(&f, GUARDIAN, json!([attach]));
+
+    // a permitted choice does not cover a wrong configuration
+    for ops in both(&choose(&office), &no_default) {
+        quiet(&f);
+        refused(&f, GUARDIAN, ops, "colorScheme", None);
+        assert_eq!(hook_runs(&f), 1);
+    }
+    let to_signal = link(LINK_COLOR_SCHEME, &c, &sig);
+    for ops in [
+        json!([choose(&office), no_default, to_signal]),
+        json!([no_default, to_signal, choose(&office)]),
+    ] {
+        refused(&f, GUARDIAN, ops, "colorScheme", Some(&sig));
+    }
+    // a right configuration does not cover a choice that is not allowed
+    for ops in both(&choose(&duet), &link(LINK_ALLOWED, &c, &vivid)) {
+        quiet(&f);
+        let e = order(&f, GUARDIAN, ops).unwrap_err();
+        assert_eq!(e["error_id"], "colors.not_allowed");
+        assert_eq!(e["params"]["target"], std1);
+        // each check takes the system account once
+        assert_eq!(hook_runs(&f), 2);
+    }
+    assert_eq!(chosen(&f, &c), Vec::<String>::new());
+    // both right
+    for ops in both(&choose(&duet), &link(LINK_ALLOWED, &c, &duet)) {
+        passes(&f, GUARDIAN, ops);
+        let back = json!([unlink(&c, "scheme", &duet), unlink(&c, "allowed", &duet)]);
+        passes(&f, GUARDIAN, back);
+    }
+
+    // only a new choice is checked: an old one does not hinder the configuration
+    put_choice(&f, &c, &duet);
+    passes(&f, GUARDIAN, json!([link(LINK_ALLOWED, &c, &vivid)]));
+    // nor does an ended default hinder a choice
+    set_config(&f, LINK_COLOR_SCHEME, &[]);
+    passes(
+        &f,
+        GUARDIAN,
+        json!([unlink(&c, "scheme", &duet), choose(&office)]),
+    );
 }
 
 /// The error names the default only to a person who may read it.
@@ -1140,6 +1206,20 @@ fn what_the_hook_does_not_see_resolve_does_not_apply() {
     passes(&f, READER, json!([attach, link(LINK_CHOSEN, &s, &duet)]));
     assert_eq!(hook_runs(&f), 0);
     assert_eq!(resolved(&f, READER), std1);
+    // the person has no right to delete there and cannot take the type off again
+    let detach = json!({ "op": "detach", "id": s, "type": OTHER_SETTINGS });
+    let e = order(&f, READER, json!([detach])).unwrap_err();
+    assert_eq!(e["error_id"], "rights.denied");
+    let other = settings(&f, PERSON);
+    let retype = |op: &str| json!({ "op": op, "id": other, "type": OTHER_SETTINGS, "values": {} });
+    let ops = json!([
+        retype("attach"),
+        link(LINK_CHOSEN, &other, &duet),
+        retype("detach")
+    ]);
+    let e = order(&f, PERSON, ops).unwrap_err();
+    assert_eq!(e["error_id"], "rights.denied");
+    assert_eq!(chosen(&f, &other), Vec::<String>::new());
 
     let mine = settings(&f, PERSON);
     let office = builtin(&f, "office-1");

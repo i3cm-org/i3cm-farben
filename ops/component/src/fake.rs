@@ -38,7 +38,8 @@
 //!   `i3cm/types/colors.ts`: the name, the direction (holder type at `from`), the type of the
 //!   target, single or list, and the cardinality of the other end. To link takes `write` on the
 //!   holder (`create` is enough on one the order created) and `read` on the target
-//!   (`rights.denied`; `object.not_found` for a holder the identity cannot read).
+//!   (`rights.denied`), to unlink only `write` on the holder; a holder the identity cannot read is
+//!   `object.not_found` for both.
 //! - **Frozen objects.** A write to one is left out and counted (`frozen_skipped`) in a lifecycle
 //!   order, as the kernel does for `activate` and `upgrade`, and refused with `object.frozen`
 //!   otherwise.
@@ -1955,7 +1956,11 @@ impl Fake {
                     let end = name.rsplit('.').next().unwrap_or(name);
                     let mut holders = from_types.iter().filter(|ty| is_a(ty, holder));
                     if !holders.any(|ty| may(&rights, "write", ty, &o.room)) {
-                        return Err(denied("write", &id));
+                        // as at `link`: a holder the identity cannot read is not there
+                        return Err(match s.can(&rights, "read", &id) {
+                            false if !s.created.contains(&id) => not_found(&id),
+                            _ => denied("write", &id),
+                        });
                     }
                     let at = o
                         .links

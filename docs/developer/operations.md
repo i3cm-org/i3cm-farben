@@ -508,6 +508,11 @@ the end of an order, in the identity of the order, and writes nothing. A refusal
 - **The configuration of another module** may leave `colorScheme` empty; what it names is a base
   scheme. Which one has no effect on the colors
   ([decision 0014](../decisions/0014-one-base-scheme-per-frame.md)).
+- **An object that is a configuration and a person's settings.** The guardian role (`base:admin`) can
+  attach `colors:Settings` to a configuration: the kernel limits what lies in a person's own room, not
+  where settings lie. The hook runs once for such an object, and the types of all events decide what
+  it checks: the configuration, the choice, or both, in either order. The choice of settings outside a
+  person's own room applies to nobody.
 - **A default that ended.** In kernel 0.12.8 deleting a scheme ends the links to it without an event
   of the configuration, so this hook does not run. A configuration that lost its default that way
   stays as it is, and [`resolve`](#resolve) takes the newest built-in `standard`. The next change of
@@ -569,7 +574,9 @@ first.
 
 A person may choose the tenant's default scheme and the schemes in `allowed`; any other scheme is
 refused with `colors.not_allowed`. The rule is the one [`resolve`](#resolve) applies, in the same
-code: a choice that is accepted takes effect, and one that would have no effect is refused.
+code. An accepted choice takes effect, except while high contrast is on and the tenant has a contrast
+scheme, which then goes first ([effective choice](../tenant-admin/README.md#effective-choice)); a
+choice that is refused would have no effect.
 
 | State of the tenant | A person may choose |
 |---|---|
@@ -619,8 +626,10 @@ allowed or refused; long lists add up to five. One when the order also ended the
 - A scheme the order links and the person cannot read at its end, because the order also deleted, hid
   or moved it, does not show in the settings and passes. `resolve` does not apply it.
 - Settings that also carry the settings type of another module (`attach`) run no hook of this module:
-  the kernel runs a module's hooks only on its own settings. `resolve` does not apply a scheme that is
-  not allowed there either.
+  the kernel runs a module's hooks only on its own settings. This holds from the operation after the
+  `attach`, in the same order too, and from then on for good: a person holds no `delete` on their
+  settings, so an order that also takes the type off again (`detach`) is refused (`rights.denied`).
+  `resolve` does not apply a scheme that is not allowed there either.
 
 ## `validate` errors
 

@@ -112,7 +112,8 @@ step 2 (the hook `validate`). The frame and the content of the pages are not bui
    ([user interface](developer/ui.md)). That code calls `resolve` and gets the final values for light and dark: wheel colors, shades, roles, text colors and
    signals.
    When a person chooses a scheme, the hook [`checkChoice`](developer/operations.md#the-choice-of-a-person)
-   lets the choice be saved only if `resolve` would apply it.
+   lets the choice be saved only if it is the default or allowed, by the rule `resolve` applies. While
+   high contrast is on, the tenant's contrast scheme goes before the choice.
 4. The frame sets these values as CSS custom properties. Each module area uses the roles of
    its own start number.
 5. The `main` page and agents call [`check`](developer/operations.md#check) and see the current

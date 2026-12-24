@@ -96,7 +96,7 @@ pub fn validate<H: Host>(conn: &H, params: &Value) -> Result<String, String> {
 
 /// Whether an event of the order carries `value` under `name` (`type` or `on`): at the top level or
 /// in any of the `triggers`.
-fn has_event(params: &Value, name: &str, value: &str) -> bool {
+pub(crate) fn has_event(params: &Value, name: &str, value: &str) -> bool {
     let is = |event: &Value| event.get(name).and_then(Value::as_str) == Some(value);
     is(params)
         || params
