@@ -49,6 +49,11 @@
 //!   tell what was stored and refuses (`colors.kernel_answer`, `function: "get"`, the logo's id
 //!   in `target`).
 //!
+//! The logo's side is stricter than the scheme's: once an event named `colors:Logo`, it is checked
+//! also when no view shows the type at the end, because "taken off again" and "nobody here may read
+//! it" look the same. An order that writes content and then detaches the logo type is refused
+//! (`colors.kernel_answer`, or `colors.logo_type` for the content another type left).
+//!
 //! The object is read as the system account first, which reads every scheme and logo of the
 //! module completely, and with the hook's handle where the system account cannot read it (an
 //! object in a room outside the module's). A view names only the types its reader may read, so when
@@ -124,7 +129,10 @@ fn commit<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether a view names type `ty` as one the object carries explicitly.
+/// Whether a view names type `ty` as one the object carries explicitly. The kernel names the types
+/// an object was given, not their supertypes (`colors:Scheme` never stands there); `implied` marks a
+/// type another one brought. A subtype another module derives from a scheme type is therefore not
+/// taken for that scheme type.
 pub(crate) fn carries(view: &Value, ty: &str) -> bool {
     view.get("types")
         .and_then(Value::as_array)
@@ -142,7 +150,7 @@ fn scheme_types(view: &Value) -> Vec<&'static str> {
 /// The view that shows a side of object `id`: `view` when it does, else, when an event `named` that
 /// side, the view of the hook's handle if that one does. A view leaves out the types its reader may
 /// not read.
-pub(crate) fn showing<H: Host>(
+fn showing<H: Host>(
     conn: &H,
     id: &str,
     view: &Value,
@@ -178,7 +186,7 @@ fn not_found(e: &str) -> bool {
 
 /// The view of object `id`, read as the system account, else with the hook's handle; `None` when
 /// both answer `object.not_found`. Any other error is returned.
-pub(crate) fn view_of<H: Host>(sys: &H, conn: &H, id: &str) -> Result<Option<Value>, String> {
+fn view_of<H: Host>(sys: &H, conn: &H, id: &str) -> Result<Option<Value>, String> {
     match get(sys, id)? {
         Some(view) => Ok(Some(view)),
         None => get(conn, id),

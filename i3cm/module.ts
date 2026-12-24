@@ -41,8 +41,8 @@ export const profiles: ProfileDef[] = [
     { sign: "+", art: ["write"], types: ["colors:Config", "base:ModuleConfig"], room: "colors" } ] },
   /** Only for the module's own account: creates and freezes the built-in schemes and creates the
    * tenant's configuration. The right at the root is read only and covers one part, the kernel's
-   * `base:ModuleConfig` with its `colorScheme`: every module keeps its configuration in a room of
-   * its own, and the hook `checkChoice` checks where their `colorScheme` points. */
+   * `base:ModuleConfig`: every module keeps its configuration in a room of its own, and the hook
+   * `checkChoice` checks their `colorScheme` also when the writer may not read what it created. */
   { name: "keeper", assign: "account", includes: ["colors:admin"], rights: [
     { sign: "+", art: ["create", "write", "freeze"], types: ["colors:Scheme", "colors:BaseScheme", "colors:SignalScheme"], room: "colors-builtin" },
     { sign: "+", art: ["create"], types: ["colors:Config", "base:ModuleConfig"], room: "colors" },

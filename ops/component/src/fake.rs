@@ -81,17 +81,25 @@
 //!   frozen object, and is an event `create` of the attached type alone. `detach` needs `delete` on
 //!   the type, refuses one the object does not have (`type.not_attached`) and the last one
 //!   (`type.last`), and is an event `delete` of that type alone; a link that needs the type gone is
-//!   `integrity.violated` at the end of the order. Every other event of an object names all of its
+//!   `integrity.violated` at the end of the order (reason `reference.type_lost`), but for
+//!   `colorScheme`, whose target the kernel lets be any object. `attach` also needs `create` on
+//!   `colors:Scheme` when it gives values of that part. `types` of a view names the types the object
+//!   was given and never a supertype, as the kernel; its `implied` types (brought by another type)
+//!   and `type.implied` are not modelled, no type of the module brings another. Every other event of an object names all of its
 //!   types. An object can be read when one of its types can; its view names only the types and
 //!   parts the identity may read, and `content` only with `read` on `colors:Logo`.
 //! - **Configurations of other modules** ([`OTHER_CONFIG`], a subtype of `base:ModuleConfig` with no
 //!   attributes known here). A right on `base:ModuleConfig` reaches that part of every configuration:
-//!   who holds only it reads a view with that part alone, and `query` finds an object only by a type
-//!   its reader may read.
+//!   who holds only it reads a view with that part alone, which still names the types of the object
+//!   and its references, as the kernel's; `query` finds an object only by a type its reader may read.
+//!   The place of a deleted `colors:Config` stays taken, as in kernel 0.12.8 (`config.exists`).
+//! - **Not modelled: `move`, `place` and `remove`** (no hook runs for them; a test sets the room of an
+//!   object itself), hiding (a test puts an object where the identity cannot read it), and the park
+//!   rooms of modules.
 //! - **Hooks.** The hooks of `i3cm/module.ts` on types (`create`, `update`, `delete`, `content`,
 //!   and `link` and `unlink` at an `end`: a link made or ended is an event at both of its ends, as the
-//!   kernel's link events, with `end`, `other` and `reference`; `unlink` is modelled from the holder's
-//!   end, by `id`, `end` and `target`) run as the kernel runs them ([`manifest_hooks`]; [`State::hooks`] switches them off for a
+//!   kernel's link events, with `end`, `other` and `reference`; `unlink` from the holder's end, by
+//!   `id`, `end` and `target`, or by `reference` and the id of the link, here [`link_id`]) run as the kernel runs them ([`manifest_hooks`]; [`State::hooks`] switches them off for a
 //!   test). Phase `before` runs inside the `order` call before the operation, before its rights
 //!   and frozen checks, in the identity of the writing handle, on the state the call has reached.
 //!   Phase `commit` runs in [`Fake::end`], once per operation and object, whatever types its events
@@ -144,7 +152,7 @@ pub const MODULE_CONFIG: &str = "base:ModuleConfig";
 pub const OTHER_CONFIG: &str = "tasks:Config";
 
 /// Attributes `colors:Scheme` declares; the rest of a scheme's attributes belong to its subtype.
-const SCHEME_ATTRIBUTES: [&str; 9] = [
+pub const SCHEME_ATTRIBUTES: [&str; 9] = [
     "key",
     "family",
     "title",
@@ -334,6 +342,8 @@ pub struct Store {
     pub frozen_skipped: u32,
     next: u64,
     txn: u64,
+    /// a `colors:Config` was deleted: the kernel (0.12.8) keeps its place taken
+    config_deleted: bool,
     /// events of the open order for hooks of phase `commit`
     pub events: Vec<Event>,
 }
@@ -671,6 +681,12 @@ fn may(rights: &[Right], art: &str, ty: &str, room: &str) -> bool {
             && r.types.iter().any(|t| t == ty || t == "*")
             && ((r.room == "root" && !personal) || r.room == path_of(room) || r.room == room)
     })
+}
+
+/// The id of the link from `from` to `to`, which an `unlink` by `reference` and `id` names (the
+/// kernel's is a UUID).
+pub fn link_id(from: &str, to: &str) -> String {
+    format!("{from}/{to}")
 }
 
 /// The name of the end at the target of reference `name`.
@@ -1278,11 +1294,8 @@ impl Store {
     ) -> Value {
         let mut v = self.view(id, rooms, references);
         let o = &self.objects[id];
-        if o.also.is_empty() {
-            if o.is(MODULE_CONFIG) && !self.can_as(rights, "read", id, &o.ty) {
-                v["types"] = json!([{ "type": MODULE_CONFIG, "implied": true }]);
-                v["parts"] = json!([{ "type": MODULE_CONFIG, "attributes": {} }]);
-            }
+        let config = o.is(MODULE_CONFIG) && may(rights, "read", MODULE_CONFIG, &o.room);
+        if o.also.is_empty() && (!config || self.can_as(rights, "read", id, &o.ty)) {
             return v;
         }
         let seen: Vec<String> = o
@@ -1293,8 +1306,14 @@ impl Store {
         for list in ["types", "parts"] {
             v[list].as_array_mut().expect(list).retain(|x| {
                 let ty = x["type"].as_str().unwrap_or_default();
+                // a type shows when one part of it, also of a supertype, may be read
                 seen.iter().any(|t| is_a(t, ty))
+                    || (config && list == "types" && is_a(ty, MODULE_CONFIG))
             });
+        }
+        if config {
+            let parts = v["parts"].as_array_mut().expect("parts");
+            parts.push(json!({ "type": MODULE_CONFIG, "attributes": {} }));
         }
         if !seen.iter().any(|t| t == "colors:Logo") {
             v.as_object_mut().expect("view").remove("content");
@@ -1346,10 +1365,11 @@ impl Store {
         Ok(false)
     }
 
-    /// One live configuration per tenant: a unique index of the kernel's, so the operation that
+    /// One configuration per tenant, a deleted one counted: a unique index of the kernel's, so the operation that
     /// writes a second one fails, before any hook of phase `commit`.
     fn one_config(&self) -> Result<(), String> {
-        if self.ids_of("colors:Config").len() > 1 {
+        let taken = usize::from(self.config_deleted);
+        if self.ids_of("colors:Config").len() + taken > 1 {
             return Err(kernel_error(
                 "config.exists",
                 409,
@@ -1380,23 +1400,25 @@ impl Store {
                 ));
             }
         }
-        let violated = |id: &str, name: &str| {
+        let broken = |reason: &str, id: &str, name: &str| {
             kernel_error(
                 "integrity.violated",
                 409,
-                json!({ "reason": "cardinality.violated", "id": id, "reference": name }),
+                json!({ "reason": reason, "id": id, "reference": name }),
             )
         };
+        let violated = |id: &str, name: &str| broken("cardinality.violated", id, name);
+        let type_lost = |id: &str, name: &str| broken("reference.type_lost", id, name);
         for (name, holder, target, list, required, most, _) in REFERENCES {
             // links that need a type an object no longer has (after a detach)
             for (id, o) in &self.objects {
                 let ts = || o.links.get(name).into_iter().flatten();
                 if ts().next().is_some() && !o.is(holder) {
-                    return Err(violated(id, name));
+                    return Err(type_lost(id, name));
                 }
                 let lost = |t: &&String| self.objects.get(*t).is_some_and(|x| !x.is(target));
                 if let Some(t) = ts().find(lost) {
-                    return Err(violated(t, name));
+                    return Err(type_lost(t, name));
                 }
             }
             let mut held: BTreeMap<&String, Vec<&Obj>> = BTreeMap::new();
@@ -1751,7 +1773,13 @@ impl Fake {
                     if o.types().contains(&ty) {
                         return refuse("type.already_attached", 409);
                     }
-                    if !may(&rights, "create", &ty, &o.room) {
+                    // on the type, and on the part above it that gets values
+                    let above = op["values"]
+                        .as_object()
+                        .is_some_and(|v| v.keys().any(|k| SCHEME_ATTRIBUTES.contains(&k.as_str())));
+                    if !may(&rights, "create", &ty, &o.room)
+                        || (above && !may(&rights, "create", "colors:Scheme", &o.room))
+                    {
                         return Err(denied("create", &id));
                     }
                     if s.frozen(&id, lifecycle)? {
@@ -1850,16 +1878,24 @@ impl Fake {
                     s.events.push((to, "link".into(), to_types, at_to));
                 }
                 "unlink" => {
-                    let id = resolve(&local, &op["id"]);
-                    let end = op["end"].as_str().expect("fake: unlink by end");
-                    let to = resolve(&local, &op["target"]);
+                    // by the end of the holder and the target, or by the link's own id
+                    let given = op["id"].as_str().unwrap_or_default();
+                    let (id, to) = match given.split_once('/') {
+                        Some((from, to)) => (from.to_string(), to.to_string()),
+                        None => (resolve(&local, &op["id"]), resolve(&local, &op["target"])),
+                    };
                     let o = s.objects.get(&id).ok_or_else(|| not_found(&id))?;
                     let from_types = o.types();
                     let (name, holder, .., target_end) = REFERENCES
                         .iter()
-                        .find(|r| r.0.ends_with(&format!(".{end}")) && o.is(r.1))
+                        .find(|r| match (op["reference"].as_str(), op["end"].as_str()) {
+                            (Some(name), _) => r.0 == name,
+                            (None, Some(end)) => r.0.ends_with(&format!(".{end}")) && o.is(r.1),
+                            _ => false,
+                        })
                         .copied()
-                        .expect("fake: unlink at the holder's end");
+                        .expect("fake: unlink by the holder's end or by the link");
+                    let end = name.rsplit('.').next().unwrap_or(name);
                     let mut holders = from_types.iter().filter(|ty| is_a(ty, holder));
                     if !holders.any(|ty| may(&rights, "write", ty, &o.room)) {
                         return Err(denied("write", &id));
@@ -1944,6 +1980,7 @@ impl Fake {
                     if s.frozen(&id, lifecycle)? {
                         continue;
                     }
+                    s.config_deleted |= types.iter().any(|t| t == "colors:Config");
                     s.objects.remove(&id);
                     for o in s.objects.values_mut() {
                         for ts in o.links.values_mut() {

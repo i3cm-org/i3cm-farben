@@ -59,7 +59,10 @@ pub const LINK_COLOR_SCHEME: &str = "base:ModuleConfig.colorScheme";
 pub const LINK_ALLOWED: &str = "colors:Config.allowed";
 pub const LINK_SIGNAL: &str = "colors:Config.signal";
 pub const LINK_CONTRAST: &str = "colors:Config.contrastScheme";
-/// Objects per page of the search for built-in schemes (the kernel's most).
+/// Objects per page of a query, and links per page of `ends`: the kernel's most for both. The search
+/// in `allowed` moves on by this number of links, and `ends` does not tell how many it read: a kernel
+/// that cut a page shorter would make it skip links (a permission is then missed, never invented).
+/// Check it against the kernel when `minKernel` goes up.
 pub const PAGE: u32 = 500;
 
 /// The tenant's configuration from the factory: per reference the family whose newest edition it

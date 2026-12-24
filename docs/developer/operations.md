@@ -191,10 +191,16 @@ page before it leaves out what the reader may not read, and names no end of the 
 page does not end the search. An empty page does, and so does the fifth page: what was not found by
 then counts as not allowed, and the tenant's default applies. This fails closed on purpose. It
 matters only for lists with 500 unreadable entries in a row or with more than about 2,500 entries.
+The page of 500 is the kernel's most (0.12.8); the search counts on it.
 
 With 603 entries, all readable, a person's choice among the first 100 costs no further host call,
 one among the others one or two, and a choice that is not allowed three. Without a chosen scheme,
 or with the default as the choice, the list is not read at all.
+
+A call is not free inside the kernel: it builds a view of the configuration and of every scheme on
+the page. A choice that is not allowed costs about 500 views at 603 entries and up to 2,500 at the
+limit, in every `resolve` of that person, and the kernel ends a call after 10 seconds
+(`module.timeout`). Keep the list to the schemes people are really to choose from.
 
 ## `check`
 
@@ -486,37 +492,59 @@ order back.
 - **The configuration of another module** may leave `colorScheme` empty; what it names is a base
   scheme. Which one has no effect on the colors
   ([decision 0014](../decisions/0014-one-base-scheme-per-frame.md)).
-- **A default that ended.** Deleting a scheme ends the links to it without running this hook. A
-  configuration that lost its default that way stays as it is, and [`resolve`](#resolve) takes the
-  newest built-in `standard`. The next change of the configuration is refused until the same order
-  also names a default.
+- **A default that ended.** In kernel 0.12.8 deleting a scheme ends the links to it without an event
+  of the configuration, so this hook does not run. A configuration that lost its default that way
+  stays as it is, and [`resolve`](#resolve) takes the newest built-in `standard`. The next change of
+  the configuration is refused until the same order also names a default.
 
-**Who reads.** The hook reads the configuration and the schemes as the module's system account,
-because whoever writes may not be able to read them all. For the configurations of other modules,
-each in a room of its own, the profile `colors:keeper` holds `read` on `base:ModuleConfig` at the
-root: only that part of a configuration, with its `colorScheme`, never the attributes the other
-module adds. A scheme counts only when the system account can read it, so it has to lie in one of the
-module's two rooms. A view leaves out a target its reader may not read; the hook therefore also
-takes the targets of the links the order made, which the kernel names in the events.
+**Who reads.** The hook reads the configuration and the schemes as the module's system account. What
+counts as a scheme is what that account can read, so a scheme has to lie in one of the module's two
+rooms. For the configurations of other modules, each in a room of its own, the profile
+`colors:keeper` holds `read` on `base:ModuleConfig` at the root: only that part of a configuration,
+with the object's types and references, never the attributes the other module adds. The writer could
+read the same nearly always, since linking `colorScheme` takes `write` on that part. The right is for
+an order that creates a configuration with `create` alone and may not read it: without the right the
+new configuration would look deleted and pass unchecked. A configuration in a park room of a module,
+which no right at the root reaches, is read with the writer's access. A view leaves out a target its
+reader may not read; the hook therefore also takes the targets of the links the order made, which
+the kernel names in the events.
 
 **Host calls.** Four for the module's own configuration: the identity, the configuration, and one
-query each for the ids of the base schemes and the signal schemes, per 500 schemes. With more than
-100 entries in `allowed` the rest is read as in `resolve`
-([long lists](#long-lists-of-allowed-schemes)). For another module's configuration the identity, the
-configuration and the scheme, and one more reading of the configuration as the writer.
+query each for the ids of the base schemes and the signal schemes, per 500 schemes. The kernel
+builds the full view of every scheme for these queries, so the cost grows with all schemes of the
+tenant, not with the choice: nothing to notice up to some hundred schemes, and a matter of the
+order's time limit with several thousand. With more than 100 entries in `allowed` the rest is read as
+in `resolve` ([long lists](#long-lists-of-allowed-schemes)). For another module's configuration
+three: the identity, the configuration and the scheme.
+
+**Orders of other modules.** Since the hook sits on `base:ModuleConfig`, an order that links or
+unlinks `colorScheme` in any module's configuration depends on this module. The kernel refuses it with
+`module.upgrade_pending` while the lifecycle hook of `colors` has not run or has failed, an error of
+the hook refuses it, and the hook's time counts against the 10 seconds of that order. A module that
+sets `colorScheme` in its own lifecycle hook names `colors` in `requires`, so that `colors` is ready
+first.
 
 **Not covered:**
 
+- **A scheme that changes its kind.** An order that attaches `colors:SignalScheme` to a base scheme
+  and detaches `colors:BaseScheme` leaves a `colorScheme` that names it in place, in this module's
+  configuration and in any other: the kernel (0.12.8) checks only references with a declared target
+  type (`allowed`, `signal`, `contrastScheme`: `integrity.violated`), `colorScheme` takes any object,
+  and the configuration sees no event. The right to write schemes (`colors:designer`) is enough for
+  it. The effect is that of a default that ended: `resolve` takes the newest built-in `standard`, and
+  the next change of the module's configuration is refused until it names a base scheme.
+- Deleting a scheme a configuration names is not refused by the module. Kernel 0.12.8 refuses it for
+  the tenant's signal scheme, which is required (`integrity.violated`); the other references end.
 - A reference that was there before the order and whose target the system account cannot read is
   not told from an empty one: `colorScheme` and `signal` are then refused as missing, an entry of
   `allowed` or `contrastScheme` passes. `resolve` ignores such a scheme.
+- A hidden scheme (`hide`) is one the system account cannot read, in the module's own configuration
+  and in any other: linking it is refused, a reference from before counts as above.
 - An order that links a scheme and deletes the same scheme is refused, although the link is gone at
   its end: end the link in the order, or leave it out.
 - Moving a scheme or a configuration (`move`, `place`, `remove`) runs no hook.
 - A person's choice (`colors:Settings`) is not checked when it is saved. A scheme that is not
   allowed can be stored there; `resolve` does not apply it.
-- Deleting a scheme a configuration names is not refused by the module. The kernel refuses it for
-  the tenant's signal scheme, which is required (`integrity.violated`); the other references end.
 
 ## `validate` errors
 
@@ -583,7 +611,7 @@ A person's reference to a scheme may end: if a chosen custom scheme is deleted o
 Every error of the module is a JSON object in the kernel's form:
 
 ```json
-{"error_id": "colors.config_scheme", "description": "The configuration names no base scheme as default, no signal scheme, or a scheme of the wrong kind (allowed[1]).",
+{"error_id": "colors.config_scheme", "description": "A configuration names a scheme of the wrong kind, or lacks a scheme it needs (allowed[1]).",
  "params": {"field": "allowed[1]", "target": "<id of the scheme>"},
  "hint": "allow only base schemes", "status": 422}
 ```

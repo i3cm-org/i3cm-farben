@@ -116,6 +116,16 @@ The usual causes:
   without its key, family or edition. Remedy: check the kernel version against `minKernel`,
   otherwise report it to the maintainers of the module with both versions.
 
+### If `colors` holds up other modules
+
+Since 0.12.0 the hook `checkChoice` runs for every order that links or unlinks `colorScheme` in the
+configuration of any module. While `colors` waits for its lifecycle hook in a tenant, or that hook
+failed, the kernel refuses such orders with `module.upgrade_pending`, also those of other modules;
+their other orders go on. Remedy: put `colors` right first (see above). `colors.config_scheme` from
+such an order means that `colorScheme` names something other than a base scheme in the module's two
+rooms; any other error with `hook` `colors:checkChoice` is a fault of this module or its interplay
+with the kernel.
+
 ### Moving an object out of `colors-builtin`
 
 Inside `colors-builtin` only the module writes: changing the key of an object there or deleting it
@@ -146,7 +156,7 @@ What an upgrade brings in detail:
 - **From 0.5.0:** the package carries `signal-standard-2`, which the upgrade adds to each existing tenant: an edition of the signal scheme with the same signal colors as `signal-standard-1`; only the dark red–yellow–green scale moves, invisibly ([decision 0021](../decisions/0021-second-edition-of-signal-standard.md)). Configurations are not changed.
 - **Tenant configuration:** existing configurations are not changed.
 - **To 0.12.0, search:** `key`, `family` and `title` of the schemes are searchable. The kernel rebuilds the search index of the module's objects itself, in the background after the upgrade; `reindex-search` is needed only if its log reports that this failed.
-- **To 0.12.0, rights:** the module's own account gets one more right, `read` on `base:ModuleConfig` at the root (profile `colors:keeper`). The kernel reports new rights of an upgrade, and marks this one because it reaches beyond the module's rooms. It covers the kernel's part of each module's configuration, for the hook [`checkChoice`](../developer/operations.md#checkchoice). Configurations are checked the next time their schemes are changed.
+- **To 0.12.0, rights:** the module's own account gets one more right, `read` on `base:ModuleConfig` at the root (profile `colors:keeper`). The upgrade itself says only that the profile `keeper` was updated; the kernel (0.12.8) lists rights, with a mark for those beyond the module's rooms, only when a module is activated. The right is named here and in the manifest. It covers the kernel's part of each module's configuration, for the hook [`checkChoice`](../developer/operations.md#checkchoice). Configurations are checked the next time their schemes are changed.
 - **Higher data format:** the hook lifts custom schemes to the new format (`format`). Frozen built-in schemes are skipped and stay in the format they were created in. The module therefore reads every format from 1 up to its current one, permanently. Only a scheme whose format is newer than the module (for example after going back to an older module release) or below 1 is rejected, with `colors.format`. A format change alone needs no new edition of the built-in schemes.
 - **Changed color rule:** the result field `calc` goes up ([architecture](../architecture.md#determinism)). The release notes name the roles whose visible values change.
 

@@ -13,12 +13,21 @@
 //! Every refusal is `colors.config_scheme`; `field` names the reference and `target` the object it
 //! points to.
 //!
-//! Configuration and schemes are read as the module's system account: whoever writes may not be able
-//! to read them all. Its profile reads the part `base:ModuleConfig` of every configuration below the
-//! root, and the schemes in the module's two rooms. A view names only targets its reader may read,
-//! so a `colorScheme` that points to an object elsewhere would look like an empty one. The events of
-//! the order name the target of each link, though: a target the order linked and did not unlink
-//! again counts as named, and one the system account cannot read is no scheme.
+//! Configuration and schemes are read as the module's system account, which decides what counts as a
+//! scheme: it reads the schemes in the module's two rooms. Its profile also reads the part
+//! `base:ModuleConfig` of every configuration below the root, and with it the types and references of
+//! the configuration. The writer could read them nearly always (a link needs `write`, which covers
+//! reading); the right is for an order that creates a configuration with `create` alone, which would
+//! otherwise look deleted and pass. A configuration the system account cannot read (in a module's
+//! park room) is read with the hook's handle.
+//!
+//! A view names only targets its reader may read, so a `colorScheme` that points to an object
+//! elsewhere would look like an empty one. The events of the order name the target of each link,
+//! though: a target the order linked and did not unlink again counts as named, and one the system
+//! account cannot read (also a hidden one) is no scheme.
+//!
+//! Not seen here: a scheme that is deleted or loses its type `colors:BaseScheme` while a
+//! configuration names it. Neither is an event of the configuration.
 //!
 //! The choice of a person (`colors:Settings`) is not checked here; `resolve` ignores a scheme that is
 //! not allowed.
@@ -33,7 +42,7 @@ use crate::host::Host;
 use crate::read::{params_error, parse};
 use crate::resolve::{ALLOWED, config_of, find_allowed};
 use crate::setup::{CARRIER, CONFIG, PAGE};
-use crate::validate::{PASSED, carries, get, showing, view_of};
+use crate::validate::{PASSED, carries, get};
 
 /// The kernel's type every module's configuration extends.
 pub const MODULE_CONFIG: &str = "base:ModuleConfig";
@@ -54,19 +63,20 @@ pub fn check_choice<H: Host>(conn: &H, params: &Value) -> Result<String, String>
         return Err(params_error("phase"));
     }
     let sys = conn.impersonate(CARRIER)?;
-    // gone from the end state: deleted later in the same order
-    let Some(view) = view_of(&sys, conn, id)? else {
-        return Ok(PASSED.into());
+    let (view, reader) = match get(&sys, id)? {
+        Some(view) => (view, &sys),
+        None => match get(conn, id)? {
+            Some(view) => (view, conn),
+            // gone from the end state: deleted later in the same order
+            None => return Ok(PASSED.into()),
+        },
     };
-    // the types at the end of the order decide, not the event; a view leaves out types its reader
-    // may not read, so the writer is asked where the system account sees no colors:Config
-    let own = |v: &Value| carries(v, CONFIG);
-    match showing(conn, id, &view, true, own)? {
-        Some(config) => {
-            let reader = if own(&view) { &sys } else { conn };
-            own_config(&sys, reader, &config, params)?;
-        }
-        None => other_config(&sys, &view, params)?,
+    // the types at the end of the order decide, not the event; a view names a type as soon as its
+    // reader may read one part of it, `base:ModuleConfig` here, and references with it
+    if carries(&view, CONFIG) {
+        own_config(&sys, reader, &view, params)?;
+    } else {
+        other_config(&sys, &view, params)?;
     }
     Ok(PASSED.into())
 }

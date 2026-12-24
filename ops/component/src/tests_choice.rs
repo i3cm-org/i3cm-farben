@@ -6,7 +6,8 @@ use serde_json::{Value, json};
 
 use crate::fake::{
     ADMIN, CARRIER, Fake, GUARDIAN, HookEntry, MODULE_CONFIG, OTHER_CONFIG, PERSON, READER,
-    ROOM_BUILTIN, ROOM_CUSTOM, ROOM_OTHER, manifest_hooks, personal_room, profile_rights,
+    ROOM_BUILTIN, ROOM_CUSTOM, ROOM_OTHER, Right, link_id, manifest_hooks, personal_room,
+    profile_rights,
 };
 use crate::host::Host;
 use crate::setup::{self, LINK_ALLOWED, LINK_COLOR_SCHEME, LINK_CONTRAST, LINK_SIGNAL};
@@ -357,12 +358,128 @@ fn a_configuration_deleted_in_the_same_order_passes() {
     let std1 = builtin(&f, "standard-1");
     let ops = json!([unlink(&c, "colorScheme", &std1), { "op": "delete", "id": c }]);
     passes(&f, GUARDIAN, ops);
+    // the kernel keeps its place taken: no new one, whatever it names
+    let sig = builtin(&f, "signal-standard-2");
+    let ops = json!([
+        { "op": "create", "ref": "c", "room": ROOM_CUSTOM, "types": { "colors:Config": {} } },
+        link(LINK_COLOR_SCHEME, "c", &std1),
+        link(LINK_SIGNAL, "c", &sig),
+    ]);
+    let e = order(&f, GUARDIAN, ops).unwrap_err();
+    assert_eq!(e["error_id"], "config.exists");
 }
 
-/// A configuration in a room where the system account reads only the kernel's part: the writer's
-/// view shows that it is this module's.
+/// `colors:Config` attached to an object that has another type already: an event `create` of that
+/// type alone, checked like a new configuration.
 #[test]
-fn a_configuration_out_of_reach_is_read_with_the_writers_access() {
+fn an_attached_configuration_is_checked_as_a_new_one() {
+    let f = tenant();
+    let old = config(&f);
+    f.state.borrow_mut().store.objects.remove(&old);
+    let other = f.put(OTHER_CONFIG, ROOM_OTHER, json!({}), false);
+    let std1 = builtin(&f, "standard-1");
+    let sig = builtin(&f, "signal-standard-2");
+    let attach = json!({ "op": "attach", "id": other, "type": "colors:Config", "values": {} });
+    refused(&f, GUARDIAN, json!([attach]), "colorScheme", None);
+    let default = link(LINK_COLOR_SCHEME, &other, &std1);
+    refused(&f, GUARDIAN, json!([attach, default]), "signal", None);
+    let ops = json!([attach, default, link(LINK_SIGNAL, &other, &sig)]);
+    quiet(&f);
+    passes(&f, GUARDIAN, ops);
+    assert_eq!(hook_runs(&f), 1);
+    // now it is the module's own: its default can no longer be empty
+    let off = unlink(&other, "colorScheme", &std1);
+    refused(&f, GUARDIAN, json!([off]), "colorScheme", None);
+}
+
+/// `unlink` by the id of the link runs the hook like `unlink` by the end.
+#[test]
+fn a_link_ended_by_its_id_is_checked() {
+    let f = tenant();
+    let c = config(&f);
+    let by_id = |reference: &str, to: &str| json!({ "op": "unlink", "reference": reference, "id": link_id(&c, to) });
+    let std1 = builtin(&f, "standard-1");
+    let sig = builtin(&f, "signal-standard-2");
+    let office = builtin(&f, "office-1");
+    let off = by_id(LINK_COLOR_SCHEME, &std1);
+    refused(&f, ADMIN, json!([off]), "colorScheme", None);
+    refused(&f, ADMIN, json!([by_id(LINK_SIGNAL, &sig)]), "signal", None);
+    let new = link(LINK_COLOR_SCHEME, &c, &office);
+    passes(&f, ADMIN, json!([off, new, by_id(LINK_ALLOWED, &office)]));
+    assert_eq!(f.store().objects[&c].links[LINK_COLOR_SCHEME], [office]);
+}
+
+/// A known gap: a base scheme that becomes a signal scheme (one type attached, the other detached)
+/// stays the default. The kernel checks the typed references only, and no event reaches the
+/// configuration. The default then counts as none, and the next change asks for a new one.
+#[test]
+fn a_default_that_loses_its_type_is_not_noticed_before_the_next_change() {
+    let f = tenant();
+    let c = config(&f);
+    let own = copy(&f, "vivid", "own", ROOM_CUSTOM);
+    let std1 = builtin(&f, "standard-1");
+    let ops = json!([
+        unlink(&c, "colorScheme", &std1),
+        link(LINK_COLOR_SCHEME, &c, &own),
+        link(LINK_ALLOWED, &c, &own)
+    ]);
+    passes(&f, ADMIN, ops);
+    let signal = copy(&f, "signal-standard", "signal", ROOM_CUSTOM);
+    let mut values = f.store().objects[&signal].attrs.clone();
+    for shared in crate::fake::SCHEME_ATTRIBUTES {
+        values.remove(shared);
+    }
+    let turn = json!([
+        { "op": "attach", "id": own, "type": "colors:SignalScheme", "values": values },
+        { "op": "detach", "id": own, "type": "colors:BaseScheme" },
+    ]);
+    // while a typed reference names it, the kernel refuses
+    let e = order(&f, PERSON, turn.clone()).unwrap_err();
+    assert_eq!(e["error_id"], "integrity.violated");
+    assert_eq!(e["params"]["reason"], "reference.type_lost");
+    passes(&f, ADMIN, json!([unlink(&c, "allowed", &own)]));
+    quiet(&f);
+    passes(&f, PERSON, turn);
+    let calls = f.state.borrow().hook_calls.clone();
+    assert!(
+        !calls.iter().any(|x| x.arg == c),
+        "no run on the configuration"
+    );
+    assert_eq!(
+        f.store().objects[&c].links[LINK_COLOR_SCHEME],
+        [own.as_str()]
+    );
+    let out = crate::run(&f.as_(READER), "resolve", "{}").unwrap();
+    let out: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(out["base"]["id"], json!(std1));
+    let contrast = builtin(&f, "contrast-1");
+    let ops = json!([unlink(&c, "contrastScheme", &contrast)]);
+    refused(&f, ADMIN, ops, "colorScheme", Some(&own));
+}
+
+/// A configuration the system account cannot read at all (a park room; here a room outside the
+/// tree) is read with the writer's access, and its schemes still as the system account.
+#[test]
+fn a_configuration_the_system_account_cannot_read_is_read_as_the_writer() {
+    let f = tenant();
+    let room = personal_room(READER);
+    let other = f.put(OTHER_CONFIG, &room, json!({}), false);
+    f.state.borrow_mut().extra_rights = vec![(
+        ADMIN.into(),
+        Right::new(&["read", "write"], &[MODULE_CONFIG, OTHER_CONFIG], &room),
+    )];
+    assert!(f.as_(CARRIER).get(&other).is_err());
+    let sig = builtin(&f, "signal-standard-2");
+    let ops = json!([link(LINK_COLOR_SCHEME, &other, &sig)]);
+    refused(&f, ADMIN, ops, "colorScheme", Some(&sig));
+    let office = builtin(&f, "office-1");
+    passes(&f, ADMIN, json!([link(LINK_COLOR_SCHEME, &other, &office)]));
+}
+
+/// The module's configuration in a room where the system account reads only the kernel's part: its
+/// view still names the type and the references, and the whole of it is checked.
+#[test]
+fn a_configuration_in_another_room_is_checked_as_the_modules_own() {
     let f = tenant();
     let c = config(&f);
     f.state.borrow_mut().store.objects.get_mut(&c).unwrap().room = ROOM_OTHER.into();
@@ -404,9 +521,16 @@ fn the_hook_reads_as_the_system_account() {
 fn the_color_scheme_of_another_module_is_a_base_scheme() {
     let f = tenant();
     let other = f.put(OTHER_CONFIG, ROOM_OTHER, json!({}), false);
-    // the system account sees the kernel's part of it, and no other object there
+    // the system account reads the kernel's part of it, and no other object there
     let view: Value = serde_json::from_str(&f.as_(CARRIER).get(&other).unwrap()).unwrap();
-    assert_eq!(view["parts"][0]["type"], MODULE_CONFIG);
+    assert_eq!(
+        view["types"],
+        json!([{ "type": OTHER_CONFIG, "implied": false }])
+    );
+    assert_eq!(
+        view["parts"],
+        json!([{ "type": MODULE_CONFIG, "attributes": {} }])
+    );
     let to = |t: &str| link(LINK_COLOR_SCHEME, &other, t);
     let sig = builtin(&f, "signal-standard-2");
     refused(&f, GUARDIAN, json!([to(&sig)]), "colorScheme", Some(&sig));
@@ -420,7 +544,11 @@ fn the_color_scheme_of_another_module_is_a_base_scheme() {
         Some(&other),
     );
     let office = builtin(&f, "office-1");
+    quiet(&f);
     passes(&f, GUARDIAN, json!([to(&office)]));
+    let calls = f.state.borrow().hook_calls.clone();
+    let made: Vec<&str> = calls.iter().map(|c| c.function).collect();
+    assert_eq!(made, ["impersonate", "get", "get"]);
     // the choice of the tenant is not touched by it
     let out = crate::run(&f.as_(READER), "resolve", "{}").unwrap();
     let out: Value = serde_json::from_str(&out).unwrap();
