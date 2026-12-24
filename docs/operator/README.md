@@ -8,10 +8,12 @@ package carries the WebAssembly component with the lifecycle hook `setup`, since
 operations `check`, `preview` and `clone`, since 0.10.0 `resolve`, since 0.11.0 the hook
 `validate`, which checks schemes and logos when they are saved, since 0.12.0 the hook
 `checkChoice`, which checks the schemes a configuration names, and since 0.13.0 also the scheme a person
-chooses; the content of the pages follows (see the [status](../../README.md)). `validate` checks what an order
+chooses, and since 0.14.0 `validate` also keeps the kind of a scheme; the content of the pages follows (see the [status](../../README.md)). `validate` checks what an order
 writes, not what is stored already: schemes and logos saved before 0.11.0 are checked the next time
-they are changed. Each run of `validate` takes the module's system account once
-(`impersonate`), so the audit trail holds one such line per saved scheme or logo; `checkChoice` does the same per
+they are changed. Each check by `validate` takes the module's system account once
+(`impersonate`), so the audit trail holds one such line per saved scheme or logo, and two when an order
+attaches a scheme type to an object: `validate` then runs before the attach and at the end of the order.
+`checkChoice` takes the account once per
 configuration whose schemes an order changes and per new choice of a person. The room
 `colors-builtin` belongs to the module: `validate` refuses every write there by another account,
 a tenant administrator included. Moving an object in or out (`move`, `place`, `remove`) runs no
@@ -156,7 +158,9 @@ and as the tenant's default it stops `resolve` the same way for everyone. Remedy
 that is wrong (`{"op": "detach", "id": "<id>", "type": "colors:SignalScheme"}`), or choose another
 scheme in the configuration and delete the object. With `builtin: true` the module refuses both
 alone; set `builtin` to `false` and detach the type in one order. A frozen object can be neither
-changed nor deleted: choose another scheme in the configuration.
+changed nor deleted: choose another scheme in the configuration. While a configuration names the object
+as `colorScheme`, `colors:BaseScheme` cannot be detached (`colors.kind_fixed`): choose another scheme
+there first, or detach `colors:SignalScheme`.
 
 ### If `resolve` answers `colors.no_access`
 
@@ -184,6 +188,13 @@ What an upgrade brings in detail:
   hinders no other setting. No rights, types or profiles change, and the kernel required stays 0.12.8. A
   client that links `scheme` again with every save has to stop doing so for an unchanged choice, or it
   is refused once the permission is withdrawn.
+- **To 0.14.0:** a scheme no longer changes its [kind](../developer/operations.md#the-kind-of-a-scheme):
+  attaching the other scheme type is refused, and so is taking `colors:BaseScheme` off a scheme that a
+  configuration names as `colorScheme` (`colors.kind_fixed`). Up to 0.13.0 a designer could turn the
+  default scheme into a signal scheme, and the default silently gave way to `standard`. The upgrade
+  changes nothing stored: if `resolve` shows `standard` although another default was chosen, look at the
+  configuration and choose a default again. No rights, types or profiles change, and the kernel
+  required stays 0.12.8.
 - **Higher data format:** the hook lifts custom schemes to the new format (`format`). Frozen built-in schemes are skipped and stay in the format they were created in. The module therefore reads every format from 1 up to its current one, permanently. Only a scheme whose format is newer than the module (for example after going back to an older module release) or below 1 is rejected, with `colors.format`. A format change alone needs no new edition of the built-in schemes.
 - **Changed color rule:** the result field `calc` goes up ([architecture](../architecture.md#determinism)). The release notes name the roles whose visible values change.
 

@@ -35,7 +35,8 @@
 //! account cannot read (also a hidden one) is no scheme.
 //!
 //! Not seen here: a scheme that is deleted or loses its type `colors:BaseScheme` while a
-//! configuration names it. Neither is an event of the configuration.
+//! configuration names it. Neither is an event of the configuration. The hook `validate` refuses the
+//! second ([`crate::validate`]).
 //!
 //! The settings are read with the hook's handle, which is the person's own: the system account does
 //! not reach the room of a person. Only a scheme that the order linked and that is still linked at its
