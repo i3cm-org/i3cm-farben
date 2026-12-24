@@ -3,8 +3,8 @@ import type { ProfileDef, CarrierDef, PageDef, OperationDef, HookDef } from "@i3
 /** Mandatory module: active in every tenant, delivered with the module set of an image. Its
  * component is built against the module world 0.12.0, which kernel 0.12.7 introduced. `version` is
  * the version of the package: equal to the version of the Cargo workspace in ops/ and to the tag.
- * `minKernel` is the kernel the hooks (with their link ends) were checked against. */
-export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.14.1", minKernel: "0.12.8" };
+ * `minKernel` is the first kernel that runs hooks of phase `transaction`. */
+export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.15.0", minKernel: "0.13.0" };
 
 /** The module's place on the color wheel (see docs/developer/color-rules.md, start numbers). */
 export const color = { start: 22 };
@@ -100,7 +100,12 @@ export const operations: OperationDef[] = [
  * `base:ModuleConfig` holds for the configurations of all modules, so also for `colorScheme` of
  * `colors:Config`. At the end of an order that linked a scheme in a person's settings it checks that
  * the person may choose it; changing the other settings or ending the link runs no hook, so nothing
- * stands in the way of either. On activation and on every upgrade `setup` creates
+ * stands in the way of either. Both run once more in phase `transaction`, as the module's own account
+ * on the state a transaction ends with, because an explicit transaction spans several requests and
+ * other orders end between them: `validate` for a scheme that lost a type, `checkChoice` for a linked
+ * configuration of any module (`colors:Config` among them, so it needs no hook of its own). Any such
+ * hook makes the kernel record the changes of every order of the tenant, so each names one type and
+ * one kind of change. On activation and on every upgrade `setup` creates
  * the built-in schemes the tenant lacks, freezes them, and creates the tenant's configuration if
  * there is none; its writes pass through `validate` too. */
 export const hooks: HookDef[] = [
@@ -109,6 +114,7 @@ export const hooks: HookDef[] = [
   { type: "colors:Scheme", on: "link", end: "supersedes", phase: "commit", op: "validate" },
   { type: "colors:Scheme", on: "create", phase: "before", op: "validate" },
   { type: "colors:Scheme", on: "delete", phase: "before", op: "validate" },
+  { type: "colors:Scheme", on: "detach", phase: "transaction", op: "validate" },
   { type: "colors:Logo", on: "create", phase: "commit", op: "validate" },
   { type: "colors:Logo", on: "content", phase: "commit", op: "validate" },
   { type: "colors:Logo", on: "link", end: "scheme", phase: "commit", op: "validate" },
@@ -121,6 +127,7 @@ export const hooks: HookDef[] = [
   { type: "colors:Config", on: "unlink", end: "contrastScheme", phase: "commit", op: "checkChoice" },
   { type: "base:ModuleConfig", on: "link", end: "colorScheme", phase: "commit", op: "checkChoice" },
   { type: "base:ModuleConfig", on: "unlink", end: "colorScheme", phase: "commit", op: "checkChoice" },
+  { type: "base:ModuleConfig", on: "link", phase: "transaction", op: "checkChoice" },
   { type: "colors:Settings", on: "link", end: "scheme", phase: "commit", op: "checkChoice" },
   { on: "activate", op: "setup" },
   { on: "upgrade", op: "setup" },

@@ -116,6 +116,10 @@ fn the_manifest_declares_the_hooks_of_check_choice() {
             h("colors:Config", "unlink", Some("contrastScheme")),
             h(MODULE_CONFIG, "link", Some("colorScheme")),
             h(MODULE_CONFIG, "unlink", Some("colorScheme")),
+            HookEntry {
+                phase: "transaction".into(),
+                ..h(MODULE_CONFIG, "link", None)
+            },
             // of a person's settings only a new choice: no other event of them runs a hook
             h("colors:Settings", "link", Some("scheme")),
         ]
@@ -332,8 +336,9 @@ fn a_long_list_of_alternatives_is_checked_to_its_end() {
     passes(&f, ADMIN, json!([link(LINK_ALLOWED, &c, &last)]));
     let calls = f.state.borrow().hook_calls.clone();
     let of = |function: &str| calls.iter().filter(|x| x.function == function).count();
-    assert_eq!((of("ends"), of("query"), of("get")), (3, 3, 1));
-    assert_eq!(calls.len(), 8, "{:?}", calls.len());
+    // two of the reads at the end of the transaction, for the default alone
+    assert_eq!((of("ends"), of("query"), of("get")), (3, 3, 3));
+    assert_eq!(calls.len(), 10, "{:?}", calls.len());
     let wrong = copy(&f, "signal-standard", "wrong", ROOM_CUSTOM);
     f.put_link(LINK_ALLOWED, &c, &wrong);
     let contrast = builtin(&f, "contrast-1");
@@ -621,7 +626,8 @@ fn the_color_scheme_of_another_module_is_a_base_scheme() {
     passes(&f, GUARDIAN, json!([to(&office)]));
     let calls = f.state.borrow().hook_calls.clone();
     let made: Vec<&str> = calls.iter().map(|c| c.function).collect();
-    assert_eq!(made, ["impersonate", "get", "get"]);
+    // the configuration and the scheme again at the end of the transaction
+    assert_eq!(made, ["impersonate", "get", "get", "get", "get"]);
     // the choice of the tenant is not touched by it
     let out = crate::run(&f.as_(READER), "resolve", "{}").unwrap();
     let out: Value = serde_json::from_str(&out).unwrap();
@@ -1252,16 +1258,17 @@ fn an_error_of_the_tenants_choice_refuses_a_new_choice() {
     put_settings(&f, READER, json!({ "mode": "light" })).unwrap();
 }
 
-/// Known gaps: settings that also carry another module's settings type run no hook of this module, and
-/// a choice may lose its permission later. `resolve` applies neither.
+/// A known gap: a choice may lose its permission later. `resolve` does not apply it then. Settings that
+/// also carry another module's settings type are checked like any other.
 #[test]
 fn what_the_hook_does_not_see_resolve_does_not_apply() {
     let f = tenant();
     let s = settings(&f, READER);
     let (std1, duet) = (builtin(&f, "standard-1"), builtin(&f, "duet-1"));
     let attach = json!({ "op": "attach", "id": s, "type": OTHER_SETTINGS, "values": {} });
-    passes(&f, READER, json!([attach, link(LINK_CHOSEN, &s, &duet)]));
-    assert_eq!(hook_runs(&f), 0);
+    let e = order(&f, READER, json!([attach, link(LINK_CHOSEN, &s, &duet)])).unwrap_err();
+    assert_eq!(e["error_id"], "colors.not_allowed", "{e}");
+    passes(&f, READER, json!([attach]));
     assert_eq!(resolved(&f, READER), std1);
     // the person has no right to delete there and cannot take the type off again
     let detach = json!({ "op": "detach", "id": s, "type": OTHER_SETTINGS });

@@ -1,7 +1,8 @@
 //! The hook `checkChoice` on configurations and on the settings of a person (`hookOnly`,
 //! `impersonates: ["system"]`): the tenant's choice names schemes of the right kind, and a person
 //! chooses only what the tenant allows. It runs in phase `commit`, once per object at the end of an
-//! order, on a read-only handle in the identity of the order, and writes nothing.
+//! order, on a read-only handle in the identity of the order, and writes nothing. For `colorScheme` it
+//! runs once more in phase `transaction` ([`transaction`]).
 //!
 //! - **The module's own configuration** (`colors:Config`; on `create`, and on `link` and `unlink`
 //!   at `colorScheme`, `allowed`, `signal` and `contrastScheme`): the whole end state counts,
@@ -34,9 +35,8 @@
 //! though: a target the order linked and did not unlink again counts as named, and one the system
 //! account cannot read (also a hidden one) is no scheme.
 //!
-//! Not seen here: a scheme that is deleted or loses its type `colors:BaseScheme` while a
-//! configuration names it. Neither is an event of the configuration. The hook `validate` refuses the
-//! second ([`crate::validate`]).
+//! Not seen here: a scheme that is deleted or loses its type `colors:BaseScheme` in an order that does
+//! not link the configuration. The hook `validate` refuses the second ([`crate::validate`]).
 //!
 //! The settings are read with the hook's handle, which is the person's own: the system account does
 //! not reach the room of a person. Only a scheme that the order linked and that is still linked at its
@@ -54,7 +54,7 @@ use crate::host::Host;
 use crate::read::{params_error, parse};
 use crate::resolve::{ALLOWED, Tenant, config_of, find_allowed};
 use crate::setup::{CARRIER, CONFIG, PAGE};
-use crate::validate::{PASSED, carries, get, has_event};
+use crate::validate::{PASSED, at_end, carries, changes, get, has_event};
 
 /// The kernel's type every module's configuration extends.
 pub const MODULE_CONFIG: &str = "base:ModuleConfig";
@@ -69,9 +69,16 @@ const COLOR_SCHEME: &str = "colorScheme";
 const CHOSEN: &str = "scheme";
 
 /// The hook: `params` are the kernel's (`phase`, `on`, `type`, `id`, for a link `end` and `other`, and
-/// `triggers`).
+/// `triggers`; in phase `transaction` the list `changed` in place of `on` and `id`).
 pub fn check_choice<H: Host>(conn: &H, params: &Value) -> Result<String, String> {
     let text = |name: &str| params.get(name).and_then(Value::as_str);
+    if text("phase") == Some("transaction") {
+        if text("type") != Some(MODULE_CONFIG) {
+            return Err(params_error("type"));
+        }
+        transaction(conn, params)?;
+        return Ok(PASSED.into());
+    }
     let id = text("id").ok_or_else(|| params_error("id"))?;
     if !matches!(text("type"), Some(CONFIG | MODULE_CONFIG | SETTINGS)) {
         return Err(params_error("type"));
@@ -88,6 +95,29 @@ pub fn check_choice<H: Host>(conn: &H, params: &Value) -> Result<String, String>
         person(conn, id, params)?;
     }
     Ok(PASSED.into())
+}
+
+/// The end of a transaction: the `colorScheme` of every configuration linked in it is a base scheme
+/// then. Phase `commit` saw the state of its own request; the scheme may have lost its type since, in
+/// this transaction or in an order that ended while it was open. The other references need no second
+/// look: the kernel holds a target whose type the reference declares.
+///
+/// `conn` is the module's system account, the only identity the kernel gives here. A configuration it
+/// cannot read passes; so does one whose target it cannot read, as an empty `colorScheme` looks the
+/// same (whether one is needed is the matter of phase `commit`). The refusal names the configuration
+/// alone ([`at_end`]).
+fn transaction<H: Host>(conn: &H, params: &Value) -> Result<(), String> {
+    for (id, _) in changes(params)? {
+        let Some(view) = get(conn, id)? else {
+            continue;
+        };
+        for t in &targets(&view, COLOR_SCHEME) {
+            if !get(conn, t)?.is_some_and(|v| carries(&v, BASE_SCHEME)) {
+                return Err(at_end("colors.config_scheme", id));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// A configuration on the end state of the order.

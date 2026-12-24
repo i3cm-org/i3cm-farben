@@ -36,6 +36,8 @@ mod tests_ops;
 #[cfg(test)]
 mod tests_resolve;
 #[cfg(test)]
+mod tests_transaction;
+#[cfg(test)]
 mod tests_validate;
 
 use colors_logic::Scheme;

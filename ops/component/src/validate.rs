@@ -43,6 +43,9 @@
 //! - **Schemes, phase `before`, on `create`**: only an `attach` is looked at. An object that carries
 //!   one scheme type does not get the other one, for every account (`colors.kind_fixed`,
 //!   `field: "type"`, the object in `target`; [`attach`]).
+//! - **Schemes, phase `transaction`, on `detach`**: the rule about `colorScheme` once more, on the
+//!   state a transaction ends with ([`transaction`]). Phase `before` sees one request; an explicit
+//!   transaction has several, and other orders end between them.
 //! - **What phase `before` tells.** It runs before the kernel checks any right. An `attach` or
 //!   `detach` of a scheme type on an object the writer cannot read gets the kernel's
 //!   `object.not_found`, whatever the object is. On a delete the hook leaves a frozen built-in scheme
@@ -92,9 +95,17 @@ pub const LOGO: &str = "colors:Logo";
 pub(crate) const PASSED: &str = "{}";
 
 /// The hook: `params` are the kernel's (`phase`, `on`, `type`, `id`, `op` in phase `before` and
-/// `triggers` in phase `commit`). `type` is the type the manifest names in the hook.
+/// `triggers` in phase `commit`; in phase `transaction` the list `changed` in place of `on` and `id`).
+/// `type` is the type the manifest names in the hook.
 pub fn validate<H: Host>(conn: &H, params: &Value) -> Result<String, String> {
     let text = |name: &str| params.get(name).and_then(Value::as_str);
+    if text("phase") == Some("transaction") {
+        if text("type") != Some(SCHEME) {
+            return Err(params_error("type"));
+        }
+        transaction(conn, params)?;
+        return Ok(PASSED.into());
+    }
     let before_create = text("phase") == Some("before") && text("on") == Some("create");
     if before_create && text("type") == Some(SCHEME) && op_text(params, "op") != Some("attach") {
         // a new object: it has no id and no kind yet
@@ -418,6 +429,57 @@ fn delete<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
         return Err(kind_fixed("colorScheme", readable.then_some(config)));
     }
     Ok(())
+}
+
+/// The end of a transaction: a scheme that lost `colors:BaseScheme` in it is named by no
+/// configuration as `colorScheme`. The hook before the `detach` saw the state of its own request
+/// only; a configuration may have named the scheme since, in this transaction or in an order that
+/// ended while it was open.
+///
+/// The kernel gives no handle of a writer here: `conn` is the module's system account. So the
+/// refusal names neither the configuration nor anything about it, only the scheme that was changed
+/// (`object`). An object the system account cannot read, and a configuration it cannot read, pass.
+fn transaction<H: Host>(conn: &H, params: &Value) -> Result<(), String> {
+    for (id, change) in changes(params)? {
+        let detached = change.get("detached").and_then(Value::as_array);
+        let mut detached = detached.into_iter().flatten();
+        if !detached.any(|t| t.as_str() == Some(TYPES[0])) {
+            continue;
+        }
+        let Some(view) = get(conn, id)? else {
+            continue;
+        };
+        if !carries(&view, TYPES[0]) && reference(&view, "colorSchemeOf").is_some() {
+            return Err(at_end("colors.kind_fixed", id));
+        }
+    }
+    Ok(())
+}
+
+/// The objects a hook of phase `transaction` lists in `changed` that still exist: id and entry.
+pub(crate) fn changes(params: &Value) -> Result<Vec<(&str, &Value)>, String> {
+    let bad = || params_error("changed");
+    let list = params
+        .get("changed")
+        .and_then(Value::as_array)
+        .ok_or_else(bad)?;
+    let mut out = Vec::new();
+    for change in list {
+        let id = change.get("id").and_then(Value::as_str).ok_or_else(bad)?;
+        if change.get("deleted").and_then(Value::as_bool) != Some(true) {
+            out.push((id, change));
+        }
+    }
+    Ok(out)
+}
+
+/// The refusal `error_id` at the end of a transaction for `colorScheme`: `object` is the changed
+/// object, which a transaction with many needs to find the place. No `target`: whether the writer
+/// may read the other end cannot be told there.
+pub(crate) fn at_end(error_id: &str, object: &str) -> String {
+    let mut p = Map::new();
+    p.insert("object".into(), json!(object));
+    error(error_id, Some("colorScheme"), None, p)
 }
 
 /// The answer to a delete of a built-in scheme: `colors.builtin_readonly` for a writer who reads it.

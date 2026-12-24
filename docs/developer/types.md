@@ -214,8 +214,8 @@ the allowed formats are those of [decision 0019](../decisions/0019-logos-may-als
   change or delete the scheme may do so with its logo; creating a logo needs create on
   `colors:Logo`.
 - Built-in schemes carry no logo.
-- With kernel 0.13 (pre-release) every change of a logo gives its scheme a new version
-  ([what a client does then](operations.md#kernel-013-pre-release)).
+- Every change of a logo gives its scheme a new version
+  ([what a client does then](operations.md#logos-and-versions)).
 - The logo that is shown is that of the effective base scheme; if it has none, that of the
   tenant's default scheme; else none ([`resolve`](operations.md#resolve) names it).
 
@@ -413,14 +413,14 @@ The manifest `i3cm/module.ts` declares:
 
 | Entry | Value |
 |---|---|
-| `module` | `{ name: "colors", requires: ["base"], mandatory: true, version, minKernel: "0.12.8" }`; `version` equals the Cargo workspace version and the release tag |
+| `module` | `{ name: "colors", requires: ["base"], mandatory: true, version, minKernel: "0.13.0" }`; `version` equals the Cargo workspace version and the release tag |
 | `color` | `{ start: 22 }`, the module's [start number](color-rules.md#start-numbers) |
 | `rooms` | `colors` and `colors-builtin` ([rooms](#rooms)) |
 | `profiles` | `colors:reader`, `colors:designer`, `colors:admin` (assigned to persons) and `colors:keeper` (for the module's own account only); see [profiles](../tenant-admin/README.md#profiles) |
 | `carriers` | `system`, the module's own account, with the profile `colors:keeper` |
 | `pages` | `main`, `choice` and `tenant` (below) |
 | `operations` | `resolve` (`dataSource`, `impersonates: ["system"]`: the tenant's choice is read as the module's own account, read only); `check` and `preview` (`dataSource`), `clone` (writing), all three as the caller; `validate`, `checkChoice` and `setup` (`hookOnly`, `impersonates: ["system"]`) ([operations](operations.md)) |
-| `hooks` | `validate` on `colors:Scheme` (`create`, `update` and `link` at the end `supersedes` in phase `commit`, `create` (for an attach) and `delete` in phase `before`) and on `colors:Logo` (`create`, `content` and `link` at the end `scheme` in phase `commit`) ([validate](operations.md#validate)); `checkChoice` on `colors:Config` (`create`, and `link` and `unlink` at the ends `allowed`, `signal` and `contrastScheme`), on `base:ModuleConfig` (`link` and `unlink` at the end `colorScheme`) and on `colors:Settings` (`link` at the end `scheme`), all in phase `commit` ([checkChoice](operations.md#checkchoice)); `activate` and `upgrade`, both run `setup` ([setup](operations.md#setup)) |
+| `hooks` | `validate` on `colors:Scheme` (`create`, `update` and `link` at the end `supersedes` in phase `commit`, `create` (for an attach) and `delete` in phase `before`, `detach` in phase `transaction`) and on `colors:Logo` (`create`, `content` and `link` at the end `scheme` in phase `commit`) ([validate](operations.md#validate)); `checkChoice` on `colors:Config` (`create`, and `link` and `unlink` at the ends `allowed`, `signal` and `contrastScheme`), on `base:ModuleConfig` (`link` and `unlink` at the end `colorScheme`) and on `colors:Settings` (`link` at the end `scheme`), all in phase `commit`, and on `base:ModuleConfig` (`link`) in phase `transaction` ([checkChoice](operations.md#checkchoice)); `activate` and `upgrade`, both run `setup` ([setup](operations.md#setup)) |
 
 A right in the kernel covers only the part of a type it names. The profiles therefore name the
 abstract `colors:Scheme` beside `colors:BaseScheme` and `colors:SignalScheme`, and

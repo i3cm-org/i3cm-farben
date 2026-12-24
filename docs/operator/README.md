@@ -7,8 +7,9 @@ every tenant. There is nothing to install separately and nothing to activate. Si
 package carries the WebAssembly component with the lifecycle hook `setup`, since 0.9.0 the
 operations `check`, `preview` and `clone`, since 0.10.0 `resolve`, since 0.11.0 the hook
 `validate`, which checks schemes and logos when they are saved, since 0.12.0 the hook
-`checkChoice`, which checks the schemes a configuration names, and since 0.13.0 also the scheme a person
-chooses, and since 0.14.0 `validate` also keeps the kind of a scheme; the content of the pages follows (see the [status](../../README.md)). `validate` checks what an order
+`checkChoice`, which checks the schemes a configuration names, since 0.13.0 also the scheme a person
+chooses, since 0.14.0 `validate` also keeps the kind of a scheme, and since 0.15.0 both hooks look at
+`colorScheme` once more when a transaction ends; the content of the pages follows (see the [status](../../README.md)). `validate` checks what an order
 writes, not what is stored already: schemes and logos saved before 0.11.0 are checked the next time
 they are changed. Each check by `validate` takes the module's system account once
 (`impersonate`), so the audit trail holds one such line per saved scheme or logo, and two when an order
@@ -23,7 +24,7 @@ have content, the package goes into no image.
 
 | Need | Value |
 |---|---|
-| Kernel | 0.12.8 or later (`minKernel`; an older kernel refuses the package with `module.kernel_too_old`) |
+| Kernel | 0.13.0 or later (`minKernel`; an older kernel refuses the package with `module.kernel_too_old`) |
 | Required modules | `base` |
 | Secrets, external services | none |
 | Network access | none |
@@ -122,7 +123,7 @@ The usual causes:
 ### If `colors` holds up other modules
 
 Since 0.12.0 the hook `checkChoice` runs for every order that links or unlinks `colorScheme` in the
-configuration of any module. While `colors` waits for its lifecycle hook in a tenant, or that hook
+configuration of any module, since 0.15.0 for every order that adds any link to such a configuration. While `colors` waits for its lifecycle hook in a tenant, or that hook
 failed, the kernel refuses such orders with `module.upgrade_pending`, also those of other modules;
 their other orders go on. Remedy: put `colors` right first (see above). `colors.config_scheme` from
 such an order means that `colorScheme` names something other than a base scheme in the module's two
@@ -203,17 +204,28 @@ What an upgrade brings in detail:
   changes, no rights, types or profiles of the module change, and the kernel required stays 0.12.8.
 - **Kernel 0.12.10:** settings of a person lie only in the person's own room. Until then an account with
   far-reaching rights could attach another module's settings type to a scheme, whose changes were then
-  not checked. The upgrade notes of kernel 0.12.10 contain a query that lists such objects. The kernel
+  not checked. The upgrade notes of kernel 0.12.10 and 0.13.0 contain a query that lists such objects. The kernel
   changes none of them, but the module checks them again from their next change on; detach the settings type.
+- **To 0.15.0:** the module needs kernel 0.13.0. Upgrade the kernel first; an older one refuses the
+  package (`module.kernel_too_old`). With kernel 0.13 a change can span several requests
+  ([explicit transactions](../developer/operations.md#explicit-transactions)): the end of such a
+  transaction is refused with `colors.kind_fixed` or `colors.config_scheme` if a configuration would then name
+  something other than a base scheme as `colorScheme`. For this the module declares hooks of phase
+  `transaction`. As long as an active module does, the kernel keeps a list of the changed objects for
+  every order of the tenant, of all modules; `colors` is active in every tenant. Before the upgrade, look for a
+  `colorScheme` that names no base scheme: a configuration of another module with one takes no new
+  link until it is put right. Nothing stored changes, no rights, types or profiles of the module change.
+  Upgrading the kernel alone runs no `setup`; the new module version does, and finds everything in
+  place. Back up before you go to kernel 0.13: the way back to 0.12 is the backup.
 - **Higher data format:** the hook lifts custom schemes to the new format (`format`). Frozen built-in schemes are skipped and stay in the format they were created in. The module therefore reads every format from 1 up to its current one, permanently. Only a scheme whose format is newer than the module (for example after going back to an older module release) or below 1 is rejected, with `colors.format`. A format change alone needs no new edition of the built-in schemes.
 - **Changed color rule:** the result field `calc` goes up ([architecture](../architecture.md#determinism)). The release notes name the roles whose visible values change.
 
 ## Packages
 
-CI checks the declarative part with the kernel's `typecat` (against kernel 0.12.8), builds and
+CI checks the declarative part with the kernel's `typecat` (against a pinned commit of kernel 0.13), builds and
 tests the Rust workspace, and builds the component for `wasm32-wasip2` against the kernel's WIT
-world `i3cm:module@0.12.0`, pinned in `ops/wit/` with its checksum and compared with the kernel
-tag in CI ([decision 0023](../decisions/0023-pinned-wit-file-and-fake-host.md)). On a release tag
+world `i3cm:module@0.12.0`, pinned in `ops/wit/` with its checksum and compared in CI with
+the kernel tag that has it as its world and with that pinned commit ([decision 0023](../decisions/0023-pinned-wit-file-and-fake-host.md)). On a release tag
 `v<x.y.z>` CI checks that the tag, the Cargo version and `version` in `i3cm/module.ts` are equal,
 packs the module with the kernel's `pack.mjs` and the component (`--wasm`), and the release job
 signs the package and publishes it like other i3cm modules.

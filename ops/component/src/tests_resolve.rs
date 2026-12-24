@@ -976,9 +976,9 @@ fn the_etag_changes_exactly_with_what_the_result_depends_on() {
     changed("signal scheme");
 }
 
-/// Changing and deleting a logo through orders changes the `etag`, by the logo's own entry in the
-/// stamp: that of the scheme's own logo, and that of the default's logo shown with a scheme without
-/// one.
+/// Changing and deleting a logo through orders changes the `etag`: that of the scheme's own logo, which
+/// also gives the scheme a new version, and that of the default's logo shown with a scheme without
+/// one, where neither resolved scheme changes and the logo's own entry in the stamp counts.
 #[test]
 fn a_changed_or_deleted_logo_changes_the_etag() {
     for of_default in [false, true] {
@@ -988,18 +988,26 @@ fn a_changed_or_deleted_logo_changes_the_etag() {
         settings(&f, READER, json!({}), Some(&chosen));
         let default = custom(&f, "standard", "default");
         set_links(&f, &config(&f), LINK_COLOR_SCHEME, &[&default]);
-        let l = logo(&f, if of_default { &default } else { &chosen });
+        let whole = if of_default { &default } else { &chosen };
+        let l = logo(&f, whole);
+        let write = |op: Value| {
+            let h = f.as_(PERSON);
+            h.end(h.order(&json!([op]).to_string())).unwrap();
+        };
         let mut last = ok(&f, READER, json!({}));
         assert_eq!(last["base"]["id"], json!(chosen));
         assert_eq!(last["logo"]["id"], json!(l));
         let png = base64_encode(&colors_logic::rules::PNG_SIGNATURE);
         let content = json!({ "op": "content", "id": l, "mediaType": "image/png", "base64": png });
         for op in [content, json!({ "op": "delete", "id": l })] {
-            let h = f.as_(PERSON);
-            h.end(h.order(&json!([op]).to_string())).unwrap();
+            let version = f.store().objects[whole].version;
+            write(op.clone());
+            assert!(f.store().objects[whole].version > version, "{op}");
             let out = ok(&f, READER, json!({ "etag": last["etag"] }));
             assert!(out.get("unchanged").is_none(), "{op}");
             assert_ne!(out["etag"], last["etag"], "{op}");
+            assert_eq!(out["base"] == last["base"], of_default, "{op}");
+            assert_eq!(out["signal"], last["signal"]);
             last = out;
         }
         assert_eq!(last["logo"], Value::Null);

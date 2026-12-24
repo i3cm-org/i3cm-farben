@@ -145,6 +145,7 @@ fn the_manifest_declares_the_hooks_of_validate() {
             h("colors:Scheme", "link", "commit", Some("supersedes")),
             h("colors:Scheme", "create", "before", None),
             h("colors:Scheme", "delete", "before", None),
+            h("colors:Scheme", "detach", "transaction", None),
             h("colors:Logo", "create", "commit", None),
             h("colors:Logo", "content", "commit", None),
             h("colors:Logo", "link", "commit", Some("scheme")),
@@ -1072,11 +1073,10 @@ fn a_kind_can_change_over_a_state_without_a_scheme_type() {
     assert!(f.store().objects[&x].is(SIGNAL));
 }
 
-/// While an object carries another module's settings type, kernel 0.12.8 runs no hook of this module for
-/// its updates, content, links and deletion: a known limit. Attaching and detaching name one type
-/// only, so the kind of the scheme is held all the same.
+/// Another module's settings type on an object (one an earlier kernel let through) takes nothing
+/// from the checks of its scheme type.
 #[test]
-fn a_foreign_settings_type_stops_the_checks_but_not_the_kind() {
+fn a_foreign_settings_type_does_not_stop_the_checks() {
     let (f, a) = with_scheme();
     let foreign = json!({ "op": "attach", "id": a, "type": OTHER_SETTINGS, "values": {} });
     let ops = json!([foreign, attach_signal(&a), detach(&a, BASE)]);
@@ -1090,8 +1090,7 @@ fn a_foreign_settings_type_stops_the_checks_but_not_the_kind() {
         "type",
     );
     let bad = json!([{ "op": "update", "id": a, "types": { "colors:Scheme": { "title": "" } } }]);
-    order(&f, PERSON, bad.clone()).unwrap();
-    // checked again once the type is gone
+    refused(&f, PERSON, bad.clone(), "colors.text_length", "title");
     order(&f, GUARDIAN, json!([detach(&a, OTHER_SETTINGS)])).unwrap();
     refused(&f, PERSON, bad, "colors.text_length", "title");
 }
