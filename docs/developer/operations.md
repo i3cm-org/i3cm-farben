@@ -623,7 +623,8 @@ and freeze schemes in `colors-builtin`, and it writes
 everything in one order: either all of it lands or nothing. Running it twice has the same effect
 as running it once. The kernel runs it once per module version and tenant: after a successful
 run, it runs again only when a higher version of the module reaches the tenant; after a failed
-run, the kernel retries it at the next start. Its answer appears in the log of the sync.
+run, the kernel retries it at the next start. The sync reports the error of a failed run; the answer
+of a successful run the kernel (0.12.8) discards, so it is seen by tests only.
 
 **What counts as an edition.** An edition of a built-in scheme is a scheme with `builtin: true`
 that is frozen and lies in the room `colors-builtin`. The same rule holds for `setup`, which reads
@@ -747,6 +748,6 @@ always has the same form, empty lists included:
 `{"created": ["<key>", …], "skipped": [{"key": "<key>", "reason": "key taken"}, …],
 "unfrozen": ["<key>", …], "config": true | false}`, and `"foreign": [{"key", "id", "reason"}, …]`
 only when there are foreign objects. The kernel reads only `more` and `state` from
-a hook's answer; the rest is for the log of the sync. A package built with the feature
+a hook's answer and discards the rest. A package built with the feature
 `test-package` (runtime tests on throwaway tenants only, never released) adds
 `"testPackage": true`.
