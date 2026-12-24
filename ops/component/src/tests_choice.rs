@@ -1162,13 +1162,16 @@ fn a_configuration_that_is_settings_too_gets_both_checks() {
     // only a new choice is checked: an old one does not hinder the configuration
     put_choice(&f, &c, &duet);
     passes(&f, GUARDIAN, json!([link(LINK_ALLOWED, &c, &vivid)]));
-    // nor does an ended default hinder a choice
+    // an ended default does: the end of the order looks at it after any link at the configuration
     set_config(&f, LINK_COLOR_SCHEME, &[]);
-    passes(
-        &f,
-        GUARDIAN,
-        json!([unlink(&c, "scheme", &duet), choose(&office)]),
-    );
+    let ops = json!([unlink(&c, "scheme", &duet), choose(&office)]);
+    let e = order(&f, GUARDIAN, ops).unwrap_err();
+    assert_eq!(e["error_id"], "colors.config_scheme", "{e}");
+    assert_eq!(e["params"]["object"], json!(c));
+    let mut ops = json!([unlink(&c, "scheme", &duet), choose(&office)]);
+    let repair = link(LINK_COLOR_SCHEME, &c, &std1);
+    ops.as_array_mut().unwrap().push(repair);
+    passes(&f, GUARDIAN, ops);
 }
 
 /// The error names the default only to a person who may read it.

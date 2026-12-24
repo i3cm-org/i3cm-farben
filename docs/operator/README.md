@@ -222,7 +222,7 @@ What an upgrade brings in detail:
   ([what has to stay readable](../developer/operations.md#what-has-to-stay-readable)). For this the module declares hooks of phase
   `transaction`. As long as an active module does, the kernel keeps a list of the changed objects for
   every order of the tenant, of all modules; `colors` is active in every tenant. Before the upgrade, look at the
-  `colorScheme` of the configuration of `colors`: if it names no base scheme, that configuration takes no new
+  `colorScheme` of the configuration of `colors`: if it is empty or names no base scheme in the module's two rooms, that configuration takes no new
   link until it is put right. Nothing stored changes, no rights, types or profiles of the module change.
   Upgrading the kernel alone runs no `setup`; the new module version does, and finds everything in
   place. Back up before you go to kernel 0.13: the way back to 0.12 is the backup.

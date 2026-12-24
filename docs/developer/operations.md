@@ -740,7 +740,7 @@ committed until then:
 | In the transaction | Outside, before it ends | The end answers |
 |---|---|---|
 | a scheme with a further type (a logo) loses `colors:BaseScheme` | a configuration names it as `colorScheme` | `colors.kind_fixed`, `object` the scheme |
-| the module's own configuration names a scheme as `colorScheme` | the scheme loses `colors:BaseScheme` | `colors.config_scheme`, `object` the configuration |
+| the module's own configuration names a scheme as `colorScheme` | the scheme loses `colors:BaseScheme`, or the system account cannot read it any more (moved out of the module's rooms or hidden) | `colors.config_scheme`, `object` the configuration |
 | the configuration of another module names a scheme as `colorScheme` | the scheme loses `colors:BaseScheme` | nothing: it passes (see the limits) |
 
 In the first row the configuration may be that of any module.
@@ -761,7 +761,7 @@ In the first row the configuration may be that of any module.
   account cannot read what is left of it, without saying which; the id of an object the order changed
   through another account (module code that writes as its carrier), even if the caller cannot read it; and, for
   a link at the module's configuration made by someone who cannot read it, that its `colorScheme` names
-  no base scheme.
+  no base scheme the system account can read.
 - **A person's choice** is not checked again: if the tenant withdraws a permission while the choice is
   pending, the choice is stored, and `resolve` does not apply it.
 
@@ -786,18 +786,10 @@ Limits:
   there too: a transaction that takes the type off is refused if any such configuration names the scheme by then.
 - **A configuration the system account cannot read** (in the park room of a module, or hidden) is not seen
   when a scheme it names loses its type.
-- **A scheme that leaves the reach of the system account in steps.** A transaction names a scheme in the
-  module's own configuration. While it is open, one order outside takes `colors:BaseScheme` off and leaves a
-  logo the system account reads, which is allowed, as nobody sees the transaction's link. A second order
-  takes that logo out of its reach: it puts a type of another module in place of the logo type, links the logo
-  to a scheme that account cannot read, moves the logo's scheme to another room, or hides either. No
-  hook of the module refuses any of these. At the end the `colorScheme` looks empty to the hook,
-  and the end passes. Both steps in one order are refused. A scheme only moved or hidden meanwhile passes the
-  same way; it still is a base scheme, but `resolve` cannot read it. In each case `resolve` takes the newest
-  built-in `standard` until a default is chosen again.
 - **Any link counts.** The kernel says that the module's configuration was linked, not at which end. If its
-  `colorScheme` names something other than a base scheme from before, every order that adds a link to it
-  is refused until it is put right, in the same order at the latest.
+  `colorScheme` is empty from before, or names something other than a base scheme the system account can
+  read, every order that adds a link to it is refused until it is put right, in the same order at the latest.
+  A change of the schemes there was refused already in phase `commit`; this adds links at its other ends.
 
 ## Logos and versions
 
@@ -816,7 +808,7 @@ Check results never block a save ([decision 0008](../decisions/0008-checks-are-l
 | Error | When |
 |---|---|
 | `colors.builtin_readonly` | writing or deleting an object with `builtin: true` by any account other than the module's system account (`field: "builtin"`); any write to a scheme in `colors-builtin`, or to a logo of one, by another account (`field: "builtin"`); and on every other scheme (any room but `colors-builtin`, and an object there another account created), `builtin: true`, an `edition` other than 0, a `supersedes` reference or a `family` different from its `key` (`field` names the first of these four) |
-| `colors.kind_fixed` | attaching the other scheme type to a scheme (`field: "type"`, `target` the scheme), or detaching `colors:BaseScheme` from an object a configuration names as `colorScheme` (`field: "colorScheme"`, `target` the configuration if the writer may read it; at the end of a transaction `object`, the scheme, and no `target`), or so that the system account [cannot read what is left](#what-has-to-stay-readable) (`field: "colorScheme"`, `object`); [the kind of a scheme](#the-kind-of-a-scheme) |
+| `colors.kind_fixed` | attaching the other scheme type to a scheme (`field: "type"`, `target` the scheme), or detaching `colors:BaseScheme` from an object a configuration names as `colorScheme` (`field: "colorScheme"`, `target` the configuration if the writer may read it; at the end of a transaction `object`, the scheme, and no `target`), or so that the system account [cannot read what is left](#what-has-to-stay-readable) (`field: "colorScheme"`, `object`). At the end of an order or a transaction the refusal does not say which of the two `colorScheme` causes applies; [the kind of a scheme](#the-kind-of-a-scheme) |
 | `colors.definition`, `colors.format` | the stored attributes of a scheme do not read as a scheme, or a `format` newer than the module or below 1; `field` names the place, as for a [`preview`](#preview) definition. Also an object that carries both scheme types at the end of the order (`field: "type"`; the `hint` says to detach one). The kernel refuses a missing required attribute itself (`value.required`), so `colors.definition` comes from a form inside a value the kernel lets through. Whole numbers also as text, and fields the module does not read, pass, as in the forms the kernel answers with. The status stays 400, as for a definition: one status per error, and the kernel's own `value.invalid` is 400 too |
 | `colors.key` | `key` or `family` violates the pattern `[a-z][a-z0-9-]*` or is longer than 64 characters; for a built-in scheme, `key` is not `<family>-<edition>` |
 | `colors.length` | `length` below 6 or above 48, or not equal to the number of colors |
@@ -835,7 +827,7 @@ Check results never block a save ([decision 0008](../decisions/0008-checks-are-l
 
 | Error | When |
 |---|---|
-| `colors.config_scheme` | the tenant's `colorScheme` is empty or not a base scheme; an entry of `allowed` or `contrastScheme` that is not a base scheme; a `signal` that is empty or not a signal scheme. `field` names the reference (`allowed[<i>]` with the index of the entry), `target` the object of the wrong kind where there is one, also one the system account cannot read. For the configuration of another module: a `colorScheme` that is not a base scheme. At the end of a transaction, only for the module's own configuration, `field` is `colorScheme` and `object` the configuration, without `target` |
+| `colors.config_scheme` | the tenant's `colorScheme` is empty or not a base scheme; an entry of `allowed` or `contrastScheme` that is not a base scheme; a `signal` that is empty or not a signal scheme. `field` names the reference (`allowed[<i>]` with the index of the entry), `target` the object of the wrong kind where there is one, also one the system account cannot read. For the configuration of another module: a `colorScheme` that is not a base scheme. At the end of a transaction, only for the module's own configuration and also when the system account can no longer read the scheme it names, `field` is `colorScheme` and `object` the configuration, without `target` |
 | `colors.not_allowed` | a person's new `scheme` is neither the default that applies nor allowed. `field` is `scheme`, `target` the default scheme if the person may read it |
 
 A link of `signal`, `contrastScheme` or `allowed` to a scheme of the wrong kind never reaches the

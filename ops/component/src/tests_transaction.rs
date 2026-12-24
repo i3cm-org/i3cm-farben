@@ -668,26 +668,40 @@ fn known_limit_the_configuration_of_another_module_gets_no_second_look() {
     assert!(sound(&f));
 }
 
-/// A known limit: a scheme that leaves the reach of the system account while the transaction that names
-/// it is open looks like an empty `colorScheme`. Moved, it is still a base scheme.
+/// A scheme that leaves the reach of the system account while the transaction that names it is open
+/// looks like an empty `colorScheme`, which the module's own configuration does not have.
 #[test]
-fn known_limit_a_scheme_moved_out_of_reach_is_not_seen() {
+fn a_scheme_moved_out_of_reach_while_a_transaction_names_it_refuses_the_end() {
     let (f, _, _) = tenant();
-    let s = plain(&f, "lone");
+    let (s, c) = (plain(&f, "lone"), config(&f));
     let mut tx = Tx::default();
-    tx.request(&f, GUARDIAN, name(&f, &config(&f), &s)).unwrap();
-    f.state.borrow_mut().store.objects.get_mut(&s).unwrap().room = ROOM_OTHER.into();
-    tx.end(&f).unwrap();
+    tx.request(&f, GUARDIAN, name(&f, &c, &s)).unwrap();
+    let move_to = |room: &str| {
+        let mut st = f.state.borrow_mut();
+        st.store.objects.get_mut(&s).unwrap().room = room.into();
+    };
+    move_to(ROOM_OTHER);
+    assert_eq!(
+        tx.check(&f).unwrap_err()["error_id"],
+        "colors.config_scheme"
+    );
+    // back in reach before the end
+    move_to(ROOM_CUSTOM);
+    tx.check(&f).unwrap();
+    move_to(ROOM_OTHER);
+    refused(&f, tx, "colors.config_scheme", &c);
+    assert!(sound(&f));
 }
 
 /// The same in two orders outside: the first takes the type off a linked logo, which the system
 /// account reads and lets pass, the second puts a type of another module in place of the logo, which
-/// runs no hook on a scheme. One order that does both is refused.
+/// runs no hook on a scheme. One order that does both is refused itself.
 #[test]
-fn known_limit_a_scheme_that_leaves_the_reach_in_a_second_order_is_not_seen() {
+fn a_scheme_that_leaves_the_reach_in_two_orders_refuses_the_end() {
     let (f, s, _) = tenant();
+    let c = config(&f);
     let mut tx = Tx::default();
-    tx.request(&f, GUARDIAN, name(&f, &config(&f), &s)).unwrap();
+    tx.request(&f, GUARDIAN, name(&f, &c, &s)).unwrap();
     let second = foreign_for_logo(&f, &s);
     let mut both = second.clone();
     both.as_array_mut()
@@ -697,8 +711,8 @@ fn known_limit_a_scheme_that_leaves_the_reach_in_a_second_order_is_not_seen() {
     assert_eq!(e["error_id"], "colors.kind_fixed", "{e}");
     order(&f, GUARDIAN, detach(&s, BASE)).unwrap();
     order(&f, GUARDIAN, second).unwrap();
-    tx.end(&f).unwrap();
-    assert!(!sound(&f));
+    refused(&f, tx, "colors.config_scheme", &c);
+    assert!(sound(&f));
 }
 
 /// The kernel names the kind of a change, not the end that was linked: any link at the module's
@@ -723,6 +737,34 @@ fn any_link_at_a_configuration_with_a_broken_default_is_refused() {
     let ops = rename(&c, Some(&s), &builtin(&f, "office-1"));
     order(&f, GUARDIAN, ops).unwrap();
     run().unwrap();
+}
+
+/// An empty default counts as broken there too; a deleted configuration, or one out of reach, passes.
+#[test]
+fn any_link_at_a_configuration_without_a_default_is_refused() {
+    let (f, _, other) = tenant();
+    let c = config(&f);
+    let run = |id: &str, deleted: bool| {
+        let entry = json!([{ "id": id, "kinds": ["link"], "deleted": deleted, "by": GUARDIAN }]);
+        let params = json!({ "phase": "transaction", "type": "colors:Config", "changed": entry });
+        crate::run(&f.as_(CARRIER), "checkChoice", &params.to_string())
+    };
+    run(&c, false).unwrap();
+    {
+        let mut st = f.state.borrow_mut();
+        let links = &mut st.store.objects.get_mut(&c).unwrap().links;
+        links.remove(LINK_COLOR_SCHEME);
+    }
+    assert!(run(&c, false).unwrap_err().contains("colors.config_scheme"));
+    run(&c, true).unwrap();
+    let hidden = f.put("colors:Config", &personal_room(PERSON), json!({}), false);
+    run(&hidden, false).unwrap();
+    // the configuration of another module may be empty: no hook runs there
+    assert!(
+        !f.store().objects[&other]
+            .links
+            .contains_key(LINK_COLOR_SCHEME)
+    );
 }
 
 /// A known limit: two ends that overlap, one for each side. Each runs its hooks before the

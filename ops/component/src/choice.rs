@@ -98,8 +98,9 @@ pub fn check_choice<H: Host>(conn: &H, params: &Value) -> Result<String, String>
 }
 
 /// The end of a transaction: the `colorScheme` of the module's own configuration, linked in it, is a
-/// base scheme then. Phase `commit` saw the state of its own request; the scheme may have lost its type since, in
-/// this transaction or in an order that ended while it was open. The other references need no second
+/// base scheme then. Phase `commit` saw the state of its own request; the scheme may have lost its type
+/// since, in this transaction or in an order that ended while it was open, or left the reach of the
+/// system account. The other references need no second
 /// look: the kernel holds a target whose type the reference declares.
 ///
 /// The configurations of other modules get no second look: the kernel names no end in this phase, so
@@ -107,15 +108,19 @@ pub fn check_choice<H: Host>(conn: &H, params: &Value) -> Result<String, String>
 /// its lifecycle hook. What their `colorScheme` names has no effect on the colors.
 ///
 /// `conn` is the module's system account, the only identity the kernel gives here. A configuration it
-/// cannot read passes; so does one whose target it cannot read, as an empty `colorScheme` looks the
-/// same (whether one is needed is the matter of phase `commit`). The refusal names the configuration
-/// alone ([`at_end`]).
+/// cannot read passes. A target it cannot read is missing in the view and looks like an empty
+/// `colorScheme`; both are refused, as in phase `commit`, which asks for a default at every change of
+/// the schemes. The refusal names the configuration alone ([`at_end`]).
 fn transaction<H: Host>(conn: &H, params: &Value) -> Result<(), String> {
     for (id, _) in changes(params)? {
         let Some(view) = get(conn, id)? else {
             continue;
         };
-        for t in &targets(&view, COLOR_SCHEME) {
+        let named = targets(&view, COLOR_SCHEME);
+        if named.is_empty() {
+            return Err(at_end("colors.config_scheme", id));
+        }
+        for t in &named {
             if !get(conn, t)?.is_some_and(|v| carries(&v, BASE_SCHEME)) {
                 return Err(at_end("colors.config_scheme", id));
             }
