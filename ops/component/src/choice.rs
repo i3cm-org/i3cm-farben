@@ -1,8 +1,8 @@
 //! The hook `checkChoice` on configurations and on the settings of a person (`hookOnly`,
 //! `impersonates: ["system"]`): the tenant's choice names schemes of the right kind, and a person
 //! chooses only what the tenant allows. It runs in phase `commit`, once per object at the end of an
-//! order, on a read-only handle in the identity of the order, and writes nothing. For `colorScheme` it
-//! runs once more in phase `transaction` ([`transaction`]).
+//! order, on a read-only handle in the identity of the order, and writes nothing. For `colorScheme` of
+//! the module's own configuration it runs once more in phase `transaction` ([`transaction`]).
 //!
 //! - **The module's own configuration** (`colors:Config`; on `create`, and on `link` and `unlink`
 //!   at `colorScheme`, `allowed`, `signal` and `contrastScheme`): the whole end state counts,
@@ -73,7 +73,7 @@ const CHOSEN: &str = "scheme";
 pub fn check_choice<H: Host>(conn: &H, params: &Value) -> Result<String, String> {
     let text = |name: &str| params.get(name).and_then(Value::as_str);
     if text("phase") == Some("transaction") {
-        if text("type") != Some(MODULE_CONFIG) {
+        if text("type") != Some(CONFIG) {
             return Err(params_error("type"));
         }
         transaction(conn, params)?;
@@ -97,10 +97,14 @@ pub fn check_choice<H: Host>(conn: &H, params: &Value) -> Result<String, String>
     Ok(PASSED.into())
 }
 
-/// The end of a transaction: the `colorScheme` of every configuration linked in it is a base scheme
-/// then. Phase `commit` saw the state of its own request; the scheme may have lost its type since, in
+/// The end of a transaction: the `colorScheme` of the module's own configuration, linked in it, is a
+/// base scheme then. Phase `commit` saw the state of its own request; the scheme may have lost its type since, in
 /// this transaction or in an order that ended while it was open. The other references need no second
 /// look: the kernel holds a target whose type the reference declares.
+///
+/// The configurations of other modules get no second look: the kernel names no end in this phase, so
+/// the hook would run for every link at any of them, and refuse them all while this module waits for
+/// its lifecycle hook. What their `colorScheme` names has no effect on the colors.
 ///
 /// `conn` is the module's system account, the only identity the kernel gives here. A configuration it
 /// cannot read passes; so does one whose target it cannot read, as an empty `colorScheme` looks the

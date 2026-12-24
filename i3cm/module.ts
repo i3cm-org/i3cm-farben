@@ -102,8 +102,9 @@ export const operations: OperationDef[] = [
  * the person may choose it; changing the other settings or ending the link runs no hook, so nothing
  * stands in the way of either. Both run once more in phase `transaction`, as the module's own account
  * on the state a transaction ends with, because an explicit transaction spans several requests and
- * other orders end between them: `validate` for a scheme that lost a type, `checkChoice` for a linked
- * configuration of any module (`colors:Config` among them, so it needs no hook of its own). Any such
+ * other orders end between them: `validate` for a scheme that lost a type, `checkChoice` for a link at
+ * the module's own configuration only (the kernel names no end in this phase, so on
+ * `base:ModuleConfig` it would run for every link at any module's configuration). Any such
  * hook makes the kernel record the changes of every order of the tenant, so each names one type and
  * one kind of change. On activation and on every upgrade `setup` creates
  * the built-in schemes the tenant lacks, freezes them, and creates the tenant's configuration if
@@ -127,7 +128,7 @@ export const hooks: HookDef[] = [
   { type: "colors:Config", on: "unlink", end: "contrastScheme", phase: "commit", op: "checkChoice" },
   { type: "base:ModuleConfig", on: "link", end: "colorScheme", phase: "commit", op: "checkChoice" },
   { type: "base:ModuleConfig", on: "unlink", end: "colorScheme", phase: "commit", op: "checkChoice" },
-  { type: "base:ModuleConfig", on: "link", phase: "transaction", op: "checkChoice" },
+  { type: "colors:Config", on: "link", phase: "transaction", op: "checkChoice" },
   { type: "colors:Settings", on: "link", end: "scheme", phase: "commit", op: "checkChoice" },
   { on: "activate", op: "setup" },
   { on: "upgrade", op: "setup" },

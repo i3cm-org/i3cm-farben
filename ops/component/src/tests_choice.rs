@@ -118,7 +118,7 @@ fn the_manifest_declares_the_hooks_of_check_choice() {
             h(MODULE_CONFIG, "unlink", Some("colorScheme")),
             HookEntry {
                 phase: "transaction".into(),
-                ..h(MODULE_CONFIG, "link", None)
+                ..h("colors:Config", "link", None)
             },
             // of a person's settings only a new choice: no other event of them runs a hook
             h("colors:Settings", "link", Some("scheme")),
@@ -626,8 +626,8 @@ fn the_color_scheme_of_another_module_is_a_base_scheme() {
     passes(&f, GUARDIAN, json!([to(&office)]));
     let calls = f.state.borrow().hook_calls.clone();
     let made: Vec<&str> = calls.iter().map(|c| c.function).collect();
-    // the configuration and the scheme again at the end of the transaction
-    assert_eq!(made, ["impersonate", "get", "get", "get", "get"]);
+    // nothing at the end of the transaction
+    assert_eq!(made, ["impersonate", "get", "get"]);
     // the choice of the tenant is not touched by it
     let out = crate::run(&f.as_(READER), "resolve", "{}").unwrap();
     let out: Value = serde_json::from_str(&out).unwrap();

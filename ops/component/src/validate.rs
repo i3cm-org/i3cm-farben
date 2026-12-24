@@ -45,7 +45,8 @@
 //!   `field: "type"`, the object in `target`; [`attach`]).
 //! - **Schemes, phase `transaction`, on `detach`**: the rule about `colorScheme` once more, on the
 //!   state a transaction ends with ([`transaction`]). Phase `before` sees one request; an explicit
-//!   transaction has several, and other orders end between them.
+//!   transaction has several, and other orders end between them. Every order runs it, and an object
+//!   the system account cannot read afterwards is refused too.
 //! - **What phase `before` tells.** It runs before the kernel checks any right. An `attach` or
 //!   `detach` of a scheme type on an object the writer cannot read gets the kernel's
 //!   `object.not_found`, whatever the object is; an object the same order created is exempt
@@ -446,7 +447,9 @@ fn delete<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
 ///
 /// The kernel gives no handle of a writer here: `conn` is the module's system account. So the
 /// refusal names neither the configuration nor anything about it, only the scheme that was changed
-/// (`object`). An object the system account cannot read, and a configuration it cannot read, pass.
+/// (`object`). An object this account cannot read at the end is refused as well: what is left may be a
+/// logo without a scheme or a type of another module, and whether a configuration names it cannot be
+/// told. A configuration this account cannot read is not seen.
 fn transaction<H: Host>(conn: &H, params: &Value) -> Result<(), String> {
     for (id, change) in changes(params)? {
         let detached = change.get("detached").and_then(Value::as_array);
@@ -454,10 +457,11 @@ fn transaction<H: Host>(conn: &H, params: &Value) -> Result<(), String> {
         if !detached.any(|t| t.as_str() == Some(TYPES[0])) {
             continue;
         }
-        let Some(view) = get(conn, id)? else {
-            continue;
-        };
-        if !carries(&view, TYPES[0]) && reference(&view, "colorSchemeOf").is_some() {
+        // `changes` left out what is deleted, so an object without a view exists and is out of reach
+        let sound = get(conn, id)?.is_some_and(|view| {
+            carries(&view, TYPES[0]) || reference(&view, "colorSchemeOf").is_none()
+        });
+        if !sound {
             return Err(at_end("colors.kind_fixed", id));
         }
     }

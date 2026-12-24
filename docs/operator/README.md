@@ -8,8 +8,8 @@ package carries the WebAssembly component with the lifecycle hook `setup`, since
 operations `check`, `preview` and `clone`, since 0.10.0 `resolve`, since 0.11.0 the hook
 `validate`, which checks schemes and logos when they are saved, since 0.12.0 the hook
 `checkChoice`, which checks the schemes a configuration names, since 0.13.0 also the scheme a person
-chooses, since 0.14.0 `validate` also keeps the kind of a scheme, and since 0.15.0 both hooks look at
-`colorScheme` once more when a transaction ends; the content of the pages follows (see the [status](../../README.md)). `validate` checks what an order
+chooses, since 0.14.0 `validate` also keeps the kind of a scheme, and since 0.15.0 `validate` for every scheme and
+`checkChoice` for the module's own configuration look at `colorScheme` once more when a transaction ends; the content of the pages follows (see the [status](../../README.md)). `validate` checks what an order
 writes, not what is stored already: schemes and logos saved before 0.11.0 are checked the next time
 they are changed. Each check by `validate` takes the module's system account once
 (`impersonate`), so the audit trail holds one such line per saved scheme or logo, and two when an order
@@ -123,7 +123,7 @@ The usual causes:
 ### If `colors` holds up other modules
 
 Since 0.12.0 the hook `checkChoice` runs for every order that links or unlinks `colorScheme` in the
-configuration of any module, since 0.15.0 for every order that adds any link to such a configuration. While `colors` waits for its lifecycle hook in a tenant, or that hook
+configuration of any module, since 0.15.0 also for any other new link at the configuration of `colors` itself. While `colors` waits for its lifecycle hook in a tenant, or that hook
 failed, the kernel refuses such orders with `module.upgrade_pending`, also those of other modules;
 their other orders go on. Remedy: put `colors` right first (see above). `colors.config_scheme` from
 such an order means that `colorScheme` names something other than a base scheme in the module's two
@@ -161,7 +161,9 @@ scheme in the configuration and delete the object. With `builtin: true` the modu
 alone; set `builtin` to `false` and detach the type in one order. A frozen object can be neither
 changed nor deleted: choose another scheme in the configuration. While a configuration names the object
 as `colorScheme`, `colors:BaseScheme` cannot be detached (`colors.kind_fixed`): choose another scheme
-there first, or detach `colors:SignalScheme`.
+there first, or detach `colors:SignalScheme`. In a room other than `colors` and `colors-builtin` it
+cannot be detached either ([what has to stay readable](../developer/operations.md#what-has-to-stay-readable)):
+move the object to `colors` first, in the same order if you like.
 
 ### If `resolve` answers `colors.no_access`
 
@@ -206,14 +208,20 @@ What an upgrade brings in detail:
   far-reaching rights could attach another module's settings type to a scheme, whose changes were then
   not checked. The upgrade notes of kernel 0.12.10 and 0.13.0 contain a query that lists such objects. The kernel
   changes none of them, but the module checks them again from their next change on; detach the settings type.
-- **To 0.15.0:** the module needs kernel 0.13.0. Upgrade the kernel first; an older one refuses the
+- **To 0.15.0:** the module needs kernel 0.13.0 (of its pre-releases, alpha.2 or later). Upgrade the kernel first; an older one refuses the
   package (`module.kernel_too_old`). With kernel 0.13 a change can span several requests
   ([explicit transactions](../developer/operations.md#explicit-transactions)): the end of such a
   transaction is refused with `colors.kind_fixed` or `colors.config_scheme` if a configuration would then name
-  something other than a base scheme as `colorScheme`. For this the module declares hooks of phase
+  something other than a base scheme as `colorScheme`; for the configuration of another module one of
+  the two directions stays open ([limits](../developer/operations.md#explicit-transactions)). One thing is new for
+  simple orders too: taking `colors:BaseScheme` off an object is refused with `colors.kind_fixed` if the module's
+  system account cannot read what is left, whether a configuration names it or not. That concerns an object
+  that keeps only types of other modules, one outside the module's two rooms, a hidden one, and the
+  logo of a scheme out of its reach
+  ([what has to stay readable](../developer/operations.md#what-has-to-stay-readable)). For this the module declares hooks of phase
   `transaction`. As long as an active module does, the kernel keeps a list of the changed objects for
-  every order of the tenant, of all modules; `colors` is active in every tenant. Before the upgrade, look for a
-  `colorScheme` that names no base scheme: a configuration of another module with one takes no new
+  every order of the tenant, of all modules; `colors` is active in every tenant. Before the upgrade, look at the
+  `colorScheme` of the configuration of `colors`: if it names no base scheme, that configuration takes no new
   link until it is put right. Nothing stored changes, no rights, types or profiles of the module change.
   Upgrading the kernel alone runs no `setup`; the new module version does, and finds everything in
   place. Back up before you go to kernel 0.13: the way back to 0.12 is the backup.

@@ -91,7 +91,8 @@
 //! - **Explicit transactions** ([`Tx`]). Each request runs its hooks of phases `before` and `commit`
 //!   on what is committed with the transaction's own work over it; nobody else sees that work. The
 //!   end puts it over what is committed by then and runs the hooks of phase `transaction` on the
-//!   changes of all requests. Locks are not modelled: an order that writes an object the open
+//!   changes of all requests; the checks at the end of an order run there too, after the hooks, and
+//!   not at a request. Locks are not modelled: an order that writes an object the open
 //!   transaction wrote, which the kernel refuses with `lock.held`, makes the fake panic. The end has
 //!   two steps, [`Tx::check`] and [`Tx::commit`], since the kernel lets two ends overlap: neither
 //!   sees the other between its hooks and its commit.
@@ -1687,13 +1688,30 @@ impl Tx {
     }
 
     /// The first step of the end, also the whole of a dry run: the hooks of phase `transaction` on
-    /// what is committed now with the work of the transaction over it.
+    /// what is committed now with the work of the transaction over it, then the kernel's checks at
+    /// the end of an order over every object the transaction wrote.
     pub fn check(&self, f: &Fake) -> Result<(), Value> {
         let mut end = self.view(&f.store());
         end.changes = self.changes.clone();
         f.state.borrow_mut().open = Some(end.clone());
-        let r = f.transaction_hooks(&end);
+        let hooks = f.state.borrow().hooks;
+        let r = if hooks {
+            f.transaction_hooks(&end)
+        } else {
+            Ok(())
+        };
         f.state.borrow_mut().open = None;
+        let r = r.and_then(|()| {
+            end.txn += 1;
+            for id in self.objects.keys() {
+                if let Some(o) = end.objects.get_mut(id) {
+                    o.version = end.txn;
+                }
+            }
+            let lost = self.changes.iter().filter(|(_, c)| !c.detached.is_empty());
+            end.detached = lost.map(|(id, _)| id.clone()).collect();
+            end.check_end(end.txn)
+        });
         r.map_err(|e| serde_json::from_str(&e).expect("JSON"))
     }
 
@@ -1918,7 +1936,10 @@ impl Fake {
             if !self.state.borrow().in_tx {
                 store.changes.clear();
             }
-            store.check_end(store.txn)?;
+            // a request of a transaction leaves these checks to the end ([`Tx::check`])
+            if !self.state.borrow().in_tx {
+                store.check_end(store.txn)?;
+            }
             store.created.clear();
             store.detached.clear();
             self.state.borrow_mut().store = store;
