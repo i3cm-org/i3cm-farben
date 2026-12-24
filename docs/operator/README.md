@@ -202,7 +202,8 @@ What an upgrade brings in detail:
   ([what a writer without `read` is told](../developer/operations.md#what-a-writer-without-read-is-told)):
   an account without it gets `object.not_found` and no longer learns that a scheme exists and of which
   kind it is. The module's profiles hold `read` on the scheme types with every other right; look at your own
-  profiles only if they grant `create` or `delete` on scheme types without `read`. Nothing stored
+  profiles only if they grant `create` or `delete` on scheme types without `read`. An order that detaches
+  the only type through which its writer reads the object, and then attaches a scheme type to it, is refused as well. Nothing stored
   changes, no rights, types or profiles of the module change, and the kernel required stays 0.12.8.
 - **Kernel 0.12.10:** settings of a person lie only in the person's own room. Until then an account with
   far-reaching rights could attach another module's settings type to a scheme, whose changes were then

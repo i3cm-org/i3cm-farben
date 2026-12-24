@@ -566,9 +566,11 @@ see. The hook therefore asks for `read`:
   unknown id; it carries `params.hook` in every one of these cases, which therefore says nothing
   either. An account that is to attach or detach scheme types needs `read` on them
   too, as in the module's profiles. An object the same order created, named by its local name, is
-  exempt: its writer knows what it is. The order of the operations counts for an existing object that
-  the writer can read only through the same order (a logo not linked yet, readable through its
-  scheme): the operation that makes it readable comes before the `attach` or `detach`.
+  exempt: its writer knows what it is. For an existing object the hook asks for `read` on the state
+  the operation meets, so the order of the operations counts: one that makes the object readable for
+  the writer comes before the `attach` or `detach`, one that takes `read` away after it. Example:
+  `[detach colors:BaseScheme, attach colors:SignalScheme]` on an object whose remaining type the
+  writer cannot read is refused at the `attach`.
 - **Deleting a built-in scheme** gives `colors.builtin_readonly` to a writer who reads it. A writer
   who may neither read nor delete it gets the kernel's own `object.not_found`, as for an unknown id.
   A writer who may delete but not read it gets `object.not_found` from the hook, which its
