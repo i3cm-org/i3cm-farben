@@ -25,9 +25,10 @@
 //!      `colors-builtin`. The room is told as `setup` tells it ([`lies_in`]): by the rooms the
 //!      view names, else by `may(id, "history")` as the system account, which holds for schemes
 //!      in `colors-builtin` only. The creator is `created_by` of the view.
-//!   5. The values ([`colors_logic::validate`]).
-//!
-//!   Steps 3 to 5 run for each scheme type the object carries.
+//!   5. Both scheme types on one object (`colors.definition`, `field: "type"`), for every account:
+//!      no operation can read such an object. Steps 3 and 4 read it as a base scheme. It is not
+//!      refused before a delete, so one stored earlier can be deleted or have one type detached.
+//!   6. The values ([`colors_logic::validate`]).
 //!
 //!   An object that carries no scheme type at the end of the order (a type detached after an
 //!   update) is no scheme and passes.
@@ -271,23 +272,35 @@ fn scheme<H: Host>(writer: &Writer<H>, view: &Value) -> Result<(), String> {
         // colors-builtin belongs to the module
         return Err(readonly("builtin"));
     }
-    let own = in_builtin && created_by(view) == Some(writer.carrier());
-    for ty in scheme_types(view) {
-        let mut attrs = scheme_attributes(view, ty);
-        attrs.insert("type".into(), json!(ty));
-        for end in ["origin", "supersedes"] {
-            if let Some(target) = reference(view, end) {
-                attrs.insert(end.into(), target);
-            }
+    let types = scheme_types(view);
+    let Some(ty) = types.first() else {
+        return Ok(());
+    };
+    let mut attrs = scheme_attributes(view, ty);
+    attrs.insert("type".into(), json!(ty));
+    for end in ["origin", "supersedes"] {
+        if let Some(target) = reference(view, end) {
+            attrs.insert(end.into(), target);
         }
-        let scheme = read_stored(&attrs).map_err(|e| from_logic(&e))?;
-        if !own {
-            // every other scheme is held to the rule of the room `colors`
-            validate_room(&scheme, "colors").map_err(|e| from_logic(&e))?;
-        }
-        colors_logic::validate(&scheme).map_err(|e| from_logic(&e))?;
     }
-    Ok(())
+    let scheme = read_stored(&attrs).map_err(|e| from_logic(&e))?;
+    let own = in_builtin && created_by(view) == Some(writer.carrier());
+    if !own {
+        // every other scheme is held to the rule of the room `colors`
+        validate_room(&scheme, "colors").map_err(|e| from_logic(&e))?;
+    }
+    if types.len() > 1 {
+        return Err(from_logic(&colors_logic::Error {
+            error: "colors.definition",
+            hint: format!(
+                "an object is a base scheme or a signal scheme, not both: detach {} or {}",
+                TYPES[0], TYPES[1]
+            ),
+            field: Some("type".into()),
+            target: None,
+        }));
+    }
+    colors_logic::validate(&scheme).map_err(|e| from_logic(&e))
 }
 
 /// Delete of a scheme, on the state before it.

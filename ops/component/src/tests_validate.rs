@@ -655,27 +655,126 @@ fn both_sides_are_checked_when_the_order_touches_one() {
     refused(&f, PERSON, content, "colors.builtin_readonly", "edition");
 }
 
-/// An object with both scheme types: the values of each are checked.
-#[test]
-fn an_object_with_both_scheme_types_has_each_checked() {
-    let (f, a) = with_scheme();
+/// `attach` of a valid signal scheme `ours` to object `id`.
+fn attach_signal(id: &str) -> Value {
     let (ty, attrs) = setup::attributes(&signal("ours", |_| {}));
-    let mut wrong = attrs.clone();
-    wrong["classes"].as_array_mut().unwrap().pop();
-    let attach =
-        |values: &Value| json!([{ "op": "attach", "id": a, "type": ty, "values": values }]);
-    let e = order(&f, PERSON, attach(&wrong)).unwrap_err();
-    assert_eq!(e["error_id"], "colors.signal_classes", "{e}");
-    order(&f, PERSON, attach(&attrs)).unwrap();
-    // and the base scheme when the order names the signal scheme only
-    let store = |v: Value| {
-        let mut s = f.state.borrow_mut();
-        let o = s.store.objects.get_mut(&a).unwrap();
-        o.attrs.insert("length".into(), v);
+    json!({ "op": "attach", "id": id, "type": ty, "values": attrs })
+}
+
+/// A tenant with a custom object that carries both scheme types, stored without the hook.
+fn with_both_schemes() -> (Fake, String) {
+    let (f, a) = with_scheme();
+    f.state.borrow_mut().hooks = false;
+    order(&f, PERSON, json!([attach_signal(&a)])).unwrap();
+    f.state.borrow_mut().hooks = true;
+    (f, a)
+}
+
+/// Why both scheme types on one object are refused: both declare `darkRule`, so the operations
+/// cannot read it, and as the tenant's default it stops `resolve` for everyone.
+#[test]
+fn an_object_with_both_scheme_types_cannot_be_read() {
+    let (f, a) = with_both_schemes();
+    let fails = |op: &str, params: Value| {
+        let e = crate::run(&f.as_(READER), op, &params.to_string()).unwrap_err();
+        let e: Value = serde_json::from_str(&e).unwrap();
+        assert_eq!(e["error_id"], "colors.kernel_answer", "{op}: {e}");
+        assert_eq!(e["params"]["target"], json!(a), "{op}: {e}");
     };
-    store(json!(3));
-    let update = json!([{ "op": "update", "id": a, "types": { &ty: { "surfaceLight": "0.10" } } }]);
-    refused(&f, PERSON, update, "colors.length", "length");
+    fails("check", json!({ "scheme": a }));
+    fails("resolve", json!({ "base": a }));
+    fails("resolve", json!({ "signal": a }));
+    crate::run(&f.as_(READER), "resolve", "{}").unwrap();
+    let config = f.store().ids_of("colors:Config")[0].clone();
+    let mut s = f.state.borrow_mut();
+    let links = &mut s.store.objects.get_mut(&config).unwrap().links;
+    links.insert(setup::LINK_COLOR_SCHEME.into(), vec![a.clone()]);
+    drop(s);
+    fails("resolve", json!({}));
+}
+
+#[test]
+fn an_object_with_both_scheme_types_is_refused() {
+    let (f, a) = with_scheme();
+    let e = refused(
+        &f,
+        PERSON,
+        json!([attach_signal(&a)]),
+        "colors.definition",
+        "type",
+    );
+    assert!(e["hint"].as_str().unwrap().contains("detach"), "{e}");
+    // created with both
+    let mut op = create("b", &base("both", |_| {}), ROOM_CUSTOM);
+    let (ty, attrs) = setup::attributes(&signal("both", |_| {}));
+    op["types"][ty] = attrs;
+    refused(&f, PERSON, json!([op]), "colors.definition", "type");
+    // the marks of a built-in scheme come first, the values after
+    for (name, value, error, field) in [
+        ("builtin", json!(true), "colors.builtin_readonly", "builtin"),
+        ("edition", json!(2), "colors.builtin_readonly", "edition"),
+        ("title", json!(""), "colors.definition", "type"),
+    ] {
+        let mut op = attach_signal(&a);
+        op["values"][name] = value;
+        refused(&f, PERSON, json!([op]), error, field);
+    }
+    // the module's own account as well
+    let mut op = create("b", &base("both", |_| {}), ROOM_BUILTIN);
+    let (ty, attrs) = setup::attributes(&signal("both", |_| {}));
+    op["types"][ty] = attrs;
+    refused(&f, CARRIER, json!([op]), "colors.definition", "type");
+}
+
+/// An object stored with both scheme types can be put right: one type detached, or deleted.
+#[test]
+fn a_stored_object_with_both_scheme_types_can_be_cleaned_up() {
+    let detach = |id: &str, ty: &str| json!({ "op": "detach", "id": id, "type": ty });
+    let title = |id: &str| json!({ "op": "update", "id": id, "types": { "colors:Scheme": { "title": "Ours" } } });
+    for (gone, left) in [
+        ("colors:BaseScheme", "colors:SignalScheme"),
+        ("colors:SignalScheme", "colors:BaseScheme"),
+    ] {
+        // the detach alone, and with a change in the same order
+        for change in [false, true] {
+            let (f, a) = with_both_schemes();
+            // a change that leaves both types is refused
+            let ops = json!([title(&a)]);
+            refused(&f, PERSON, ops, "colors.definition", "type");
+            let ops = match change {
+                true => json!([title(&a), detach(&a, gone)]),
+                false => json!([detach(&a, gone)]),
+            };
+            order(&f, PERSON, ops).unwrap();
+            assert_eq!(f.store().objects[&a].types(), [left]);
+            // it reads and can be changed again
+            let params = json!({ "scheme": a }).to_string();
+            crate::run(&f.as_(READER), "check", &params).unwrap();
+            order(&f, PERSON, json!([title(&a)])).unwrap();
+        }
+    }
+    let (f, a) = with_both_schemes();
+    order(&f, PERSON, json!([{ "op": "delete", "id": a }])).unwrap();
+    assert!(!f.store().objects.contains_key(&a));
+
+    // with the mark of a built-in scheme: taking the mark off and one type in one order
+    let (f, a) = with_both_schemes();
+    let mut s = f.state.borrow_mut();
+    let o = s.store.objects.get_mut(&a).unwrap();
+    o.attrs.insert("builtin".into(), json!(true));
+    drop(s);
+    let off = detach(&a, "colors:SignalScheme");
+    refused(
+        &f,
+        PERSON,
+        json!([off]),
+        "colors.builtin_readonly",
+        "builtin",
+    );
+    let unmark =
+        json!({ "op": "update", "id": a, "types": { "colors:Scheme": { "builtin": false } } });
+    order(&f, PERSON, json!([unmark, off])).unwrap();
+    assert_eq!(f.store().objects[&a].types(), ["colors:BaseScheme"]);
 }
 
 /// The hook before a delete runs for the scheme types: deleting the object and taking the scheme
