@@ -413,7 +413,7 @@ asked for it.
 | Hook | Phase | What it checks |
 |---|---|---|
 | `colors:Scheme` (both subtypes), `create`, `update`, and `link` at the end `supersedes` | `commit`: once per scheme at the end of the order, on its end state; `triggers` lists every event | an object that carries no scheme type at the end (a type detached later in the order) passes; otherwise, in this order: `builtin: true` written by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`); any write to a scheme in `colors-builtin` by another account (the same error and field); attributes that do not read as a scheme (`colors.definition` with the place, `colors.format`); on every scheme but one the system account created in `colors-builtin`, the marks of a built-in scheme (`colors.builtin_readonly`, `field` the first of `builtin`, `edition`, `supersedes`, `family`); both scheme types on one object (`colors.definition`, `field: "type"`); the values (the other [errors](#validate-errors)) |
-| `colors:Scheme`, `create`, looked at only when it is an `attach` | `before`: on the state before the attach | an object that carries one scheme type gets the other one, for every account (`colors.kind_fixed`, `field: "type"`, the object in `target`; [the kind of a scheme](#the-kind-of-a-scheme)) |
+| `colors:Scheme`, `create`, looked at only when it is an `attach` | `before`: on the state before the attach | an object that carries one scheme type gets the other one, for every account that reads the object (`colors.kind_fixed`, `field: "type"`, the object in `target`; [the kind of a scheme](#the-kind-of-a-scheme)); [what a writer without `read` is told](#what-a-writer-without-read-is-told) |
 | `colors:Scheme`, `delete` (also detaching a scheme type) | `before`: on the state before the delete | an object with `builtin: true`, or any scheme in `colors-builtin`, deleted by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`; [for a writer who reads the object](#what-a-writer-without-read-is-told)). Then, only for a detach of `colors:BaseScheme` and for every account: an object that the `colorScheme` of a configuration names, of this module or another, as far as the account that reads the scheme (the system account, or else the writer) can read the configuration (`colors.kind_fixed`, `field: "colorScheme"`, the configuration in `target` if the writer may read it) |
 | `colors:Logo`, `create`, `content`, and `link` at the end `scheme` | `commit`: at the end of the order, on its end state | a logo whose scheme lies in `colors-builtin`, written by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`; built-in schemes carry no logo); then the media type and the size of the stored content; more than 256 KiB is refused before the bytes are read (`colors.logo_size`, or `colors.logo_type` for a media type other than PNG and SVG); then the bytes, read with `content(id)`: PNG signature, size, and the [SVG check](types.md#svg-check) for `image/svg+xml`. Bytes that cannot be read: a PNG is judged by its media type, an SVG is refused (`colors.logo_svg`, `field: "syntax"`). A logo without content passes when the order wrote none, and writing its content runs the hook again; when the order wrote content and neither the system account's view nor the writer's shows any, what was stored cannot be told, and the hook refuses with `colors.kernel_answer` (`function: "get"`, the object's id in `target`) |
 
@@ -546,15 +546,19 @@ see. The hook therefore asks for `read`:
 - **Attaching or detaching a scheme type** on an object the writer cannot read gives the kernel's
   `object.not_found`, whatever the object is, whether it exists and whatever rights the writer
   holds. The answer does not tell a base scheme from a signal scheme, from another object or from an
-  unknown id. An account that is to attach or detach scheme types needs `read` on them
+  unknown id; it carries `params.hook` in every one of these cases, which therefore says nothing
+  either. An account that is to attach or detach scheme types needs `read` on them
   too, as in the module's profiles. An object the same order created, named by its local name, is
-  exempt: its writer knows what it is.
+  exempt: its writer knows what it is. The order of the operations counts for an existing object that
+  the writer can read only through the same order (a logo not linked yet, readable through its
+  scheme): the operation that makes it readable comes before the `attach` or `detach`.
 - **Deleting a built-in scheme** gives `colors.builtin_readonly` to a writer who reads it. A writer
   who may neither read nor delete it gets the kernel's own `object.not_found`, as for an unknown id.
   A writer who may delete but not read it gets `object.not_found` from the hook, which its
   `params.hook` shows; so does any writer who cannot read it if the scheme is not frozen.
-- A writer who reads the object but not its scheme type (a right on another type it carries) gets the
-  module's answer and so learns the type. No profile of the module gives such a right.
+- A writer who reads the object only through another type it carries gets the module's answer and so
+  learns the scheme type. That takes no right of this module: `read` on the other type, which may come
+  from another module's profile, is enough.
 
 ## `checkChoice`
 
