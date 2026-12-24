@@ -355,3 +355,42 @@ fn format_before_the_type_name() {
     number["type"] = json!(1);
     assert_eq!(outcome(&number), ("colors.definition", "type".into()));
 }
+
+// stored schemes, as the hook reads them
+
+#[test]
+fn whole_numbers_come_as_numbers_or_integral_text() {
+    use super::whole_number;
+    assert_eq!(whole_number(&json!(12)), Some(12));
+    assert_eq!(whole_number(&json!("12")), Some(12));
+    assert_eq!(whole_number(&json!(" 3 ")), Some(3));
+    assert_eq!(whole_number(&json!(-1)), Some(-1));
+    assert_eq!(whole_number(&json!("-1")), Some(-1));
+    // a float, a decimal text, an empty text or another kind is none
+    assert_eq!(whole_number(&json!(3.0)), None);
+    assert_eq!(whole_number(&json!("3.0")), None);
+    assert_eq!(whole_number(&json!("")), None);
+    assert_eq!(whole_number(&json!(true)), None);
+    assert_eq!(whole_number(&Value::Null), None);
+}
+
+#[test]
+fn a_stored_scheme_reads_in_the_forms_of_the_kernel() {
+    use super::read_stored;
+    let mut d = definition(&standard());
+    let length = d["length"].as_u64().unwrap();
+    d["length"] = json!(length.to_string());
+    d["format"] = json!("1");
+    d["_version"] = json!(7);
+    let map = d.as_object().unwrap().clone();
+    assert_eq!(
+        read_stored(&map).unwrap(),
+        read_definition(&serde_json::to_string(&definition(&standard())).unwrap()).unwrap()
+    );
+    // stricter for a definition: text where a whole number belongs, an unknown field
+    assert!(read_definition(&d.to_string()).is_err());
+    // a negative whole number stays an error, also when stored
+    let mut neg = map.clone();
+    neg.insert("edition".into(), json!("-1"));
+    assert_eq!(read_stored(&neg).unwrap_err().error, "colors.definition");
+}

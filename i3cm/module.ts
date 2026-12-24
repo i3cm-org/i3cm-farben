@@ -2,8 +2,9 @@ import type { ProfileDef, CarrierDef, PageDef, OperationDef, HookDef } from "@i3
 
 /** Mandatory module: active in every tenant, delivered with the module set of an image. Its
  * component is built against the module world 0.12.0, which kernel 0.12.7 introduced. `version` is
- * the version of the package: equal to the version of the Cargo workspace in ops/ and to the tag. */
-export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.10.0", minKernel: "0.12.7" };
+ * the version of the package: equal to the version of the Cargo workspace in ops/ and to the tag.
+ * `minKernel` is the kernel the hooks (with their link ends) were checked against. */
+export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.11.0", minKernel: "0.12.8" };
 
 /** The module's place on the color wheel (see docs/developer/color-rules.md, start numbers). */
 export const color = { start: 22 };
@@ -66,19 +67,37 @@ export const pages: PageDef[] = [
  * the values of the scheme that applies to it: it reads the person's settings and the schemes named
  * in its parameters as the caller, and the tenant's configuration and the schemes chosen there as
  * the module's own account, read only. `check` and `preview` read only as the caller. `clone` writes
- * a copy into the room `colors` as the caller, so it needs create there (colors:designer). `setup`
- * runs only as the lifecycle hook, as the module's own account. */
+ * a copy into the room `colors` as the caller, so it needs create there (colors:designer).
+ * `validate` runs only as a hook, in the identity of the order; it reads as the module's own
+ * account first (with the order's handle where that account cannot read), and compares both
+ * identities to tell who writes. `setup` runs
+ * only as the lifecycle hook, as the module's own account. */
 export const operations: OperationDef[] = [
   { name: "resolve", dataSource: true, impersonates: ["system"] },
   { name: "check", dataSource: true },
   { name: "preview", dataSource: true },
   { name: "clone" },
+  { name: "validate", hookOnly: true, impersonates: ["system"] },
   { name: "setup", hookOnly: true, impersonates: ["system"] },
 ];
 
-/** Hooks. On activation and on every upgrade `setup` creates the built-in schemes the tenant lacks,
- * freezes them, and creates the tenant's configuration if there is none. */
+/** Hooks. `validate` checks every scheme once at the end of an order that created or changed it
+ * or linked its `supersedes` (phase commit, on the end state; the hook on `colors:Scheme` holds
+ * for both of its subtypes), refuses the deletion of a built-in scheme, and of any scheme in
+ * colors-builtin by another account than the module's own, before it happens, and checks a logo
+ * at the end of an order that created it, wrote its content or linked it to a scheme. A link is
+ * an event at both of its ends; the end `supersedes` is the holder's, so every link of it runs
+ * the hook on the scheme that carries it. On activation and on every upgrade `setup` creates
+ * the built-in schemes the tenant lacks, freezes them, and creates the tenant's configuration if
+ * there is none; its writes pass through `validate` too. */
 export const hooks: HookDef[] = [
+  { type: "colors:Scheme", on: "create", phase: "commit", op: "validate" },
+  { type: "colors:Scheme", on: "update", phase: "commit", op: "validate" },
+  { type: "colors:Scheme", on: "link", end: "supersedes", phase: "commit", op: "validate" },
+  { type: "colors:Scheme", on: "delete", phase: "before", op: "validate" },
+  { type: "colors:Logo", on: "create", phase: "commit", op: "validate" },
+  { type: "colors:Logo", on: "content", phase: "commit", op: "validate" },
+  { type: "colors:Logo", on: "link", end: "scheme", phase: "commit", op: "validate" },
   { on: "activate", op: "setup" },
   { on: "upgrade", op: "setup" },
 ];

@@ -2,7 +2,9 @@
 //! of the package and, if it has none, its configuration.
 //!
 //! - An edition of a built-in scheme is an object of `colors:Scheme` with `builtin: true` that is
-//!   frozen and lies in `colors-builtin` ([`edition_in`]). The kernel names an object's rooms in a
+//!   frozen, lies in `colors-builtin` and was created by the module's system account
+//!   ([`edition_in`]; the kernel records who created an object, `created_by` of its view, and
+//!   nobody can change it). The kernel names an object's rooms in a
 //!   view only to a caller who may read the room itself, which the carrier and the module's
 //!   persons may not; then the room is told by the right `history`, which the module's profiles
 //!   grant on schemes in `colors-builtin` only (`may(id, "history")`). As long as no other right
@@ -17,7 +19,16 @@
 //!   fresh tenant); editions in between are not created. Each new edition is frozen in the same
 //!   order. An existing scheme is never written: no update, no link at its own ends, no freeze.
 //!   If another built-in object already holds the key of the new edition, the edition is not
-//!   created and the answer names it under `skipped`.
+//!   created and the answer names it under `skipped`. The same holds for any object in
+//!   `colors-builtin` with that key that the system account did not create (moved there, or made
+//!   before the hook `validate`), whatever its `builtin`: it is no edition, but its key is taken
+//!   (`@uniqueIn("room")`), so the edition is not created, the family keeps its newest edition,
+//!   and the answer names the object under `foreign`. `foreign` also names every other object in
+//!   `colors-builtin` with `builtin: true` that the system account did not create: it holds no key
+//!   `setup` needs, but nothing else reports it.
+//! - `setup` sees what the system account sees. An object hidden from it (`hide`; the account holds
+//!   no such right) still holds its key: `setup` then plans the edition, and the kernel refuses the
+//!   order at its end with `integrity.not_unique`.
 //! - Without a live `colors:Config` it creates one: default `standard`, allowed `office` and
 //!   `contrast`, signal `signal-standard`, contrast scheme `contrast`, each the newest edition in
 //!   the tenant after this run. If one of them has no edition, it refuses with
@@ -63,6 +74,9 @@ pub const DEFAULTS: [(&str, &str); 5] = [
 
 /// Why an edition of the package was not created.
 pub const KEY_TAKEN: &str = "key taken";
+
+/// Why an object in `colors-builtin` is foreign: the system account did not create it.
+pub const NOT_THE_MODULES: &str = "not created by the module";
 
 /// A built-in scheme that lives in the tenant.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -247,14 +261,32 @@ pub fn lies_in<H: Host>(conn: &H, view: &Value, room: &str) -> Result<bool, Stri
 /// `None` when it is none:
 ///
 /// - not `builtin: true`, or not in `colors-builtin` ([`lies_in`]): `None`;
+/// - with `carrier` given (the account of the module's system account, `me()` of the handle
+///   `impersonate("system")` gives): created by another account (`created_by` of the view), or
+///   without a creator: `None`. An object someone else marked and placed there never counts.
+///   Without `carrier` (the operations in a person's identity, which cannot tell the system
+///   account) this test is left out;
 /// - frozen: an edition (`frozen: true`);
 /// - not frozen: a built-in object that is no edition (`frozen: false`), which `setup` names
 ///   under `unfrozen`.
 ///
 /// `colors.kernel_answer` when an object it returns lacks a readable `key`, `family` or `edition`.
-pub fn edition_in<H: Host>(conn: &H, view: &Value, room: &str) -> Result<Option<Edition>, String> {
+pub fn edition_in<H: Host>(
+    conn: &H,
+    view: &Value,
+    room: &str,
+    carrier: Option<&str>,
+) -> Result<Option<Edition>, String> {
     let attrs = object_attributes(view);
-    if attrs.get("builtin").and_then(Value::as_bool) != Some(true) || !lies_in(conn, view, room)? {
+    if attrs.get("builtin").and_then(Value::as_bool) != Some(true) {
+        return Ok(None);
+    }
+    if let Some(c) = carrier
+        && created_by(view) != Some(c)
+    {
+        return Ok(None);
+    }
+    if !lies_in(conn, view, room)? {
         return Ok(None);
     }
     let frozen = view.get("frozen").and_then(Value::as_bool) == Some(true);
@@ -273,13 +305,18 @@ pub fn edition_in<H: Host>(conn: &H, view: &Value, room: &str) -> Result<Option<
     }
 }
 
-/// The attribute `edition` of a scheme, as a number or, as a fallback, a string of digits.
+/// The account that created the object of `view` (`created_by`), if the view names one.
+pub fn created_by(view: &Value) -> Option<&str> {
+    view.get("created_by").and_then(Value::as_str)
+}
+
+/// The attribute `edition` of a scheme, as a number or, as a fallback, a string of digits
+/// ([`colors_logic::definition::whole_number`], the one conversion of stored whole numbers).
 pub fn edition_number(attrs: &Map<String, Value>) -> Option<u64> {
-    match attrs.get("edition") {
-        Some(Value::Number(n)) => n.as_u64(),
-        Some(Value::String(s)) => s.parse().ok(),
-        _ => None,
-    }
+    attrs
+        .get("edition")
+        .and_then(colors_logic::definition::whole_number)
+        .and_then(|n| u64::try_from(n).ok())
 }
 
 /// `colors.builtin_conflict` when the editions contradict each other: a key twice, a family and
@@ -304,9 +341,69 @@ fn parse(text: &str, function: &str) -> Result<Value, String> {
     serde_json::from_str(text).map_err(|_| kernel_answer(function))
 }
 
-/// All built-in objects of the tenant that [`edition_in`] returns, page by page.
-fn builtins<H: Host>(sys: &H, room: &str) -> Result<Vec<Edition>, String> {
+/// The objects in `colors-builtin` (`room`) that hold the key of an edition the plan would create,
+/// asked for per key; such a key is taken. An object the system account cannot see (hidden) is
+/// missing here, and the kernel refuses the order then. Answers `(key, id, created by the system account)`.
+fn holders<H: Host>(
+    sys: &H,
+    room: &str,
+    carrier: &str,
+    plan: &Plan,
+) -> Result<Vec<(String, String, bool)>, String> {
     let mut out = Vec::new();
+    for (s, _) in &plan.create {
+        // no escaping: the keys come from the package, whose schemes follow the key pattern; the
+        // kernel reads `'` and `\` in a filter as syntax, so a key from a request must not come here
+        let filter = json!({ "where": format!("key = '{}'", s.key()), "limit": PAGE });
+        let page = parse(&sys.query(SCHEME, &filter.to_string())?, "query")?;
+        let items = page
+            .get("items")
+            .and_then(Value::as_array)
+            .ok_or_else(|| kernel_answer("query"))?;
+        for v in items {
+            if lies_in(sys, v, room)? {
+                let id = v.get("id").and_then(Value::as_str).unwrap_or_default();
+                out.push((
+                    s.key().to_string(),
+                    id.to_string(),
+                    created_by(v) == Some(carrier),
+                ));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Takes the editions whose key is held out of the plan: they go to `skipped`, and their family
+/// keeps the newest edition it had (none in a fresh tenant).
+fn drop_taken(plan: &mut Plan, taken: &[String]) {
+    let mut keep = Vec::new();
+    for (s, held) in std::mem::take(&mut plan.create) {
+        if taken.iter().any(|k| k == s.key()) {
+            match &held {
+                Some(h) => plan.newest.insert(s.family().to_string(), h.clone()),
+                None => plan.newest.remove(s.family()),
+            };
+            plan.skipped.push(s.key().to_string());
+        } else {
+            keep.push((s, held));
+        }
+    }
+    plan.create = keep;
+}
+
+/// The key and the id of an object in `colors-builtin` that the system account did not create.
+type Foreign = (String, String);
+
+/// All built-in objects of the tenant that [`edition_in`] returns, page by page, and the
+/// objects with `builtin: true` in `room` that another account than `carrier` created.
+fn builtins<H: Host>(
+    sys: &H,
+    room: &str,
+    carrier: &str,
+) -> Result<(Vec<Edition>, Vec<Foreign>), String> {
+    let mut out = Vec::new();
+    let mut foreign = Vec::new();
     let mut after: Option<String> = None;
     loop {
         let mut filter = json!({ "where": "builtin = true", "limit": PAGE });
@@ -319,12 +416,17 @@ fn builtins<H: Host>(sys: &H, room: &str) -> Result<Vec<Edition>, String> {
             .and_then(Value::as_array)
             .ok_or_else(|| kernel_answer("query"))?;
         for v in items {
-            if let Some(e) = edition_in(sys, v, room)? {
+            if let Some(e) = edition_in(sys, v, room, Some(carrier))? {
                 out.push(e);
+            } else if created_by(v) != Some(carrier) && lies_in(sys, v, room)? {
+                let attrs = object_attributes(v);
+                let text =
+                    |x: Option<&Value>| x.and_then(Value::as_str).unwrap_or_default().to_string();
+                foreign.push((text(attrs.get("key")), text(v.get("id"))));
             }
         }
         match page.get("next") {
-            None | Some(Value::Null) => return Ok(out),
+            None | Some(Value::Null) => return Ok((out, foreign)),
             Some(Value::String(n)) if after.as_deref() != Some(n) && !items.is_empty() => {
                 after = Some(n.clone());
             }
@@ -335,7 +437,9 @@ fn builtins<H: Host>(sys: &H, room: &str) -> Result<Vec<Edition>, String> {
 
 /// The hook: `params` are the kernel's (`on`, `module`, `version` or `from` and `to`), `package`
 /// the built-in schemes the package carries. Answers
-/// `{"created": [keys], "skipped": [{"key", "reason"}], "unfrozen": [keys], "config": bool}`.
+/// `{"created": [keys], "skipped": [{"key", "reason"}], "unfrozen": [keys], "config": bool}`, and
+/// `foreign: [{"key", "id", "reason"}]` when objects in `colors-builtin` that the system account did
+/// not create carry `builtin: true` or hold the key of an edition to create.
 pub fn setup<H: Host>(conn: &H, params: &Value, package: &[Scheme]) -> Result<String, String> {
     let on = params.get("on").and_then(Value::as_str).unwrap_or_default();
     if on != "activate" && on != "upgrade" {
@@ -358,9 +462,22 @@ pub fn setup<H: Host>(conn: &H, params: &Value, package: &[Scheme]) -> Result<St
     let builtin_room = room(ROOM_BUILTIN)?;
     let custom_room = room(ROOM_CUSTOM)?;
 
-    let tenant = builtins(&sys, &builtin_room)?;
+    let carrier = sys.me();
+    let (tenant, mut others) = builtins(&sys, &builtin_room, &carrier)?;
     consistent(&tenant)?;
-    let plan = plan(package, &tenant);
+    let mut plan = plan(package, &tenant);
+    let held = holders(&sys, &builtin_room, &carrier, &plan)?;
+    let taken: Vec<String> = held.iter().map(|h| h.0.clone()).collect();
+    drop_taken(&mut plan, &taken);
+    for (key, id, _) in held.into_iter().filter(|h| !h.2) {
+        if !others.iter().any(|(_, o)| *o == id) {
+            others.push((key, id));
+        }
+    }
+    let foreign: Vec<Value> = others
+        .iter()
+        .map(|(k, id)| json!({ "key": k, "id": id, "reason": NOT_THE_MODULES }))
+        .collect();
 
     let configs = parse(
         &sys.query(CONFIG, &json!({ "limit": 1 }).to_string())?,
@@ -396,10 +513,12 @@ pub fn setup<H: Host>(conn: &H, params: &Value, package: &[Scheme]) -> Result<St
         .filter(|e| !e.frozen)
         .map(|e| e.key.as_str())
         .collect();
-    #[allow(unused_mut)]
     let mut out = json!({
         "created": created, "skipped": skipped, "unfrozen": unfrozen, "config": !has_config,
     });
+    if !foreign.is_empty() {
+        out["foreign"] = json!(foreign);
+    }
     #[cfg(feature = "test-package")]
     {
         out["testPackage"] = json!(true);

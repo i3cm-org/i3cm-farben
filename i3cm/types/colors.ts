@@ -90,9 +90,9 @@ export class SignalScheme extends Scheme {
 
 /**
  * The logo of a base scheme, a part of it: at most one per scheme, taking the rights of its
- * scheme. Allowed are PNG and SVG that passes the module's check, at most 256 KiB; the check runs
- * in the module's hook, which is not built yet, so the type itself does not restrict the content.
- * Built-in schemes carry no logo.
+ * scheme. Allowed are PNG and SVG that passes the module's check, at most 256 KiB: the module's
+ * hook `validate` checks media type, size and content when a logo is created, linked to a scheme
+ * or its content is written; the type itself names no media type. Built-in schemes carry no logo.
  */
 @ns("colors")
 @hasContent()

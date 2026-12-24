@@ -390,6 +390,39 @@ fn a_built_in_edition_counts_as_the_newest_of_its_family() {
     names(&f, &ok(&f, OUTSIDER, json!({})), &std2, &signal);
 }
 
+/// An object another account created never counts as an edition for `resolve`, which knows the
+/// system account: a frozen `standard-5` with `builtin: true` that a guardian made (before the
+/// hook, or with more rights) and placed in `colors-builtin`. `check` in a person's identity
+/// cannot tell the system account and still takes it (documented limit).
+#[test]
+fn an_edition_someone_else_created_does_not_count_for_resolve() {
+    let f = tenant();
+    let std1 = builtin_id(&f, "standard-1");
+    let signal = builtin_id(&f, "signal-standard-2");
+    let (ty, mut attrs) = setup::attributes(&colors_logic::builtin_family("standard").unwrap());
+    attrs["key"] = json!("standard-5");
+    attrs["edition"] = json!(5);
+    let forged = f.put(&ty, ROOM_BUILTIN, attrs, true);
+    f.state
+        .borrow_mut()
+        .store
+        .objects
+        .get_mut(&forged)
+        .unwrap()
+        .created_by = GUARDIAN.into();
+    names(&f, &ok(&f, READER, json!({})), &std1, &signal);
+    let h = f.as_(READER);
+    let out = h
+        .end(crate::run(
+            &h,
+            "check",
+            &json!({ "scheme": signal }).to_string(),
+        ))
+        .unwrap();
+    let out: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(out["base"]["id"], json!(forged), "known limit of check");
+}
+
 /// The choice of a person may end: a scheme taken out of the allowed ones or deleted, or one the
 /// carrier cannot read, gives the default; nothing is written. A default the carrier cannot read
 /// counts as no default: the newest `standard`, and high contrast still applies.
@@ -747,7 +780,8 @@ fn a_typical_call_asks_the_host_little() {
     {
         assert!(seen.insert((x.1, x.2.clone())), "{} {} twice", x.1, x.2);
     }
-    assert!(c.len() <= 14, "{}", c.len());
+    // one `me` of the system account, whose own objects alone count as editions
+    assert!(c.len() <= 15, "{}", c.len());
     f.state.borrow_mut().calls.clear();
     ok(&f, READER, json!({ "etag": out["etag"] }));
     assert_eq!(calls(&f).len(), c.len());

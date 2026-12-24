@@ -1,0 +1,387 @@
+//! The hook `validate` on schemes and logos (`hookOnly`, `impersonates: ["system"]`):
+//!
+//! The kernel runs the hook once per object at the end of an order, whatever types the object
+//! carries: the first event names `type` and `on`, every event stands in `triggers`. An object can
+//! carry a scheme type and `colors:Logo` at once (created with both, or one attached later), so
+//! phase `commit` does not choose by `type`: the types of the end state decide. An object that
+//! carries a scheme type is checked as a scheme, one that carries `colors:Logo` as a logo, one that
+//! carries both as both, whichever event came first and whichever side the order touched.
+//!
+//! - **Schemes, phase `commit`, on `create`, `update` and `link` at the end `supersedes`.** The
+//!   kernel runs it once per scheme at the end of the order, on a read-only handle in the
+//!   identity of the order, with every event in `triggers`. It reads the end state of the object
+//!   and refuses, in this order:
+//!   1. `builtin: true` written by any account other than the module's system account
+//!      (`colors.builtin_readonly`, `field: "builtin"`). Who writes is told by comparing `me()`
+//!      of the hook's handle with `me()` of the handle `impersonate("system")` gives.
+//!   2. Any write to a scheme in the room `colors-builtin` by another account: the room belongs
+//!      to the module (`colors.builtin_readonly`, `field: "builtin"`, the mark that makes a scheme
+//!      one of that room).
+//!   3. Attributes that do not read as a scheme (`colors.definition` with the place,
+//!      `colors.format`), read as the logic crate reads a stored scheme.
+//!   4. The marks of a built-in scheme (`builtin: true`, an `edition` other than 0, a
+//!      `supersedes` reference, a `family` other than `key`; `colors.builtin_readonly`, `field`
+//!      the first of them) on every scheme but one the system account created in
+//!      `colors-builtin`. The room is told as `setup` tells it ([`lies_in`]): by the rooms the
+//!      view names, else by `may(id, "history")` as the system account, which holds for schemes
+//!      in `colors-builtin` only. The creator is `created_by` of the view.
+//!   5. Both scheme types on one object (`colors.definition`, `field: "type"`), for every account:
+//!      no operation can read such an object. Steps 3 and 4 read it as a base scheme. It is not
+//!      refused before a delete, so one stored earlier can be deleted or have one type detached.
+//!   6. The values ([`colors_logic::validate`]).
+//!
+//!   An object that carries no scheme type at the end of the order (a type detached after an
+//!   update) is no scheme and passes.
+//! - **Schemes, phase `before`, on `delete`** (also a `detach` of a scheme type): an object with
+//!   `builtin: true`, or any scheme in `colors-builtin`, deleted by any account other than the
+//!   system account (`colors.builtin_readonly`, `field: "builtin"`). The protection of schemes in
+//!   use follows with `checkChoice`.
+//! - **Logos, phase `commit`, on `create`, `content` and `link` at the end `scheme`.** A logo
+//!   whose scheme lies in `colors-builtin` is refused for every account but the system account
+//!   (`colors.builtin_readonly`, `field: "builtin"`; built-in schemes carry no logo). Media type
+//!   and size come from the object's `content` as the kernel stores it (lower case, without
+//!   parameters); a logo larger than 256 KiB is refused before its bytes are read
+//!   (`colors.logo_size`, or `colors.logo_type` for another media type). Then the bytes are read
+//!   with `content(id)` and checked by [`colors_logic::rules::validate_logo`] with the media type
+//!   unchanged: PNG signature, size, and for SVG the module's SVG check. When the bytes cannot be
+//!   read, a PNG is judged by its media type and an SVG is refused (`colors.logo_svg`,
+//!   `field: "syntax"`). A logo without content passes when the order wrote none; when it wrote
+//!   content and neither the system account's view nor the writer's shows any, the hook cannot
+//!   tell what was stored and refuses (`colors.kernel_answer`, `function: "get"`, the logo's id
+//!   in `target`).
+//!
+//! The object is read as the system account first, which reads every scheme and logo of the
+//! module completely, and with the hook's handle where the system account cannot read it (an
+//! object in a room outside the module's). A view names only the types its reader may read, so when
+//! an event names a side the system account's view does not show, the hook's handle is asked for
+//! that side too. Only `object.not_found` from both means the object is
+//! gone from the end state (deleted later in the same order); it then passes. Any other error of
+//! the kernel is the hook's answer. The errors are derived from the system account's view of the
+//! whole object: their places can name parts the writer's profile does not read (a place and a
+//! kind, never a value of them).
+
+use colors_logic::definition::read_stored;
+use colors_logic::rules::{MAX_LOGO, validate_logo, validate_room};
+use serde_json::{Map, Value, json};
+
+use crate::error::{error, from_logic, kernel_answer};
+use crate::host::Host;
+use crate::read::{TYPES, params_error, parse, room};
+use crate::setup::{CARRIER, ROOM_BUILTIN, SCHEME, created_by, lies_in};
+
+/// The logo type.
+pub const LOGO: &str = "colors:Logo";
+
+/// The answer of the hook when the object passes.
+const PASSED: &str = "{}";
+
+/// The hook: `params` are the kernel's (`phase`, `on`, `type`, `id`, and `triggers` in phase
+/// `commit`). `type` is the type the manifest names in the hook.
+pub fn validate<H: Host>(conn: &H, params: &Value) -> Result<String, String> {
+    let text = |name: &str| params.get(name).and_then(Value::as_str);
+    let id = text("id").ok_or_else(|| params_error("id"))?;
+    match (text("type"), text("phase"), text("on")) {
+        (Some(SCHEME | LOGO), Some("commit"), _) => commit(conn, id, params)?,
+        (Some(SCHEME), Some("before"), Some("delete")) => delete(conn, id)?,
+        (Some(SCHEME), Some("before"), _) => return Err(params_error("on")),
+        (Some(SCHEME | LOGO), ..) => return Err(params_error("phase")),
+        _ => return Err(params_error("type")),
+    }
+    Ok(PASSED.into())
+}
+
+/// Whether an event of the order carries `value` under `name` (`type` or `on`): at the top level or
+/// in any of the `triggers`.
+fn has_event(params: &Value, name: &str, value: &str) -> bool {
+    let is = |event: &Value| event.get(name).and_then(Value::as_str) == Some(value);
+    is(params)
+        || params
+            .get("triggers")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .any(is)
+}
+
+/// The end of an order on object `id`: every check whose type the object carries then.
+fn commit<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
+    let sys = conn.impersonate(CARRIER)?;
+    let Some(view) = view_of(&sys, conn, id)? else {
+        return Ok(());
+    };
+    let writer = Writer::new(conn, &sys);
+    let is_scheme = |v: &Value| !scheme_types(v).is_empty();
+    let named = has_event(params, "type", SCHEME);
+    // no view shows a scheme type: none is left (detached in the same order), nothing to check
+    if let Some(v) = showing(conn, id, &view, named, is_scheme)? {
+        scheme(&writer, &v)?;
+    }
+    let named = has_event(params, "type", LOGO);
+    let shown = showing(conn, id, &view, named, |v| carries(v, LOGO))?;
+    if named || shown.is_some() {
+        let wrote_content = has_event(params, "on", "content");
+        logo(&writer, id, shown.as_ref().unwrap_or(&view), wrote_content)?;
+    }
+    Ok(())
+}
+
+/// Whether a view names type `ty` as one the object carries explicitly.
+fn carries(view: &Value, ty: &str) -> bool {
+    view.get("types")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|t| t.get("implied").and_then(Value::as_bool) != Some(true))
+        .any(|t| t.get("type").and_then(Value::as_str) == Some(ty))
+}
+
+/// The scheme types a view names (an object can carry both).
+fn scheme_types(view: &Value) -> Vec<&'static str> {
+    TYPES.into_iter().filter(|ty| carries(view, ty)).collect()
+}
+
+/// The view that shows a side of object `id`: `view` when it does, else, when an event `named` that
+/// side, the view of the hook's handle if that one does. A view leaves out the types its reader may
+/// not read.
+fn showing<H: Host>(
+    conn: &H,
+    id: &str,
+    view: &Value,
+    named: bool,
+    shows: impl Fn(&Value) -> bool,
+) -> Result<Option<Value>, String> {
+    if shows(view) {
+        return Ok(Some(view.clone()));
+    }
+    if !named {
+        return Ok(None);
+    }
+    Ok(get(conn, id)?.filter(|v| shows(v)))
+}
+
+/// `colors.builtin_readonly` naming `field`.
+fn readonly(field: &str) -> String {
+    error("colors.builtin_readonly", Some(field), None, Map::new())
+}
+
+/// Whether an error of the kernel is `object.not_found`.
+fn not_found(e: &str) -> bool {
+    serde_json::from_str::<Value>(e)
+        .ok()
+        .and_then(|v| {
+            v.get("error_id")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .as_deref()
+        == Some("object.not_found")
+}
+
+/// The view of object `id`, read as the system account, else with the hook's handle; `None` when
+/// both answer `object.not_found`. Any other error is returned.
+fn view_of<H: Host>(sys: &H, conn: &H, id: &str) -> Result<Option<Value>, String> {
+    match get(sys, id)? {
+        Some(view) => Ok(Some(view)),
+        None => get(conn, id),
+    }
+}
+
+/// The view of object `id` for one handle, `None` for `object.not_found`.
+fn get<H: Host>(h: &H, id: &str) -> Result<Option<Value>, String> {
+    match h.get(id) {
+        Ok(text) => parse(&text, "get").map(Some),
+        Err(e) if not_found(&e) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Who writes: the account of the hook's handle and that of the system account, each asked for
+/// once and only when needed.
+struct Writer<'a, H: Host> {
+    conn: &'a H,
+    sys: &'a H,
+    me: std::cell::OnceCell<String>,
+    carrier: std::cell::OnceCell<String>,
+}
+
+impl<'a, H: Host> Writer<'a, H> {
+    fn new(conn: &'a H, sys: &'a H) -> Self {
+        Writer {
+            conn,
+            sys,
+            me: std::cell::OnceCell::new(),
+            carrier: std::cell::OnceCell::new(),
+        }
+    }
+
+    /// The account of the module's system account.
+    fn carrier(&self) -> &str {
+        self.carrier.get_or_init(|| self.sys.me())
+    }
+
+    /// Whether the hook runs in the identity of the module's system account.
+    fn is_carrier(&self) -> bool {
+        let me = self.me.get_or_init(|| self.conn.me()).clone();
+        me == self.carrier()
+    }
+}
+
+/// The attributes of the part `colors:Scheme` of a view and of the part of scheme type `own` (the
+/// other scheme type and other modules' types on the object left out: two parts can declare an
+/// attribute of the same name).
+fn scheme_attributes(view: &Value, own: &str) -> Map<String, Value> {
+    let mut out = Map::new();
+    for part in view
+        .get("parts")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let ty = part.get("type").and_then(Value::as_str).unwrap_or_default();
+        if ty != SCHEME && ty != own {
+            continue;
+        }
+        if let Some(attrs) = part.get("attributes").and_then(Value::as_object) {
+            for (k, v) in attrs {
+                out.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    out
+}
+
+/// Whether the attributes carry `builtin: true`.
+fn builtin(attrs: &Map<String, Value>) -> bool {
+    attrs.get("builtin").and_then(Value::as_bool) == Some(true)
+}
+
+/// The first target of reference end `end` in a view.
+fn reference(view: &Value, end: &str) -> Option<Value> {
+    view.pointer(&format!("/references/{end}/0")).cloned()
+}
+
+/// A scheme on the end state of the order, `view`.
+fn scheme<H: Host>(writer: &Writer<H>, view: &Value) -> Result<(), String> {
+    let sys = writer.sys;
+    if builtin(&scheme_attributes(view, SCHEME)) && !writer.is_carrier() {
+        return Err(readonly("builtin"));
+    }
+    let builtin_room = room(sys, ROOM_BUILTIN)?;
+    let in_builtin = lies_in(sys, view, &builtin_room)?;
+    if in_builtin && !writer.is_carrier() {
+        // colors-builtin belongs to the module
+        return Err(readonly("builtin"));
+    }
+    let types = scheme_types(view);
+    let Some(ty) = types.first() else {
+        return Ok(());
+    };
+    let mut attrs = scheme_attributes(view, ty);
+    attrs.insert("type".into(), json!(ty));
+    for end in ["origin", "supersedes"] {
+        if let Some(target) = reference(view, end) {
+            attrs.insert(end.into(), target);
+        }
+    }
+    let scheme = read_stored(&attrs).map_err(|e| from_logic(&e))?;
+    let own = in_builtin && created_by(view) == Some(writer.carrier());
+    if !own {
+        // every other scheme is held to the rule of the room `colors`
+        validate_room(&scheme, "colors").map_err(|e| from_logic(&e))?;
+    }
+    if types.len() > 1 {
+        return Err(from_logic(&colors_logic::Error {
+            error: "colors.definition",
+            hint: format!(
+                "an object is a base scheme or a signal scheme, not both: detach {} or {}",
+                TYPES[0], TYPES[1]
+            ),
+            field: Some("type".into()),
+            target: None,
+        }));
+    }
+    colors_logic::validate(&scheme).map_err(|e| from_logic(&e))
+}
+
+/// Delete of a scheme, on the state before it.
+fn delete<H: Host>(conn: &H, id: &str) -> Result<(), String> {
+    let sys = conn.impersonate(CARRIER)?;
+    let Some(view) = view_of(&sys, conn, id)? else {
+        return Ok(());
+    };
+    // the hook runs for the scheme types only: the view that shows them, where one does
+    let is_scheme = |v: &Value| !scheme_types(v).is_empty();
+    let view = showing(conn, id, &view, true, is_scheme)?.unwrap_or(view);
+    let writer = Writer::new(conn, &sys);
+    if builtin(&scheme_attributes(&view, SCHEME)) && !writer.is_carrier() {
+        return Err(readonly("builtin"));
+    }
+    let builtin_room = room(&sys, ROOM_BUILTIN)?;
+    if lies_in(&sys, &view, &builtin_room)? && !writer.is_carrier() {
+        return Err(readonly("builtin"));
+    }
+    Ok(())
+}
+
+/// A logo on the end state of the order, `view`; `wrote_content`: the order wrote content to it.
+fn logo<H: Host>(
+    writer: &Writer<H>,
+    id: &str,
+    view: &Value,
+    wrote_content: bool,
+) -> Result<(), String> {
+    let (conn, sys) = (writer.conn, writer.sys);
+    // a logo lies where its scheme lies: in colors-builtin only the system account writes (every
+    // scheme the view names at the end, should a link add a second one)
+    let wholes: Vec<String> = view
+        .pointer("/references/scheme")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .collect();
+    let mut builtin_room: Option<String> = None;
+    for whole in &wholes {
+        let Some(scheme) = view_of(sys, conn, whole)? else {
+            continue;
+        };
+        if builtin_room.is_none() {
+            builtin_room = Some(room(sys, ROOM_BUILTIN)?);
+        }
+        let r = builtin_room.as_deref().unwrap_or_default();
+        if lies_in(sys, &scheme, r)? && !writer.is_carrier() {
+            return Err(readonly("builtin"));
+        }
+    }
+    let shown = |v: &Value| v.get("content").filter(|c| !c.is_null()).cloned();
+    let content = match shown(view) {
+        Some(c) => c,
+        None if !wrote_content => return Ok(()),
+        None => {
+            // content written, none in the system account's view: the writer's view, else what
+            // was stored cannot be told
+            let theirs = get(conn, id)?.and_then(|v| shown(&v));
+            theirs.ok_or_else(|| {
+                let mut p = Map::new();
+                p.insert("function".into(), json!("get"));
+                error("colors.kernel_answer", None, Some(id), p)
+            })?
+        }
+    };
+    let media_type = content
+        .get("mediaType")
+        .and_then(Value::as_str)
+        .ok_or_else(|| kernel_answer("get"))?;
+    let size = content
+        .get("size")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| kernel_answer("get"))?;
+    let size = usize::try_from(size).unwrap_or(usize::MAX);
+    if size > MAX_LOGO {
+        // not read: the media type and the size decide
+        return validate_logo(media_type, None, size).map_err(|e| from_logic(&e));
+    }
+    let bytes = sys.content(id).or_else(|_| conn.content(id)).ok();
+    let size = bytes.as_ref().map_or(size, Vec::len);
+    validate_logo(media_type, bytes.as_deref(), size).map_err(|e| from_logic(&e))
+}

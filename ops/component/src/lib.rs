@@ -10,8 +10,9 @@
 //! Built so far: the data source [`resolve`](resolve::resolve), which reads the person's settings
 //! and named schemes as the caller and the tenant's choice as the module's carrier; the data sources
 //! [`check`](check::check) and [`preview`](check::preview) and the operation [`clone`](clone::clone),
-//! all three only as the caller; and the lifecycle hook [`setup`](setup::setup). Parameters that
-//! are not JSON count as none; an unknown operation gives `colors.unknown_operation`.
+//! all three only as the caller; the hook [`validate`](validate::validate) on schemes and logos;
+//! and the lifecycle hook [`setup`](setup::setup). Parameters that are not JSON count as none; an
+//! unknown operation gives `colors.unknown_operation`.
 
 pub mod check;
 pub mod clone;
@@ -20,6 +21,7 @@ pub mod host;
 pub mod read;
 pub mod resolve;
 pub mod setup;
+pub mod validate;
 
 #[cfg(test)]
 mod fake;
@@ -29,6 +31,8 @@ mod tests;
 mod tests_ops;
 #[cfg(test)]
 mod tests_resolve;
+#[cfg(test)]
+mod tests_validate;
 
 use colors_logic::Scheme;
 use serde_json::{Map, Value, json};
@@ -37,7 +41,7 @@ use crate::host::Host;
 
 /// Every operation `run` dispatches; equal to the operations of `i3cm/module.ts` (a test compares
 /// them).
-pub const OPERATIONS: [&str; 5] = ["resolve", "check", "preview", "clone", "setup"];
+pub const OPERATIONS: [&str; 6] = ["resolve", "check", "preview", "clone", "validate", "setup"];
 
 /// The operations a request or other module code may call (not `hookOnly`); named in the error of
 /// an unknown operation.
@@ -56,6 +60,7 @@ pub fn run<H: Host>(conn: &H, op: &str, params: &str) -> Result<String, String> 
         "check" => check::check(conn, &params),
         "preview" => check::preview(conn, &params),
         "clone" => clone::clone(conn, &params),
+        "validate" => validate::validate(conn, &params),
         "setup" => setup::setup(conn, &params, &package()),
         _ => {
             let mut p = Map::new();

@@ -28,11 +28,11 @@ jobs:
       tag-runner: github
       rust-toolchain: stable
       typecat: true
-      # The kernel the module is built against: the commit of the tag v0.12.7 of i3cm-org/i3cm-base
+      # The kernel the module is built against: the commit of the tag v0.12.8 of i3cm-org/i3cm-base
       # (module world 0.12.0 with modules(), base:ModuleConfig, base:PersonSettings, color.start,
       # pages per level, freezing). The job pins checks the same commit. Move both on purpose,
       # never to a moving branch.
-      kernel-ref: 4e234f9bddc0d2b6b7975790cfbe872b178411ca        # v0.12.7
+      kernel-ref: a50a5a0cdf703160b26016616186de8ee46e6e95        # v0.12.8
       rust-targets: wasm32-wasip2
       # the component the package carries (module.wasm)
       module-wasm: colors_component.wasm
@@ -80,8 +80,8 @@ jobs:
     timeout-minutes: 5
     env:
       KERNEL_REPO: https://github.com/i3cm-org/i3cm-base
-      KERNEL_TAG: v0.12.7
-      KERNEL_COMMIT: 4e234f9bddc0d2b6b7975790cfbe872b178411ca
+      KERNEL_TAG: v0.12.8
+      KERNEL_COMMIT: a50a5a0cdf703160b26016616186de8ee46e6e95
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

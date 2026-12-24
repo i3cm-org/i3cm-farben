@@ -203,8 +203,10 @@ the allowed formats are those of [decision 0019](../decisions/0019-logos-may-als
   and a sandbox policy, and the user interface shows a logo only as an image.
 - **Status:** both checks are implemented in the logic crate as pure functions
   (`validate_logo` for media type, size and PNG signature, `validate_logo_svg` for the content
-  of an SVG, see [below](#svg-check)). The hook that runs them on upload comes with the
-  module's WebAssembly component; until then the type itself does not restrict the content.
+  of an SVG, see [below](#svg-check)). Since 0.11.0 the hook
+  [`validate`](operations.md#validate) runs them whenever a logo is created, linked to a scheme
+  or its content is written; the kernel runs content hooks on every way of writing (an order,
+  `PUT …/content`). The type itself does not restrict the content.
 - The logo takes its rights from its scheme (`@partOf` with `@inheritsRights`): whoever may read,
   change or delete the scheme may do so with its logo; creating a logo needs create on
   `colors:Logo`.
@@ -225,6 +227,12 @@ only media types (compared exactly); content that starts with the PNG signature 
 gives `colors.logo_size` before the content is read. For PNG, `content` may be missing and the
 media type then decides alone. For SVG there is no such fallback: without content the logo is
 refused (`colors.logo_svg`, field `syntax`).
+
+The kernel stores the media type of a content in lower case and without parameters, and the hook
+passes the stored value on unchanged. A client that sends `image/svg+xml; charset=utf-8` or
+`Image/SVG+XML` therefore stores `image/svg+xml`, and the kernel serves the logo under that type; a
+`charset` from the client never reaches a browser. The module's user interface sends
+`image/svg+xml` and `image/png` without parameters.
 
 **Accepted:**
 
@@ -393,14 +401,14 @@ The manifest `i3cm/module.ts` declares:
 
 | Entry | Value |
 |---|---|
-| `module` | `{ name: "colors", requires: ["base"], mandatory: true, version, minKernel: "0.12.7" }`; `version` equals the Cargo workspace version and the release tag |
+| `module` | `{ name: "colors", requires: ["base"], mandatory: true, version, minKernel: "0.12.8" }`; `version` equals the Cargo workspace version and the release tag |
 | `color` | `{ start: 22 }`, the module's [start number](color-rules.md#start-numbers) |
 | `rooms` | `colors` and `colors-builtin` ([rooms](#rooms)) |
 | `profiles` | `colors:reader`, `colors:designer`, `colors:admin` (assigned to persons) and `colors:keeper` (for the module's own account only); see [profiles](../tenant-admin/README.md#profiles) |
 | `carriers` | `system`, the module's own account, with the profile `colors:keeper` |
 | `pages` | `main`, `choice` and `tenant` (below) |
-| `operations` | `resolve` (`dataSource`, `impersonates: ["system"]`: the tenant's choice is read as the module's own account, read only); `check` and `preview` (`dataSource`), `clone` (writing), all three as the caller; `setup` (`hookOnly`, `impersonates: ["system"]`); `validate` and `checkChoice` follow ([operations](operations.md)) |
-| `hooks` | `activate` and `upgrade`, both run `setup` ([setup](operations.md#setup)) |
+| `operations` | `resolve` (`dataSource`, `impersonates: ["system"]`: the tenant's choice is read as the module's own account, read only); `check` and `preview` (`dataSource`), `clone` (writing), all three as the caller; `validate` and `setup` (`hookOnly`, `impersonates: ["system"]`); `checkChoice` follows ([operations](operations.md)) |
+| `hooks` | `validate` on `colors:Scheme` (`create`, `update` and `link` at the end `supersedes` in phase `commit`, `delete` in phase `before`) and on `colors:Logo` (`create`, `content` and `link` at the end `scheme` in phase `commit`) ([validate](operations.md#validate)); `activate` and `upgrade`, both run `setup` ([setup](operations.md#setup)) |
 
 A right in the kernel covers only the part of a type it names. The profiles therefore name the
 abstract `colors:Scheme` beside `colors:BaseScheme` and `colors:SignalScheme`, and

@@ -74,8 +74,39 @@
 //!   no person (the carrier after `impersonate`, the [`AGENT`]), `settings.not_requested` (409) with
 //!   [`State::not_requested`] (code outside a request of the person).
 //!
-//! Host functions that no flow uses yet (`content`) are not modelled: they panic, so the step that
-//! first needs one has to model it against the kernel.
+//! - **Objects with several types.** An object carries one or more explicit types ([`Obj::ty`], and
+//!   [`Obj::also`] for the others with the attributes they declare): `create` with several types,
+//!   `attach` and `detach`, as the kernel's order. `attach` needs `create` on the type, refuses one
+//!   the object has (`type.already_attached`), the abstract `colors:Scheme` (`type.abstract`) and a
+//!   frozen object, and is an event `create` of the attached type alone. `detach` needs `delete` on
+//!   the type, refuses one the object does not have (`type.not_attached`) and the last one
+//!   (`type.last`), and is an event `delete` of that type alone; a link that needs the type gone is
+//!   `integrity.violated` at the end of the order. Every other event of an object names all of its
+//!   types. An object can be read when one of its types can; its view names only the types and
+//!   parts the identity may read, and `content` only with `read` on `colors:Logo`.
+//! - **Hooks.** The hooks of `i3cm/module.ts` on types (`create`, `update`, `delete`, `content`,
+//!   and `link` at an `end`: a link is an event at both of its ends, as the kernel's link events;
+//!   unlink is not modelled) run as the kernel runs them ([`manifest_hooks`]; [`State::hooks`] switches them off for a
+//!   test). Phase `before` runs inside the `order` call before the operation, before its rights
+//!   and frozen checks, in the identity of the writing handle, on the state the call has reached.
+//!   Phase `commit` runs in [`Fake::end`], once per operation and object, whatever types its events
+//!   name (the first event gives `type` and `on`), in the identity of the
+//!   handle the operation ended on (the identity of the order), on the end state, before the checks
+//!   at the end of the order; `triggers` lists every event. A hook's handle only reads (`order` is
+//!   refused with `module.read_only`, reason `hook`); its calls are logged in
+//!   [`State::hook_calls`], apart from the operation's own. A refusing hook aborts the order, with
+//!   `params.hook` added as the kernel adds it. A write left out at a frozen object in a lifecycle
+//!   order runs no hook. A view names `created_by`: the identity of the order that created the
+//!   object, the system account for objects put in directly.
+//! - **Content.** An order writes content with `{"op": "content", "id", "mediaType", "filename"?,
+//!   "base64"}` (the kernel's inline form; tickets are not modelled), with `write` on the object
+//!   (a logo takes it from its scheme). The media type is stored as the kernel stores it (lower
+//!   case, without parameters, empty as `application/octet-stream`). A view of a `colors:Logo`
+//!   names `content` as `{"mediaType", "size", "filename"}` or `null` (no `sha256`); `content(id)`
+//!   answers the bytes with `read` on the object, `rights.denied` (404) without, `content.none`
+//!   (404) for an object without content, `module.content_too_large` above 16 MiB, and fails as
+//!   [`State::failures`] says under `"content"`. Linking a logo to its scheme needs `write` on the
+//!   scheme, not on the logo (the manifest's reading of `@partOf @inheritsRights`).
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -212,14 +243,73 @@ pub struct Call {
 
 #[derive(Clone, Debug)]
 pub struct Obj {
+    /// the first explicit type
     pub ty: String,
+    /// further explicit types, each with the attributes it declares itself; what `colors:Scheme`
+    /// declares lies in `attrs`
+    pub also: BTreeMap<String, Map<String, Value>>,
     pub room: String,
     pub attrs: Map<String, Value>,
     /// reference name → target ids
     pub links: BTreeMap<String, Vec<String>>,
     pub frozen: bool,
     pub version: u64,
+    /// media type (stored form) and bytes of the content
+    pub content: Option<(String, Vec<u8>)>,
+    /// the account whose order created the object (`created_by` of its view)
+    pub created_by: String,
 }
+
+impl Obj {
+    /// The explicit types.
+    pub fn types(&self) -> Vec<String> {
+        std::iter::once(&self.ty)
+            .chain(self.also.keys())
+            .cloned()
+            .collect()
+    }
+
+    /// Whether one of the types is `of` or a subtype of it.
+    pub fn is(&self, of: &str) -> bool {
+        is_a(&self.ty, of) || self.also.keys().any(|t| is_a(t, of))
+    }
+
+    /// Writes attributes given for the explicit type `ty` (`None` removes one).
+    fn set(&mut self, ty: &str, values: Vec<(String, Option<Value>)>) {
+        for (k, v) in values {
+            let own = ty != self.ty && !SCHEME_ATTRIBUTES.contains(&k.as_str());
+            let attrs = match self.also.get_mut(ty) {
+                Some(a) if own => a,
+                _ => &mut self.attrs,
+            };
+            match v {
+                Some(v) => attrs.insert(k, v),
+                None => attrs.remove(&k),
+            };
+        }
+    }
+
+    /// Takes the explicit type `ty` off, with the attributes only it declares.
+    fn drop_type(&mut self, ty: &str) {
+        if ty == self.ty {
+            let (next, own) = self.also.pop_first().expect("another type");
+            self.attrs
+                .retain(|k, _| SCHEME_ATTRIBUTES.contains(&k.as_str()));
+            self.attrs.extend(own);
+            self.ty = next;
+        } else {
+            self.also.remove(ty);
+        }
+        if !self.is("colors:Scheme") {
+            self.attrs
+                .retain(|k, _| !SCHEME_ATTRIBUTES.contains(&k.as_str()));
+        }
+    }
+}
+
+/// An event of an order for hooks of phase `commit`: object, event, the types it names, and for
+/// `link` the end of the object.
+pub type Event = (String, String, Vec<String>, Option<String>);
 
 /// What the order calls change; copied for each call and kept only on success.
 #[derive(Clone, Default)]
@@ -228,6 +318,8 @@ pub struct Store {
     pub frozen_skipped: u32,
     next: u64,
     txn: u64,
+    /// events of the open order for hooks of phase `commit`
+    pub events: Vec<Event>,
 }
 
 #[derive(Default)]
@@ -260,6 +352,139 @@ pub struct State {
     pub extra_rights: Vec<(String, Right)>,
     /// the code runs outside a request of the person (a schedule, a generator)
     pub not_requested: bool,
+    /// the hooks of the manifest run (on in [`Fake::tenant`])
+    pub hooks: bool,
+    /// a hook runs: its handle only reads, and its calls go to `hook_calls`
+    pub in_hook: bool,
+    /// the calls hooks made
+    pub hook_calls: Vec<Call>,
+}
+
+/// A hook of the manifest on a type: type, event, phase, operation, and for `link` the end.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HookEntry {
+    pub ty: String,
+    pub on: String,
+    pub phase: String,
+    pub op: String,
+    pub end: Option<String>,
+}
+
+/// The value of `key: "…"` in a line of the manifest.
+fn string_in(line: &str, key: &str) -> Option<String> {
+    line.split(&format!("{key}: \""))
+        .nth(1)
+        .and_then(|r| r.split('"').next())
+        .map(str::to_string)
+}
+
+/// The hooks on types of `i3cm/module.ts` (lines with `type:`), comments ignored; a hook is read
+/// from one line, its phase `after` when none is given.
+pub fn manifest_hooks() -> Vec<HookEntry> {
+    let manifest = without_comments(include_str!("../../../i3cm/module.ts"));
+    let section = manifest
+        .split("export const hooks")
+        .nth(1)
+        .and_then(|s| s.split("\n];").next())
+        .unwrap_or_default()
+        .to_string();
+    section
+        .lines()
+        .filter_map(|l| {
+            Some(HookEntry {
+                ty: string_in(l, "type")?,
+                on: string_in(l, "on")?,
+                phase: string_in(l, "phase").unwrap_or_else(|| "after".into()),
+                op: string_in(l, "op")?,
+                end: string_in(l, "end"),
+            })
+        })
+        .collect()
+}
+
+/// The hooks of the manifest for event `on` in `phase` that names `types`; for `link`
+/// only those on `end`, the end of the object (the kernel's `hooks_for_link`).
+pub fn hooks_for(on: &str, phase: &str, types: &[String], end: Option<&str>) -> Vec<HookEntry> {
+    manifest_hooks()
+        .into_iter()
+        .filter(|h| h.on == on && h.phase == phase && h.end.as_deref() == end)
+        .filter(|h| types.iter().any(|t| is_a(t, &h.ty)))
+        .collect()
+}
+
+/// The media type as the kernel stores it: lower case, without parameters, empty as
+/// `application/octet-stream`.
+pub fn stored_media_type(m: &str) -> String {
+    let base = m
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if base.is_empty() {
+        "application/octet-stream".into()
+    } else {
+        base
+    }
+}
+
+/// The most bytes of content module code reads in one call (`MAX_MODULE_CONTENT`).
+pub const MAX_MODULE_CONTENT: usize = 16 << 20;
+
+/// Standard base64 with padding, as the kernel decodes `base64` of a content operation.
+pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
+    let value = |c: u8| -> Option<u32> {
+        Some(match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        } as u32)
+    };
+    let bytes = text.as_bytes();
+    if !bytes.len().is_multiple_of(4) {
+        return None;
+    }
+    let mut out = Vec::new();
+    for (i, chunk) in bytes.chunks(4).enumerate() {
+        let last = i + 1 == bytes.len() / 4;
+        let pad = chunk.iter().rev().take_while(|c| **c == b'=').count();
+        if pad > 2 || (pad > 0 && !last) {
+            return None;
+        }
+        let mut n = 0u32;
+        for c in &chunk[..4 - pad] {
+            n = (n << 6) | value(*c)?;
+        }
+        n <<= 6 * pad as u32;
+        let got = [(n >> 16) as u8, (n >> 8) as u8, n as u8];
+        out.extend_from_slice(&got[..3 - pad]);
+    }
+    Some(out)
+}
+
+/// Standard base64 with padding, for tests that write content.
+pub fn base64_encode(bytes: &[u8]) -> String {
+    const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(A[((n >> (18 - 6 * i)) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }
 
 /// A right of a profile: arts on types at a room path (`root`, `colors`, `colors-builtin`).
@@ -867,7 +1092,7 @@ impl Store {
     pub fn ids_of(&self, ty: &str) -> Vec<String> {
         self.objects
             .iter()
-            .filter(|(_, o)| is_a(&o.ty, ty))
+            .filter(|(_, o)| o.is(ty))
             .map(|(id, _)| id.clone())
             .collect()
     }
@@ -882,17 +1107,25 @@ impl Store {
             .map(|(id, _)| id.clone())
     }
 
-    /// Whether `rights` grant `art` on object `id`: on its type in its room, or, for a part that
-    /// inherits the rights of its whole (`colors:Logo`), any art but `create` on the whole.
+    /// Whether `rights` grant `art` on one of the types of object `id` ([`Store::can_as`]).
     pub fn can(&self, rights: &[Right], art: &str, id: &str) -> bool {
+        self.objects
+            .get(id)
+            .is_some_and(|o| o.types().iter().any(|t| self.can_as(rights, art, id, t)))
+    }
+
+    /// Whether `rights` grant `art` on object `id` as type `ty`: on the type in the object's room,
+    /// or, for a part that inherits the rights of its whole (`colors:Logo`), any art but `create`
+    /// on the whole.
+    pub fn can_as(&self, rights: &[Right], art: &str, id: &str, ty: &str) -> bool {
         let Some(o) = self.objects.get(id) else {
             return false;
         };
-        if may(rights, art, &o.ty, &o.room) {
+        if may(rights, art, ty, &o.room) {
             return true;
         }
         art != "create"
-            && o.ty == "colors:Logo"
+            && ty == "colors:Logo"
             && o.links
                 .get("colors:Logo.scheme")
                 .and_then(|w| w.first())
@@ -907,13 +1140,13 @@ impl Store {
             return out;
         };
         for (name, holder, target, ..) in REFERENCES {
-            if is_a(&o.ty, holder) {
+            if o.is(holder) {
                 let end = name.rsplit('.').next().unwrap_or(name).to_string();
                 out.entry(end)
                     .or_default()
                     .extend(o.links.get(name).into_iter().flatten().cloned());
             }
-            if is_a(&o.ty, target) {
+            if o.is(target) {
                 let linked: Vec<String> = self
                     .objects
                     .iter()
@@ -941,7 +1174,7 @@ impl Store {
     pub fn view(&self, id: &str, rooms: bool, references: Option<&[Right]>) -> Value {
         let o = &self.objects[id];
         let mut parts = Vec::new();
-        if is_a(&o.ty, "colors:Scheme") {
+        if o.is("colors:Scheme") {
             let (mine, rest): (Map<String, Value>, Map<String, Value>) = o
                 .attrs
                 .clone()
@@ -952,12 +1185,29 @@ impl Store {
         } else {
             parts.push(json!({ "type": o.ty, "attributes": o.attrs }));
         }
+        for (ty, own) in &o.also {
+            parts.push(json!({ "type": ty, "attributes": own }));
+        }
+        let types: Vec<Value> = o
+            .types()
+            .iter()
+            .map(|t| json!({ "type": t, "implied": false }))
+            .collect();
         let mut v = json!({
             "id": id, "room": if rooms { json!(o.room) } else { Value::Null },
             "rooms": if rooms { json!([o.room]) } else { json!([]) },
-            "types": [{ "type": o.ty, "implied": false }],
+            "types": types,
             "parts": parts, "frozen": o.frozen, "_version": o.version,
+            "created_by": o.created_by,
         });
+        if o.is("colors:Logo") {
+            v["content"] = match &o.content {
+                Some((mt, bytes)) => {
+                    json!({ "mediaType": mt, "size": bytes.len(), "filename": null })
+                }
+                None => Value::Null,
+            };
+        }
         if let Some(rights) = references {
             let mut references = Map::new();
             let mut cut = Vec::new();
@@ -982,6 +1232,37 @@ impl Store {
         v
     }
 
+    /// [`Store::view`] for the holder of `rights`: of an object with several types only the types and
+    /// parts they may read, and the content only with `read` on `colors:Logo`.
+    pub fn view_for(
+        &self,
+        id: &str,
+        rights: &[Right],
+        rooms: bool,
+        references: Option<&[Right]>,
+    ) -> Value {
+        let mut v = self.view(id, rooms, references);
+        let o = &self.objects[id];
+        if o.also.is_empty() {
+            return v;
+        }
+        let seen: Vec<String> = o
+            .types()
+            .into_iter()
+            .filter(|t| self.can_as(rights, "read", id, t))
+            .collect();
+        for list in ["types", "parts"] {
+            v[list].as_array_mut().expect(list).retain(|x| {
+                let ty = x["type"].as_str().unwrap_or_default();
+                seen.iter().any(|t| is_a(t, ty))
+            });
+        }
+        if !seen.iter().any(|t| t == "colors:Logo") {
+            v.as_object_mut().expect("view").remove("content");
+        }
+        v
+    }
+
     /// What the objects `written` share in `@uniqueIn("room")` (the `key` of a scheme) with
     /// another object in their room, in the form of the kernel's `conflicts`; `id` only for an
     /// object the caller may read.
@@ -997,14 +1278,14 @@ impl Store {
             for (other, p) in &self.objects {
                 if other != id
                     && p.room == o.room
-                    && is_a(&p.ty, "colors:Scheme")
+                    && p.is("colors:Scheme")
                     && p.attrs.get("key").and_then(Value::as_str) == Some(k)
                 {
                     let mut c = json!({
                         "error_id": "integrity.not_unique", "object": id, "type": "colors:Scheme",
                         "attribute": "key", "room": o.room,
                     });
-                    if may(rights, "read", &p.ty, &p.room) {
+                    if self.can(rights, "read", other) {
                         c["id"] = json!(other);
                     }
                     out.push(c);
@@ -1037,7 +1318,7 @@ impl Store {
             if let Some((existing, _)) = self.objects.iter().find(|(other, p)| {
                 *other != id
                     && p.room == o.room
-                    && is_a(&p.ty, "colors:Scheme")
+                    && p.is("colors:Scheme")
                     && p.attrs.get("key").and_then(Value::as_str) == Some(k)
             }) {
                 return Err(kernel_error(
@@ -1062,9 +1343,20 @@ impl Store {
                 json!({ "reason": "cardinality.violated", "id": id, "reference": name }),
             )
         };
-        for (name, holder, _, list, required, most, _) in REFERENCES {
+        for (name, holder, target, list, required, most, _) in REFERENCES {
+            // links that need a type an object no longer has (after a detach)
+            for (id, o) in &self.objects {
+                let ts = || o.links.get(name).into_iter().flatten();
+                if ts().next().is_some() && !o.is(holder) {
+                    return Err(violated(id, name));
+                }
+                let lost = |t: &&String| self.objects.get(*t).is_some_and(|x| !x.is(target));
+                if let Some(t) = ts().find(lost) {
+                    return Err(violated(t, name));
+                }
+            }
             let mut held: BTreeMap<&String, Vec<&Obj>> = BTreeMap::new();
-            for (id, o) in self.objects.iter().filter(|(_, o)| is_a(&o.ty, holder)) {
+            for (id, o) in self.objects.iter().filter(|(_, o)| o.is(holder)) {
                 let targets = o.links.get(name).map_or(0, Vec::len);
                 if touched(o) && ((required && targets == 0) || (!list && targets > 1)) {
                     return Err(violated(id, name));
@@ -1099,6 +1391,7 @@ impl Fake {
             state: Rc::new(RefCell::new(State {
                 may_impersonate: true,
                 lifecycle: true,
+                hooks: true,
                 modules: json!([
                     { "name": "base", "active": true, "mandatory": true, "color": null },
                     { "name": "tasks", "active": true, "mandatory": true, "color": { "start": 1 } },
@@ -1112,11 +1405,68 @@ impl Fake {
     }
 
     fn log(&self, function: &'static str, arg: impl Into<String>) {
-        self.state.borrow_mut().calls.push(Call {
+        let call = Call {
             who: self.me.clone(),
             function,
             arg: arg.into(),
-        });
+        };
+        let mut s = self.state.borrow_mut();
+        if s.in_hook {
+            s.hook_calls.push(call);
+        } else {
+            s.calls.push(call);
+        }
+    }
+
+    /// Runs hook operation `op` as `me` on a read-only handle; a refusal carries `params.hook`.
+    fn run_hook(&self, me: &str, op: &str, params: Value) -> Result<(), String> {
+        let was = std::mem::replace(&mut self.state.borrow_mut().in_hook, true);
+        let r = crate::run(&self.as_(me), op, &params.to_string());
+        self.state.borrow_mut().in_hook = was;
+        r.map(|_| ())
+            .map_err(|e| match serde_json::from_str::<Value>(&e) {
+                Ok(mut v) if v.is_object() => {
+                    if !v["params"].is_object() {
+                        v["params"] = json!({});
+                    }
+                    v["params"]["hook"] = json!(format!("colors:{op}"));
+                    v.to_string()
+                }
+                _ => e,
+            })
+    }
+
+    /// The hooks of phase `commit` for the events of an order, as the kernel notes them: once per
+    /// operation and object, in the order of their first event, every event in `triggers`.
+    fn commit_hooks(&self, me: &str, store: &Store) -> Result<(), String> {
+        let mut noted: Vec<(String, String, Value)> = Vec::new();
+        for (id, on, types, end) in &store.events {
+            let mut seen: Vec<(String, String)> = Vec::new();
+            for h in hooks_for(on, "commit", types, end.as_deref()) {
+                if seen.contains(&(h.op.clone(), h.ty.clone())) {
+                    continue;
+                }
+                seen.push((h.op.clone(), h.ty.clone()));
+                let mut p = json!({ "phase": "commit", "on": on, "type": h.ty, "id": id, "textType": null });
+                if let Some(end) = end {
+                    p["end"] = json!(end);
+                }
+                match noted.iter_mut().find(|(op, i, _)| *op == h.op && i == id) {
+                    Some((_, _, params)) => {
+                        params["triggers"].as_array_mut().expect("triggers").push(p)
+                    }
+                    None => {
+                        let mut params = p.clone();
+                        params["triggers"] = json!([p]);
+                        noted.push((h.op.clone(), id.clone(), params));
+                    }
+                }
+            }
+        }
+        for (op, _, params) in noted {
+            self.run_hook(me, &op, params)?;
+        }
+        Ok(())
     }
 
     /// Puts an object into the tenant directly, without hooks or checks.
@@ -1130,12 +1480,15 @@ impl Fake {
             id.clone(),
             Obj {
                 ty: ty.into(),
+                also: BTreeMap::new(),
                 room: room.into(),
                 attrs: stored(ty, &attrs)
                     .unwrap_or_else(|e| panic!("fake: put of invalid values: {e}")),
                 links: BTreeMap::new(),
                 frozen,
                 version,
+                content: None,
+                created_by: CARRIER.into(),
             },
         );
         id
@@ -1200,7 +1553,15 @@ impl Fake {
         if let Some(e) = aborted {
             return Err(e);
         }
-        if let Some(store) = open {
+        if let Some(mut store) = open {
+            if self.state.borrow().hooks {
+                // the hooks read the end state of the open order
+                self.state.borrow_mut().open = Some(store.clone());
+                let r = self.commit_hooks(&self.me, &store);
+                self.state.borrow_mut().open = None;
+                r?;
+            }
+            store.events.clear();
             store.check_end(store.txn)?;
             self.state.borrow_mut().store = store;
         }
@@ -1240,6 +1601,33 @@ impl Fake {
         self.state.borrow().answers.get(key).cloned()
     }
 
+    /// The hooks of phase `before` on `delete` for `types` of object `id` (all of them for `delete`,
+    /// the one taken off for `detach`), before the operation, before its rights and frozen checks,
+    /// on the state `s` the call has reached.
+    fn before_delete(
+        &self,
+        s: &Store,
+        types: &[String],
+        id: &str,
+        op: &Value,
+    ) -> Result<(), String> {
+        if !self.state.borrow().hooks {
+            return Ok(());
+        }
+        let hooks = hooks_for("delete", "before", types, None);
+        if !hooks.is_empty() {
+            self.state.borrow_mut().open = Some(s.clone());
+        }
+        for h in hooks {
+            let params = json!({
+                "phase": "before", "on": "delete", "type": h.ty, "id": id,
+                "textType": null, "deleted": false, "op": op,
+            });
+            self.run_hook(&self.me, &h.op, params)?;
+        }
+        Ok(())
+    }
+
     fn apply(&self, ops: &[Value]) -> Result<Value, String> {
         let lifecycle = self.state.borrow().lifecycle;
         let mut s = {
@@ -1271,28 +1659,89 @@ impl Fake {
                 "create" => {
                     let room = room_id(&resolve(&local, &op["room"]));
                     let types = op["types"].as_object().cloned().unwrap_or_default();
-                    if types.len() != 1 {
-                        return Err(kernel_error("order.bad_op", 400, json!({ "op": "create" })));
-                    }
-                    let (ty, attrs) = types.into_iter().next().expect("one type");
-                    if !may(&rights, "create", &ty, &room) {
+                    let Some(first) = types.keys().next().cloned() else {
+                        return Err(kernel_error("order.no_types", 400, json!({})));
+                    };
+                    if types.keys().any(|ty| !may(&rights, "create", ty, &room)) {
                         return Err(denied("create", &room));
                     }
-                    let attrs = stored(&ty, &attrs)?;
+                    let mut o = Obj {
+                        ty: first.clone(),
+                        also: types
+                            .keys()
+                            .filter(|ty| **ty != first)
+                            .map(|ty| (ty.clone(), Map::new()))
+                            .collect(),
+                        room,
+                        attrs: Map::new(),
+                        links: BTreeMap::new(),
+                        frozen: false,
+                        version: txn,
+                        content: None,
+                        created_by: self.me.clone(),
+                    };
+                    for (ty, attrs) in &types {
+                        o.set(ty, write_values(ty, ty, attrs)?);
+                    }
                     let id = s.new_id();
-                    s.objects.insert(
-                        id.clone(),
-                        Obj {
-                            ty,
-                            room,
-                            attrs,
-                            links: BTreeMap::new(),
-                            frozen: false,
-                            version: txn,
-                        },
-                    );
+                    s.events
+                        .push((id.clone(), "create".into(), o.types(), None));
+                    s.objects.insert(id.clone(), o);
                     written.push(id.clone());
                     local.insert(op["ref"].as_str().unwrap_or_default().into(), id);
+                }
+                "attach" => {
+                    let id = resolve(&local, &op["id"]);
+                    let ty = op["type"].as_str().unwrap_or_default().to_string();
+                    let o = s.objects.get(&id).ok_or_else(|| not_found(&id))?;
+                    let refuse = |error: &str, status: u16| {
+                        Err(kernel_error(error, status, json!({ "type": ty, "id": id })))
+                    };
+                    if ty == "colors:Scheme" {
+                        return refuse("type.abstract", 400);
+                    }
+                    if o.types().contains(&ty) {
+                        return refuse("type.already_attached", 409);
+                    }
+                    if !may(&rights, "create", &ty, &o.room) {
+                        return Err(denied("create", &id));
+                    }
+                    if s.frozen(&id, lifecycle)? {
+                        continue;
+                    }
+                    let values = write_values(&ty, &ty, &op["values"])?;
+                    let o = s.objects.get_mut(&id).expect("object");
+                    o.also.insert(ty.clone(), Map::new());
+                    o.set(&ty, values);
+                    o.version = txn;
+                    // the attached type alone, as the kernel's create event of an attach
+                    s.events.push((id.clone(), "create".into(), vec![ty], None));
+                    written.push(id);
+                }
+                "detach" => {
+                    let id = resolve(&local, &op["id"]);
+                    let ty = op["type"].as_str().unwrap_or_default().to_string();
+                    if !s.objects.contains_key(&id) {
+                        return Err(not_found(&id));
+                    }
+                    self.before_delete(&s, std::slice::from_ref(&ty), &id, op)?;
+                    let types = s.objects[&id].types();
+                    if !types.contains(&ty) {
+                        let params = json!({ "type": ty, "id": id });
+                        return Err(kernel_error("type.not_attached", 400, params));
+                    }
+                    if !s.can_as(&rights, "delete", &id, &ty) {
+                        return Err(denied("delete", &id));
+                    }
+                    if s.frozen(&id, lifecycle)? {
+                        continue;
+                    }
+                    if types.len() == 1 {
+                        return Err(kernel_error("type.last", 400, json!({ "id": id })));
+                    }
+                    let o = s.objects.get_mut(&id).expect("object");
+                    o.drop_type(&ty);
+                    o.version = txn;
                 }
                 "link" => {
                     let name = op["reference"].as_str().unwrap_or_default();
@@ -1314,38 +1763,63 @@ impl Fake {
                             &from
                         }));
                     };
-                    if !may(&rights, "read", &t.ty, &t.room) {
+                    if !s.can(&rights, "read", &to) {
                         return Err(not_found(&to));
                     }
-                    if !is_a(&f.ty, holder) || !is_a(&t.ty, target) {
+                    if !f.is(holder) || !t.is(target) {
                         return Err(kernel_error(
                             "reference.wrong_type",
                             400,
                             json!({ "reference": name, "from": f.ty, "to": t.ty }),
                         ));
                     }
-                    if !may(&rights, "write", &f.ty, &f.room) {
+                    let (from_types, to_types) = (f.types(), t.types());
+                    // a logo is linked to its scheme with write on the scheme (its whole)
+                    let writes = if name == "colors:Logo.scheme" {
+                        s.can(&rights, "write", &to)
+                    } else {
+                        let holders = from_types.iter().filter(|ty| is_a(ty, holder));
+                        holders
+                            .into_iter()
+                            .any(|ty| may(&rights, "write", ty, &f.room))
+                    };
+                    if !writes {
                         return Err(denied("write", &from));
                     }
                     if s.frozen(&from, lifecycle)? {
                         continue;
                     }
                     let o = s.objects.get_mut(&from).expect("object");
-                    o.links.entry(name.into()).or_default().push(to);
+                    o.links.entry(name.into()).or_default().push(to.clone());
                     o.version = txn;
+                    // both ends of the link, as the kernel's link events
+                    let holder_end = name.rsplit('.').next().unwrap_or(name).to_string();
+                    let other_end = target_end(name).unwrap_or_default().to_string();
+                    s.events
+                        .push((from, "link".into(), from_types, Some(holder_end)));
+                    s.events
+                        .push((to, "link".into(), to_types, Some(other_end)));
                 }
                 "update" => {
                     let id = resolve(&local, &op["id"]);
                     let o = s.objects.get(&id).ok_or_else(|| not_found(&id))?;
-                    let (room, ty) = (o.room.clone(), o.ty.clone());
-                    if !may(&rights, "write", &ty, &room) {
+                    let (room, types) = (o.room.clone(), o.types());
+                    // the explicit type a named one stands for: itself, or one below it
+                    let explicit = |t: &str| types.iter().find(|x| t != "*" && is_a(x, t));
+                    let named = op["types"].as_object().into_iter().flatten();
+                    let mut touched: Vec<&String> =
+                        named.filter_map(|(t, _)| explicit(t)).collect();
+                    if touched.is_empty() {
+                        touched.push(&types[0]);
+                    }
+                    if touched.iter().any(|ty| !may(&rights, "write", ty, &room)) {
                         return Err(denied("write", &id));
                     }
                     if s.frozen(&id, lifecycle)? {
                         continue;
                     }
                     for (t, attrs) in op["types"].as_object().into_iter().flatten() {
-                        if !is_a(&ty, t) || t == "*" {
+                        if explicit(t).is_none() {
                             return Err(kernel_error(
                                 "type.not_attached",
                                 400,
@@ -1364,23 +1838,24 @@ impl Fake {
                     }
                     let mut values = Vec::new();
                     for (t, attrs) in op["types"].as_object().into_iter().flatten() {
-                        values.extend(write_values(&ty, t, attrs)?);
+                        let ty = explicit(t).expect("checked above");
+                        values.push((ty, write_values(ty, t, attrs)?));
                     }
                     let o = s.objects.get_mut(&id).expect("object");
-                    for (k, v) in values {
-                        match v {
-                            Some(v) => o.attrs.insert(k, v),
-                            None => o.attrs.remove(&k),
-                        };
+                    for (ty, v) in values {
+                        o.set(ty, v);
                     }
                     o.version = txn;
+                    s.events.push((id.clone(), "update".into(), types, None));
                     written.push(id);
                 }
                 "delete" => {
                     let id = resolve(&local, &op["id"]);
                     let o = s.objects.get(&id).ok_or_else(|| not_found(&id))?;
-                    let (room, ty) = (o.room.clone(), o.ty.clone());
-                    if !may(&rights, "delete", &ty, &room) {
+                    let types = o.types();
+                    self.before_delete(&s, &types, &id, op)?;
+                    // on each explicit type
+                    if types.iter().any(|t| !s.can_as(&rights, "delete", &id, t)) {
                         return Err(denied("delete", &id));
                     }
                     if s.frozen(&id, lifecycle)? {
@@ -1393,11 +1868,38 @@ impl Fake {
                         }
                     }
                 }
+                "content" => {
+                    let id = resolve(&local, &op["id"]);
+                    if !s.objects.contains_key(&id) {
+                        return Err(not_found(&id));
+                    }
+                    let data = op["base64"]
+                        .as_str()
+                        .ok_or_else(|| kernel_error("content.source", 400, json!({})))?;
+                    let data = base64_decode(data)
+                        .ok_or_else(|| kernel_error("content.bad_base64", 400, json!({})))?;
+                    let mt = op["mediaType"].as_str().ok_or_else(|| {
+                        kernel_error("content.media_type_missing", 400, json!({}))
+                    })?;
+                    // on the type that has the content
+                    let ty = s.objects[&id].types();
+                    let ty = ty.iter().find(|t| *t == "colors:Logo").unwrap_or(&ty[0]);
+                    if !s.can_as(&rights, "write", &id, ty) {
+                        return Err(denied("write", &id));
+                    }
+                    if s.frozen(&id, lifecycle)? {
+                        continue;
+                    }
+                    let o = s.objects.get_mut(&id).expect("object");
+                    o.content = Some((stored_media_type(mt), data));
+                    o.version = txn;
+                    let types = o.types();
+                    s.events.push((id.clone(), "content".into(), types, None));
+                }
                 "freeze" => {
                     let id = resolve(&local, &op["id"]);
                     let o = s.objects.get(&id).ok_or_else(|| not_found(&id))?;
-                    let (room, ty) = (o.room.clone(), o.ty.clone());
-                    if !may(&rights, "freeze", &ty, &room) {
+                    if !o.types().iter().any(|t| may(&rights, "freeze", t, &o.room)) {
                         return Err(denied("freeze", &id));
                     }
                     freeze.push(id);
@@ -1456,7 +1958,7 @@ impl Host for Fake {
         let store = s.open.as_ref().unwrap_or(&s.store);
         if store.can(&rights, "read", id) {
             Ok(store
-                .view(id, names_rooms(&rights), Some(&rights))
+                .view_for(id, &rights, names_rooms(&rights), Some(&rights))
                 .to_string())
         } else {
             Err(kernel_error("object.not_found", 404, json!({ "id": id })))
@@ -1487,7 +1989,7 @@ impl Host for Fake {
                         .all(|(k, v)| store.objects[*id].attrs.get(k) == Some(v))
                 })
                 .take(200)
-                .map(|id| store.view(id, rooms, None))
+                .map(|id| store.view_for(id, &rights, rooms, None))
                 .collect();
             return Ok(Value::Array(found).to_string());
         }
@@ -1516,7 +2018,10 @@ impl Host for Fake {
         };
         let refs = (f.get("references").and_then(Value::as_bool) == Some(true))
             .then_some(rights.as_slice());
-        let items: Vec<Value> = page.iter().map(|id| store.view(id, rooms, refs)).collect();
+        let items: Vec<Value> = page
+            .iter()
+            .map(|id| store.view_for(id, &rights, rooms, refs))
+            .collect();
         Ok(json!({ "items": items, "next": next }).to_string())
     }
 
@@ -1555,6 +2060,10 @@ impl Host for Fake {
             let e = kernel_error("module.read_only", 400, json!({ "reason": "data source" }));
             return Err(self.abort(e));
         }
+        if self.state.borrow().in_hook {
+            let e = kernel_error("module.read_only", 400, json!({ "reason": "hook" }));
+            return Err(self.abort(e));
+        }
         let ops: Value = serde_json::from_str(ops).expect("ops are JSON");
         let ops = ops.as_array().cloned().unwrap_or_default();
         self.apply(&ops)
@@ -1586,8 +2095,32 @@ impl Host for Fake {
         Ok(json!({ "colors": ROOM_CUSTOM, "colors-builtin": ROOM_BUILTIN }).to_string())
     }
 
-    fn content(&self, _id: &str) -> Result<Vec<u8>, String> {
-        unimplemented!("fake host: content is not modelled yet")
+    fn content(&self, id: &str) -> Result<Vec<u8>, String> {
+        self.log("content", id);
+        let rights = self.rights();
+        let s = self.state.borrow();
+        if let Some(e) = s.failures.get("content") {
+            return Err(e.clone());
+        }
+        let store = s.open.as_ref().unwrap_or(&s.store);
+        // on the type that has the content, where the object has it
+        let logo = store.objects.get(id).is_some_and(|o| o.is("colors:Logo"));
+        let readable = match logo {
+            true => store.can_as(&rights, "read", id, "colors:Logo"),
+            false => store.can(&rights, "read", id),
+        };
+        if !readable {
+            return Err(kernel_error("rights.denied", 404, json!({})));
+        }
+        match &store.objects[id].content {
+            None => Err(kernel_error("content.none", 404, json!({}))),
+            Some((_, bytes)) if bytes.len() > MAX_MODULE_CONTENT => Err(kernel_error(
+                "module.content_too_large",
+                400,
+                json!({ "size": bytes.len() }),
+            )),
+            Some((_, bytes)) => Ok(bytes.clone()),
+        }
     }
 
     fn modules(&self) -> Result<String, String> {
@@ -1635,7 +2168,7 @@ impl Host for Fake {
         if let Some((id, o)) = store
             .objects
             .iter()
-            .find(|(_, o)| o.room == room && is_a(&o.ty, "colors:Settings"))
+            .find(|(_, o)| o.room == room && o.is("colors:Settings"))
         {
             entry["id"] = json!(id);
             entry["version"] = json!(o.version);

@@ -9,10 +9,15 @@ choice, with reference tests, and the
 TypeScript types of the results (`i3cm/ui/resolved.ts`). The declarative module part is in place:
 the [types](developer/types.md), the [manifest](developer/types.md#manifest) with start number,
 rooms, profiles, carrier and pages, the [view](developer/types.md#view) and the texts. The runtime
-component runs the operations [`check`](developer/operations.md#check),
-[`preview`](developer/operations.md#preview) and [`clone`](developer/operations.md#clone) and the
-lifecycle hook [`setup`](developer/operations.md#setup); `resolve`, the hooks on saving and the
-content of the pages follow.
+component runs:
+
+- the operations [`check`](developer/operations.md#check),
+  [`preview`](developer/operations.md#preview) and [`clone`](developer/operations.md#clone);
+- the data source [`resolve`](developer/operations.md#resolve);
+- the lifecycle hook [`setup`](developer/operations.md#setup);
+- the hook [`validate`](developer/operations.md#validate) on schemes and logos.
+
+The hook `checkChoice` and the content of the pages follow.
 
 ## Where to start
 

@@ -186,15 +186,31 @@ fn setup_works_as_the_carrier_in_one_order() {
     );
     assert!(calls.iter().all(|c| c.who == CARRIER));
     let functions: Vec<&str> = calls[1..].iter().map(|c| c.function).collect();
-    assert_eq!(functions, ["rooms", "query", "query", "order"]);
-    assert!(calls[2].arg.starts_with("colors:Scheme "));
-    assert!(calls[2].arg.contains(r#""where":"builtin = true""#));
-    assert!(calls[3].arg.starts_with("colors:Config "));
+    // `me` tells the system account, whose own objects alone count as editions; then the
+    // built-in objects, one query per key to create (is it held in colors-builtin?), the
+    // configuration
+    let p = package();
+    let mut families: Vec<&str> = p.iter().map(|s| s.family()).collect();
+    families.sort_unstable();
+    families.dedup();
+    let keys = families.len();
+    let mut expected = vec!["rooms", "me", "query"];
+    expected.extend(std::iter::repeat_n("query", keys));
+    expected.extend(["query", "order"]);
+    assert_eq!(functions, expected);
+    assert!(calls[3].arg.starts_with("colors:Scheme "));
+    assert!(calls[3].arg.contains(r#""where":"builtin = true""#));
+    assert!(calls[4].arg.contains(r#""where":"key = '"#));
+    assert!(calls[4 + keys].arg.starts_with("colors:Config "));
 }
 
 #[test]
 fn setup_called_with_another_identity_still_works_as_the_carrier() {
     let f = Fake::tenant(PERSON);
+    // the kernel runs lifecycle hooks as the carrier, so `validate` at the end of the order runs
+    // as the carrier too; in a person's order it would refuse the built-in schemes
+    // (`tests_validate`), so this test of `setup` alone runs without the hooks
+    f.state.borrow_mut().hooks = false;
     run_setup(&f, "activate", &package()).unwrap();
     let calls = f.calls();
     assert_eq!(
@@ -562,7 +578,7 @@ fn edition_views_are_read_over_all_parts() {
     let f = Fake::tenant(CARRIER);
     run_setup(&f, "activate", &package()).unwrap();
     let id = id(&f, ROOM_BUILTIN, "signal-standard-2");
-    let e = setup::edition_in(&f, &f.view(&id), ROOM_BUILTIN)
+    let e = setup::edition_in(&f, &f.view(&id), ROOM_BUILTIN, None)
         .unwrap()
         .unwrap();
     assert_eq!(
@@ -574,12 +590,12 @@ fn edition_views_are_read_over_all_parts() {
     assert!(f.calls().iter().any(|c| c.function == "may"));
     rooms_named(&f);
     assert!(
-        setup::edition_in(&f, &f.view(&id), ROOM_BUILTIN)
+        setup::edition_in(&f, &f.view(&id), ROOM_BUILTIN, None)
             .unwrap()
             .is_some()
     );
     assert_eq!(
-        setup::edition_in(&f, &f.view(&id), ROOM_CUSTOM).unwrap(),
+        setup::edition_in(&f, &f.view(&id), ROOM_CUSTOM, None).unwrap(),
         None
     );
 }
@@ -597,7 +613,7 @@ fn a_frozen_built_in_scheme_in_colors_is_no_edition() {
     attrs["edition"] = json!(5);
     let forged = f.put(&ty, ROOM_CUSTOM, attrs, true);
     assert_eq!(
-        setup::edition_in(&f, &f.view(&forged), ROOM_BUILTIN).unwrap(),
+        setup::edition_in(&f, &f.view(&forged), ROOM_BUILTIN, None).unwrap(),
         None
     );
     let before = f.store().objects.len();
@@ -945,9 +961,13 @@ fn refused(f: &Fake, ops: Value) -> String {
     e["error_id"].as_str().unwrap().to_string()
 }
 
+/// A built-in scheme with key `key` (`<family>-<edition>`), valid for the hook `validate`.
 fn scheme_create(name: &str, key: &str, room: &str) -> Value {
     let (ty, mut attrs) = setup::attributes(&package()[0]);
+    let (family, edition) = key.rsplit_once('-').expect("<family>-<edition>");
     attrs["key"] = json!(key);
+    attrs["family"] = json!(family);
+    attrs["edition"] = json!(edition.parse::<u32>().expect("edition"));
     json!({ "op": "create", "ref": name, "room": room, "types": { ty: attrs } })
 }
 
@@ -1057,9 +1077,9 @@ fn the_fake_kernel_answers_only_what_the_identity_may_read() {
 }
 
 #[test]
-#[should_panic(expected = "not modelled")]
+#[should_panic(expected = "modelled for read and history only")]
 fn host_functions_the_flows_do_not_use_are_not_modelled() {
-    let _ = Fake::tenant(CARRIER).content("x");
+    let _ = Fake::tenant(CARRIER).may("x", "write", None);
 }
 
 /// The references of the fake are those of `i3cm/types/colors.ts`: name, holder, target, list,

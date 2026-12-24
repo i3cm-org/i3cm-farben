@@ -3,8 +3,8 @@
 This page describes the target design. Implemented so far are the logic crate with all color
 rules, checks and the built-in schemes, the declarative part (types, manifest, view, texts,
 page declarations, operations, hooks), and the runtime component with the operations `resolve`,
-`check`, `preview` and `clone` and the lifecycle hook `setup`; the hooks on saving and the
-content of the pages follow ([status](README.md)). The
+`check`, `preview` and `clone`, the hook `validate` on schemes and logos and the lifecycle hook
+`setup`; the hook `checkChoice` and the content of the pages follow ([status](README.md)). The
 sections below say where this matters.
 
 ## Parts and who does what
@@ -83,19 +83,20 @@ CI.
 ([`read_definition`](developer/operations.md#preview)),
 `i3cm/ui/resolved.ts` with its type check in `test/ui/`, the declarative part of `i3cm/`
 (manifest, types, view, texts, page templates without content, the operations with the hooks of
-`setup`), checked by `typecat` in CI, and `ops/component/` with the operations
+`validate` and `setup`), checked by `typecat` in CI, and `ops/component/` with the operations
 [`resolve`](developer/operations.md#resolve), [`check`](developer/operations.md#check),
 [`preview`](developer/operations.md#preview) and [`clone`](developer/operations.md#clone), the
-lifecycle hook [`setup`](developer/operations.md#setup) and the
-[error form](developer/operations.md#error-form). The hooks `validate` and `checkChoice`,
+hook [`validate`](developer/operations.md#validate), the lifecycle hook
+[`setup`](developer/operations.md#setup) and the
+[error form](developer/operations.md#error-form). The hook `checkChoice`,
 `i3cm/ui/colors.ts` and the content of the pages follow.
 
 ## Data flow
 
 Of this flow, the computations behind steps 1 to 5 (definitions of the built-in schemes,
 validation, reading a definition, cloning, resolution, checks) are implemented in the logic crate, and the types the
-objects are stored as are declared. Step 1 runs in the component. The operations over HTTP, the
-hooks on saving, the frame and the content of the pages are not built yet.
+objects are stored as are declared. Step 1 runs in the component, and so does the check on save in
+step 2 (the hook `validate`). The frame and the content of the pages are not built yet.
 
 1. On activation, the module creates the seven [built-in schemes](developer/types.md#built-in-schemes)
    in every tenant and freezes them. It also creates the tenant's configuration with defaults

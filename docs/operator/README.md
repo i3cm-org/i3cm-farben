@@ -5,13 +5,21 @@
 `colors` is a mandatory module. It is part of the module set of an i3cm image and is active in
 every tenant. There is nothing to install separately and nothing to activate. Since 0.8.0 its
 package carries the WebAssembly component with the lifecycle hook `setup`, since 0.9.0 the
-operations `check`, `preview` and `clone`, and since 0.10.0 `resolve`; the hooks on saving and the
-content of the pages follow (see the [status](../../README.md)). Until the pages
+operations `check`, `preview` and `clone`, since 0.10.0 `resolve`, and since 0.11.0 the hook
+`validate`, which checks schemes and logos when they are saved; the hook `checkChoice` and the
+content of the pages follow (see the [status](../../README.md)). `validate` checks what an order
+writes, not what is stored already: schemes and logos saved before 0.11.0 are checked the next time
+they are changed. Each run of `validate` takes the module's system account once
+(`impersonate`), so the audit trail holds one such line per saved scheme or logo. The room
+`colors-builtin` belongs to the module: `validate` refuses every write there by another account,
+a tenant administrator included. Moving an object in or out (`move`, `place`, `remove`) runs no
+hook; an object moved in does not count as a built-in edition, because the module did not create
+it. Until the pages
 have content, the package goes into no image.
 
 | Need | Value |
 |---|---|
-| Kernel | 0.12.7 or later (`minKernel`; an older kernel refuses the package with `module.kernel_too_old`) |
+| Kernel | 0.12.8 or later (`minKernel`; an older kernel refuses the package with `module.kernel_too_old`) |
 | Required modules | `base` |
 | Secrets, external services | none |
 | Network access | none |
@@ -51,7 +59,13 @@ false}` and the kernel records the module's version for the tenant (`GET /v1/mod
 `created` lists the keys of the new built-in schemes, `config` whether the configuration was
 created. `skipped` lists editions not created because another built-in object holds their key,
 `unfrozen` built-in schemes that are not frozen; the module repairs neither, and both should be
-empty ([`setup`](../developer/operations.md#setup)). An answer with `"testPackage": true` comes
+empty ([`setup`](../developer/operations.md#setup)). `foreign`, present only when there are any,
+lists objects in `colors-builtin` that the module did not create (`key`, `id`) and that carry
+`builtin: true` or hold the key of an edition to create: moved there, or made by hand before the
+module checked writes. None of them counts as an edition. If one holds the key of an edition to
+create, that key is also under `skipped`: the edition is not created, and its family keeps its
+previous edition; the run itself succeeds. Remedy: [move the object out](#moving-an-object-out-of-colors-builtin);
+the next version of the module that reaches the tenant then creates the edition. An answer with `"testPackage": true` comes
 from a test build: such a package belongs on throwaway tenants only and is never released; a
 tenant that has seen it keeps its test edition and is to be discarded.
 
@@ -61,7 +75,10 @@ The hooks run once per module version and tenant: after a successful run, `setup
 only when a higher version of the module reaches the tenant, not at every start. A failed run
 leaves the module held in that tenant: its operations answer `module.upgrade_pending`, and the
 kernel retries the run at the next start (or when the operator syncs the module), until it
-succeeds. The answer of a run, successful or not, appears in the log of the sync. Built-in schemes
+succeeds. The error of a failed run is reported by the sync, in the log of the server too. The answer
+of a successful run is not: the kernel (0.12.8) discards it. To see whether an edition was left out,
+look at the room `colors-builtin`: a scheme there with `builtin: false`, or created by another
+account than `colors:system`, is not the module's. Built-in schemes
 are frozen: they can be neither renamed nor deleted, by anyone, so no remedy below asks for that.
 The usual causes:
 
@@ -69,11 +86,27 @@ The usual causes:
   account cannot see, because it was moved out of the room `colors` or hidden. `setup` then finds
   none, creates one, and the kernel refuses the second. Remedy: move the configuration back into
   the room `colors`, or make it visible to the module again; the next start completes the run.
-- **`colors.builtin_missing`** or **`integrity.not_unique`:** an object that is not frozen holds
-  the key of an edition `setup` has to create (only an account with rights beyond the module's
-  profiles can make one). Remedy: if that object is not frozen, change its key or delete it; if
-  it is frozen, nothing in the tenant can fix it: report it to the maintainers of the module with
-  the key from the error.
+  Do not delete the configuration: the kernel 0.12.8 keeps the place of a deleted configuration
+  taken, so no new one can be created and the next upgrade of the module fails with this error,
+  without a remedy in the tenant. Change it instead.
+- **`colors.builtin_missing`:** the tenant has no configuration yet, and an object in
+  `colors-builtin` that is no edition (not created by the module, or not frozen) holds the key of
+  the only edition of a family the configuration needs (`params.family`). Only an account with
+  rights beyond the module's profiles can have put it there. While the tenant has a configuration,
+  such an object does not stop `setup`: the run succeeds and names it under `skipped`, and under
+  `foreign` if the module did not create it. Remedy:
+  [move the object out](#moving-an-object-out-of-colors-builtin); the next start completes the run.
+- **`integrity.not_unique`:** an object in `colors-builtin` that the module's system account cannot
+  see holds the key of an edition `setup` creates. The kernel counts the key of a hidden object,
+  but shows the object only to accounts with the right `hide` on it, which the system account does
+  not have. Usually it is a built-in scheme of the module itself that someone hid: `setup` then
+  takes the edition for missing and tries to create it at every start, and the module stays held in
+  that tenant. Remedy: an account that may hide the object shows it again (an order with
+  `{"op": "unhide", "id": "<id>"}`; it finds the object with a query on `colors:Scheme` with
+  `_hidden = true` and `?hidden=true`, or in the audit trail under `hide`); the next start completes
+  the run. If the object shown again is not the module's, that run names it under `foreign` (see
+  above). Do not hide built-in schemes: to keep one out of the choice, leave it out of the tenant's
+  allowed schemes.
 - **`colors.builtin_conflict`:** frozen built-in schemes contradict each other (a key or an
   edition twice), which only a hand-made object frozen in the room `colors-builtin` can cause
   (one in `colors` never counts as built in). Nothing in the tenant can fix
@@ -81,6 +114,19 @@ The usual causes:
 - **`colors.kernel_answer`:** a kernel older than the module requires, or a built-in scheme
   without its key, family or edition. Remedy: check the kernel version against `minKernel`,
   otherwise report it to the maintainers of the module with both versions.
+
+### Moving an object out of `colors-builtin`
+
+Inside `colors-builtin` only the module writes: changing the key of an object there or deleting it
+answers `colors.builtin_readonly`, for a tenant administrator too. An account with the rights
+`place` and `remove` (the guardian role `base:admin` holds them) moves the object into another room
+instead, where no scheme has the same key: `{"op": "move", "id": "<id>", "room": "<room>"}`. Moving
+works for a frozen object as well, and it is enough for `setup`. Afterwards the object can be deleted
+there. If it carries `builtin: true`, the module still refuses that; first set `builtin` to `false`,
+`edition` to 0 and `family` to the value of `key` in one update and end its `supersedes` link if it
+has one. A frozen object with `builtin: true` can be neither changed nor deleted; it stays in the
+other room, where it counts as no edition. Move only objects named under `foreign` or holding a key
+as described above, never an edition of the module.
 
 ### If `resolve` answers `colors.no_access`
 
@@ -103,7 +149,7 @@ What an upgrade brings in detail:
 
 ## Packages
 
-CI checks the declarative part with the kernel's `typecat` (against kernel 0.12.7), builds and
+CI checks the declarative part with the kernel's `typecat` (against kernel 0.12.8), builds and
 tests the Rust workspace, and builds the component for `wasm32-wasip2` against the kernel's WIT
 world `i3cm:module@0.12.0`, pinned in `ops/wit/` with its checksum and compared with the kernel
 tag in CI ([decision 0023](../decisions/0023-pinned-wit-file-and-fake-host.md)). On a release tag
