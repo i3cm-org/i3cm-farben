@@ -28,11 +28,13 @@ jobs:
       tag-runner: github
       rust-toolchain: stable
       typecat: true
-      # The kernel the module is built against: the commit of the tag v0.12.8 of i3cm-org/i3cm-base
-      # (module world 0.12.0 with modules(), base:ModuleConfig, base:PersonSettings, color.start,
-      # pages per level, freezing). The job pins checks the same commit. Move both on purpose,
-      # never to a moving branch.
-      kernel-ref: a50a5a0cdf703160b26016616186de8ee46e6e95        # v0.12.8
+      # The kernel the module is checked against: a fixed commit of the branch kern-0.13 of
+      # i3cm-org/i3cm-base (pre-release of 0.13.0: hooks of phase transaction, attached and detached
+      # in their entries, settings only in personal rooms). Before this is merged, the commit of
+      # the tag of the kernel pre-release goes here, with the tag in the comment. The job pins checks
+      # that this kernel still runs the module world the component is built against. Move it on
+      # purpose, never to a moving branch.
+      kernel-ref: c69631120520989c6792d18ead2fcf31d9ccd67d        # kern-0.13, no tag yet
       rust-targets: wasm32-wasip2
       # the component the package carries (module.wasm)
       module-wasm: colors_component.wasm
@@ -72,8 +74,9 @@ jobs:
       I3CM_REGISTRY_TOKEN: ${{ secrets.I3CM_REGISTRY_TOKEN }}
 
   # The WIT of the kernel lies in ops/wit/module.wit with its checksum: it must be the file of the
-  # kernel tag the component is built against (and of that release's WIT archive, once the release
-  # carries one). The version of the module is one value: the Cargo workspace and module.version in
+  # kernel tag whose world the component is built against (and of that release's WIT archive, once the
+  # release carries one), and the kernel of kernel-ref above must still carry it, as the current world
+  # or as a compatible one. The version of the module is one value: the Cargo workspace and module.version in
   # i3cm/module.ts (the job ci compares the Cargo version with a tag).
   pins:
     runs-on: ubuntu-latest
@@ -105,6 +108,24 @@ jobs:
           else
             echo "::notice::release $KERNEL_TAG carries no WIT archive; compared with wit/module.wit of the tag"
           fi
+      - name: The kernel of kernel-ref runs this world
+        run: |
+          set -eu
+          ref=$(sed -n 's/^ *kernel-ref: \([0-9a-f]\{40\}\) .*/\1/p' .github/workflows/ci.yml)
+          [ -n "$ref" ] || { echo "::error::kernel-ref is not a commit"; exit 1; }
+          world=$(sed -n 's/^package i3cm:module@\([0-9.]*\);.*/\1/p' ops/wit/module.wit)
+          [ -n "$world" ] || { echo "::error::ops/wit/module.wit names no version"; exit 1; }
+          k="$RUNNER_TEMP/kernel-ref"
+          git init -q "$k"
+          git -C "$k" fetch -q --depth 1 "$KERNEL_REPO" "$ref"
+          for p in wit/module.wit "wit/compat/module-$world.wit"; do
+            if git -C "$k" show "$ref:$p" 2>/dev/null | cmp -s - ops/wit/module.wit; then
+              echo "kernel $ref carries the world $world in $p"
+              exit 0
+            fi
+          done
+          echo "::error::kernel $ref does not carry the world $world as in ops/wit/module.wit"
+          exit 1
       - name: One version
         run: |
           set -eu
