@@ -10,8 +10,10 @@ operations `check`, `preview` and `clone`, since 0.10.0 `resolve`, since 0.11.0 
 `checkChoice`, which checks the schemes a configuration names, and since 0.13.0 also the scheme a person
 chooses, and since 0.14.0 `validate` also keeps the kind of a scheme; the content of the pages follows (see the [status](../../README.md)). `validate` checks what an order
 writes, not what is stored already: schemes and logos saved before 0.11.0 are checked the next time
-they are changed. Each run of `validate` takes the module's system account once
-(`impersonate`), so the audit trail holds one such line per saved scheme or logo; `checkChoice` does the same per
+they are changed. Each check by `validate` takes the module's system account once
+(`impersonate`), so the audit trail holds one such line per saved scheme or logo, and two when an order
+attaches a scheme type to an object: `validate` then runs before the attach and at the end of the order.
+`checkChoice` takes the account once per
 configuration whose schemes an order changes and per new choice of a person. The room
 `colors-builtin` belongs to the module: `validate` refuses every write there by another account,
 a tenant administrator included. Moving an object in or out (`move`, `place`, `remove`) runs no

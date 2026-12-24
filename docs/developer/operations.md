@@ -414,7 +414,7 @@ asked for it.
 |---|---|---|
 | `colors:Scheme` (both subtypes), `create`, `update`, and `link` at the end `supersedes` | `commit`: once per scheme at the end of the order, on its end state; `triggers` lists every event | an object that carries no scheme type at the end (a type detached later in the order) passes; otherwise, in this order: `builtin: true` written by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`); any write to a scheme in `colors-builtin` by another account (the same error and field); attributes that do not read as a scheme (`colors.definition` with the place, `colors.format`); on every scheme but one the system account created in `colors-builtin`, the marks of a built-in scheme (`colors.builtin_readonly`, `field` the first of `builtin`, `edition`, `supersedes`, `family`); both scheme types on one object (`colors.definition`, `field: "type"`); the values (the other [errors](#validate-errors)) |
 | `colors:Scheme`, `create`, looked at only when it is an `attach` | `before`: on the state before the attach | an object that carries one scheme type gets the other one, for every account (`colors.kind_fixed`, `field: "type"`, the object in `target`; [the kind of a scheme](#the-kind-of-a-scheme)) |
-| `colors:Scheme`, `delete` (also detaching a scheme type) | `before`: on the state before the delete | an object with `builtin: true`, or any scheme in `colors-builtin`, deleted by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`). Then, only for a detach of `colors:BaseScheme` and for every account: an object that the `colorScheme` of a configuration names, of this module or another, as far as the system account can read the configuration (`colors.kind_fixed`, `field: "colorScheme"`, the configuration in `target` if the writer may read it) |
+| `colors:Scheme`, `delete` (also detaching a scheme type) | `before`: on the state before the delete | an object with `builtin: true`, or any scheme in `colors-builtin`, deleted by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`). Then, only for a detach of `colors:BaseScheme` and for every account: an object that the `colorScheme` of a configuration names, of this module or another, as far as the account that reads the scheme (the system account, or else the writer) can read the configuration (`colors.kind_fixed`, `field: "colorScheme"`, the configuration in `target` if the writer may read it) |
 | `colors:Logo`, `create`, `content`, and `link` at the end `scheme` | `commit`: at the end of the order, on its end state | a logo whose scheme lies in `colors-builtin`, written by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`; built-in schemes carry no logo); then the media type and the size of the stored content; more than 256 KiB is refused before the bytes are read (`colors.logo_size`, or `colors.logo_type` for a media type other than PNG and SVG); then the bytes, read with `content(id)`: PNG signature, size, and the [SVG check](types.md#svg-check) for `image/svg+xml`. Bytes that cannot be read: a PNG is judged by its media type, an SVG is refused (`colors.logo_svg`, `field: "syntax"`). A logo without content passes when the order wrote none, and writing its content runs the hook again; when the order wrote content and neither the system account's view nor the writer's shows any, what was stored cannot be told, and the hook refuses with `colors.kernel_answer` (`function: "get"`, the object's id in `target`) |
 
 - **Who writes.** The hook compares `me()` of its handle with `me()` of the handle it gets from
@@ -518,11 +518,14 @@ Creating an object with both types at once is refused at the end of the order
 
 Limits:
 
-- A configuration the system account cannot read (in a park room of its module, or hidden) is not seen:
-  an object it names can lose `colors:BaseScheme`.
+- Whether a configuration names the object is decided by the view of the account that reads the scheme:
+  the system account, or the writer where the system account cannot read the scheme (a room outside
+  the module's). A configuration that account cannot read (in a park room of its module, hidden, or, for
+  the writer, of a module they have no access to) is not seen: an object it names can lose
+  `colors:BaseScheme`.
 - An object that also has a type of another kind can lose its scheme type and then get the other one.
-  No configuration the system account reads names it as `colorScheme` at that point, and a new
-  reference is checked.
+  No configuration that account can read names it as `colorScheme` at that point, and a new reference
+  is checked by [`checkChoice`](#checkchoice), also when the same order ended the old one before.
 - An object that neither the system account nor the writer can read is not checked.
 
 ## `checkChoice`
