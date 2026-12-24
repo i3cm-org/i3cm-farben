@@ -15,7 +15,8 @@
 //!   call of the operation wrote is rolled back, and the operation fails with that error even if
 //!   the module goes on. [`Fake::end`] is the end of the operation: the kernel's checks run on the
 //!   objects the operation wrote, `@uniqueIn("room")` of `key` (`integrity.not_unique`), required
-//!   references and cardinalities (`integrity.violated`), and only then is the order kept. A second
+//!   references and cardinalities (`integrity.violated`, every one of them in `params.violations` as
+//!   the kernel lists them), and only then is the order kept. A second
 //!   live `colors:Config` is refused at once (`config.exists`). Each `order` call answers
 //!   `conflicts`: keys its objects share with another object in their room now.
 //! - **Data sources only read.** With [`State::read_only`] (an operation marked `dataSource`)
@@ -35,7 +36,10 @@
 //!   `update` removes the attribute. Not checked: required attributes missing at `create`.
 //! - **References** are checked against [`REFERENCES`], which a test compares with
 //!   `i3cm/types/colors.ts`: the name, the direction (holder type at `from`), the type of the
-//!   target, single or list, and the cardinality of the other end.
+//!   target, single or list, and the cardinality of the other end. To link takes `write` on the
+//!   holder (`create` is enough on one the order created) and `read` on the target
+//!   (`rights.denied`), to unlink only `write` on the holder; a holder the identity cannot read is
+//!   `object.not_found` for both.
 //! - **Frozen objects.** A write to one is left out and counted (`frozen_skipped`) in a lifecycle
 //!   order, as the kernel does for `activate` and `upgrade`, and refused with `object.frozen`
 //!   otherwise.
@@ -72,7 +76,12 @@
 //!   stored (`mode` a string, `highContrast` a boolean; the reference `scheme` is no attribute and
 //!   not among them), read in the open order; `settings.not_person` (409) for an identity that is
 //!   no person (the carrier after `impersonate`, the [`AGENT`]), `settings.not_requested` (409) with
-//!   [`State::not_requested`] (code outside a request of the person).
+//!   [`State::not_requested`] (code outside a request of the person). `PUT /v1/settings/colors` is an
+//!   order of the person with one `create` or `update` of the settings; the link to the person it
+//!   also makes (`base:PersonSettings.person`), a second settings object in the room
+//!   (`settings.exists`) and the types the room refuses (`personal.type_not_allowed`) are not
+//!   modelled. An object that also carries the settings type of another module ([`OTHER_SETTINGS`])
+//!   runs no hook of this module.
 //!
 //! - **Objects with several types.** An object carries one or more explicit types ([`Obj::ty`], and
 //!   [`Obj::also`] for the others with the attributes they declare): `create` with several types,
@@ -81,7 +90,7 @@
 //!   frozen object, and is an event `create` of the attached type alone. `detach` needs `delete` on
 //!   the type, refuses one the object does not have (`type.not_attached`) and the last one
 //!   (`type.last`), and is an event `delete` of that type alone; a link that needs the type gone is
-//!   `integrity.violated` at the end of the order (reason `reference.type_lost`), but for
+//!   `integrity.violated` at the end of the order (`reference.type_lost`), but for
 //!   `colorScheme`, whose target the kernel lets be any object. `attach` also needs `create` on
 //!   `colors:Scheme` when it gives values of that part. `types` of a view names the types the object
 //!   was given and never a supertype, as the kernel; its `implied` types (brought by another type)
@@ -109,7 +118,8 @@
 //!   refused with `module.read_only`, reason `hook`); its calls are logged in
 //!   [`State::hook_calls`], apart from the operation's own. A refusing hook aborts the order, with
 //!   `params.hook` added as the kernel adds it. A write left out at a frozen object in a lifecycle
-//!   order runs no hook. A view names `created_by`: the identity of the order that created the
+//!   order runs no hook. With [`State::held`] an order that would run a hook is refused with
+//!   `module.upgrade_pending`, every other order goes on. A view names `created_by`: the identity of the order that created the
 //!   object, the system account for objects put in directly.
 //! - **Content.** An order writes content with `{"op": "content", "id", "mediaType", "filename"?,
 //!   "base64"}` (the kernel's inline form; tickets are not modelled), with `write` on the object
@@ -122,7 +132,7 @@
 //!   scheme, not on the logo (the manifest's reading of `@partOf @inheritsRights`).
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use serde_json::{Map, Value, json};
@@ -150,6 +160,8 @@ pub const ROOM_OTHER: &str = "00000000-0000-4000-8000-0000000000ff";
 /// The kernel's type of a module's configuration, and the subtype of another module.
 pub const MODULE_CONFIG: &str = "base:ModuleConfig";
 pub const OTHER_CONFIG: &str = "tasks:Config";
+/// The settings of a person for another module.
+pub const OTHER_SETTINGS: &str = "mail:Settings";
 
 /// Attributes `colors:Scheme` declares; the rest of a scheme's attributes belong to its subtype.
 pub const SCHEME_ATTRIBUTES: [&str; 9] = [
@@ -344,6 +356,10 @@ pub struct Store {
     txn: u64,
     /// a `colors:Config` was deleted: the kernel (0.12.8) keeps its place taken
     config_deleted: bool,
+    /// objects the open order created: a link at one of them needs only `create`
+    created: BTreeSet<String>,
+    /// objects the open order took a type off
+    detached: BTreeSet<String>,
     /// events of the open order for hooks of phase `commit`
     pub events: Vec<Event>,
 }
@@ -382,6 +398,9 @@ pub struct State {
     pub hooks: bool,
     /// a hook runs: its handle only reads, and its calls go to `hook_calls`
     pub in_hook: bool,
+    /// the module waits for its lifecycle hook in this tenant (or that hook failed): the kernel
+    /// refuses every order that would run one of its hooks
+    pub held: bool,
     /// the calls hooks made
     pub hook_calls: Vec<Call>,
 }
@@ -435,8 +454,14 @@ pub fn hooks_for(on: &str, phase: &str, types: &[String], end: Option<&str>) -> 
     manifest_hooks()
         .into_iter()
         .filter(|h| h.on == on && h.phase == phase && h.end.as_deref() == end)
-        .filter(|h| types.iter().any(|t| is_a(t, &h.ty)))
+        .filter(|h| types.iter().any(|t| is_a(t, &h.ty)) && !foreign_settings(types))
         .collect()
+}
+
+/// Whether an object of `types` holds settings of another module: hooks of this module do not run on
+/// it (the kernel's `foreign_settings`).
+fn foreign_settings(types: &[String]) -> bool {
+    types.iter().any(|t| t == OTHER_SETTINGS)
 }
 
 /// The media type as the kernel stores it: lower case, without parameters, empty as
@@ -645,7 +670,7 @@ pub fn personal_room(me: &str) -> String {
 pub fn self_right(me: &str) -> Right {
     Right::new(
         &["read", "write", "create", "history"],
-        &["base:PersonSettings", "colors:Settings"],
+        &["base:PersonSettings", "colors:Settings", OTHER_SETTINGS],
         &personal_room(me),
     )
 }
@@ -719,7 +744,7 @@ pub fn is_a(ty: &str, of: &str) -> bool {
         || of == "*"
         || (of == "colors:Scheme" && (ty == "colors:BaseScheme" || ty == "colors:SignalScheme"))
         || (of == MODULE_CONFIG && (ty == "colors:Config" || ty == OTHER_CONFIG))
-        || (of == "base:PersonSettings" && ty == "colors:Settings")
+        || (of == "base:PersonSettings" && (ty == "colors:Settings" || ty == OTHER_SETTINGS))
 }
 
 /// The value type of an attribute or struct field of `i3cm/types/colors.ts`, as the kernel's
@@ -1400,46 +1425,59 @@ impl Store {
                 ));
             }
         }
-        let broken = |reason: &str, id: &str, name: &str| {
-            kernel_error(
-                "integrity.violated",
-                409,
-                json!({ "reason": reason, "id": id, "reference": name }),
-            )
-        };
-        let violated = |id: &str, name: &str| broken("cardinality.violated", id, name);
-        let type_lost = |id: &str, name: &str| broken("reference.type_lost", id, name);
-        for (name, holder, target, list, required, most, _) in REFERENCES {
-            // links that need a type an object no longer has (after a detach)
-            for (id, o) in &self.objects {
-                let ts = || o.links.get(name).into_iter().flatten();
-                if ts().next().is_some() && !o.is(holder) {
-                    return Err(type_lost(id, name));
+        // every violation in one list, object by object, as the kernel's `check_end_state`
+        let mut violations = Vec::new();
+        for (id, o) in &self.objects {
+            for (name, holder, target, list, required, most, target_end) in REFERENCES {
+                let end = name.rsplit('.').next().unwrap_or(name);
+                let held = o.links.get(name).map_or(0, Vec::len);
+                let mut outside = |end: &str, n: usize, min: usize, max: Option<usize>| {
+                    if n < min || max.is_some_and(|m| n > m) {
+                        violations.push(json!({
+                            "error_id": "cardinality.violated", "object": id, "end": end,
+                            "reference": name, "count": n, "min": min, "max": max,
+                        }));
+                    }
+                };
+                if o.is(holder) && touched(o) {
+                    outside(end, held, usize::from(required), (!list).then_some(1));
                 }
-                let lost = |t: &&String| self.objects.get(*t).is_some_and(|x| !x.is(target));
-                if let Some(t) = ts().find(lost) {
-                    return Err(type_lost(t, name));
+                let holders = || {
+                    let all = self.objects.values().flat_map(|h| {
+                        let ts = h.links.get(name).into_iter().flatten();
+                        ts.filter(|t| *t == id).map(move |_| h)
+                    });
+                    all.collect::<Vec<&Obj>>()
+                };
+                if most.is_some() && o.is(target) {
+                    let hs = holders();
+                    if touched(o) || hs.iter().any(|h| touched(h)) {
+                        outside(target_end, hs.len(), 0, most);
+                    }
                 }
-            }
-            let mut held: BTreeMap<&String, Vec<&Obj>> = BTreeMap::new();
-            for (id, o) in self.objects.iter().filter(|(_, o)| o.is(holder)) {
-                let targets = o.links.get(name).map_or(0, Vec::len);
-                if touched(o) && ((required && targets == 0) || (!list && targets > 1)) {
-                    return Err(violated(id, name));
+                // links that need a type the order took off
+                if self.detached.contains(id) {
+                    let mut lost = |end: &str, n: usize, need: &str| {
+                        if n > 0 && !o.is(need) {
+                            violations.push(json!({
+                                "error_id": "reference.type_lost", "object": id,
+                                "reference": name, "end": end, "count": n, "type": need,
+                            }));
+                        }
+                    };
+                    lost(end, held, holder);
+                    lost(target_end, holders().len(), target);
                 }
-                for t in o.links.get(name).into_iter().flatten() {
-                    held.entry(t).or_default().push(o);
-                }
-            }
-            if let Some(m) = most
-                && let Some((t, _)) = held
-                    .iter()
-                    .find(|(_, hs)| hs.len() > m && hs.iter().any(|h| touched(h)))
-            {
-                return Err(violated(t, name));
             }
         }
-        Ok(())
+        if violations.is_empty() {
+            return Ok(());
+        }
+        Err(kernel_error(
+            "integrity.violated",
+            409,
+            json!({ "violations": violations }),
+        ))
     }
 }
 
@@ -1484,8 +1522,16 @@ impl Fake {
         }
     }
 
-    /// Runs hook operation `op` as `me` on a read-only handle; a refusal carries `params.hook`.
+    /// Runs hook operation `op` as `me` on a read-only handle; a refusal carries `params.hook`. A
+    /// module that is held refuses the order instead.
     fn run_hook(&self, me: &str, op: &str, params: Value) -> Result<(), String> {
+        if self.state.borrow().held {
+            return Err(kernel_error(
+                "module.upgrade_pending",
+                409,
+                json!({ "module": "colors", "hook": format!("colors:{op}") }),
+            ));
+        }
         let was = std::mem::replace(&mut self.state.borrow_mut().in_hook, true);
         let r = crate::run(&self.as_(me), op, &params.to_string());
         self.state.borrow_mut().in_hook = was;
@@ -1632,6 +1678,8 @@ impl Fake {
             }
             store.events.clear();
             store.check_end(store.txn)?;
+            store.created.clear();
+            store.detached.clear();
             self.state.borrow_mut().store = store;
         }
         Ok(out)
@@ -1756,6 +1804,7 @@ impl Fake {
                     s.events
                         .push((id.clone(), "create".into(), o.types(), None));
                     s.objects.insert(id.clone(), o);
+                    s.created.insert(id.clone());
                     s.one_config()?;
                     written.push(id.clone());
                     local.insert(op["ref"].as_str().unwrap_or_default().into(), id);
@@ -1819,6 +1868,7 @@ impl Fake {
                     let o = s.objects.get_mut(&id).expect("object");
                     o.drop_type(&ty);
                     o.version = txn;
+                    s.detached.insert(id);
                 }
                 "link" => {
                     let name = op["reference"].as_str().unwrap_or_default();
@@ -1840,9 +1890,6 @@ impl Fake {
                             &from
                         }));
                     };
-                    if !s.can(&rights, "read", &to) {
-                        return Err(not_found(&to));
-                    }
                     if !f.is(holder) || !t.is(target) {
                         return Err(kernel_error(
                             "reference.wrong_type",
@@ -1856,12 +1903,23 @@ impl Fake {
                         s.can(&rights, "write", &to)
                     } else {
                         let holders = from_types.iter().filter(|ty| is_a(ty, holder));
-                        holders
-                            .into_iter()
-                            .any(|ty| may(&rights, "write", ty, &f.room))
+                        let new = s.created.contains(&from);
+                        holders.into_iter().any(|ty| {
+                            may(&rights, "write", ty, &f.room)
+                                || (new && may(&rights, "create", ty, &f.room))
+                        })
+                    };
+                    // an order learns nothing of a holder it cannot read; a target it cannot read
+                    // is refused as a missing right
+                    let refuse = |art: &str, id: &str| match s.can(&rights, "read", &from) {
+                        false if !s.created.contains(&from) => not_found(&from),
+                        _ => denied(art, id),
                     };
                     if !writes {
-                        return Err(denied("write", &from));
+                        return Err(refuse("write", &from));
+                    }
+                    if !s.can(&rights, "read", &to) {
+                        return Err(refuse("read", &to));
                     }
                     if s.frozen(&from, lifecycle)? {
                         continue;
@@ -1898,7 +1956,11 @@ impl Fake {
                     let end = name.rsplit('.').next().unwrap_or(name);
                     let mut holders = from_types.iter().filter(|ty| is_a(ty, holder));
                     if !holders.any(|ty| may(&rights, "write", ty, &o.room)) {
-                        return Err(denied("write", &id));
+                        // as at `link`: a holder the identity cannot read is not there
+                        return Err(match s.can(&rights, "read", &id) {
+                            false if !s.created.contains(&id) => not_found(&id),
+                            _ => denied("write", &id),
+                        });
                     }
                     let at = o
                         .links

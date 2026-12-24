@@ -6,12 +6,13 @@
 every tenant. There is nothing to install separately and nothing to activate. Since 0.8.0 its
 package carries the WebAssembly component with the lifecycle hook `setup`, since 0.9.0 the
 operations `check`, `preview` and `clone`, since 0.10.0 `resolve`, since 0.11.0 the hook
-`validate`, which checks schemes and logos when they are saved, and since 0.12.0 the hook
-`checkChoice`, which checks the schemes a configuration names; the content of the pages follows (see the [status](../../README.md)). `validate` checks what an order
+`validate`, which checks schemes and logos when they are saved, since 0.12.0 the hook
+`checkChoice`, which checks the schemes a configuration names, and since 0.13.0 also the scheme a person
+chooses; the content of the pages follows (see the [status](../../README.md)). `validate` checks what an order
 writes, not what is stored already: schemes and logos saved before 0.11.0 are checked the next time
 they are changed. Each run of `validate` takes the module's system account once
 (`impersonate`), so the audit trail holds one such line per saved scheme or logo; `checkChoice` does the same per
-configuration whose schemes an order changes. The room
+configuration whose schemes an order changes and per new choice of a person. The room
 `colors-builtin` belongs to the module: `validate` refuses every write there by another account,
 a tenant administrator included. Moving an object in or out (`move`, `place`, `remove`) runs no
 hook; an object moved in does not count as a built-in edition, because the module did not create
@@ -123,8 +124,14 @@ configuration of any module. While `colors` waits for its lifecycle hook in a te
 failed, the kernel refuses such orders with `module.upgrade_pending`, also those of other modules;
 their other orders go on. Remedy: put `colors` right first (see above). `colors.config_scheme` from
 such an order means that `colorScheme` names something other than a base scheme in the module's two
-rooms; any other error with `hook` `colors:checkChoice` is a fault of this module or its interplay
-with the kernel.
+rooms, and `colors.not_allowed` (since 0.13.0) that a person chose a scheme the tenant does not allow.
+`colors.no_access` and `colors.format` with this `hook` have the causes they have in
+[`resolve`](#if-resolve-answers-colorsno_access); any other error with `hook` `colors:checkChoice` is a
+fault of this module or its interplay with the kernel.
+
+The same holds for persons since 0.13.0: while `colors` is held in a tenant, nobody there can choose
+another scheme (`module.upgrade_pending`). Mode and high contrast can still be changed and a choice
+ended, because neither runs a hook of the module.
 
 ### Moving an object out of `colors-builtin`
 
@@ -170,6 +177,13 @@ What an upgrade brings in detail:
 - **To 0.12.0, search:** `key`, `family` and `title` of the schemes are searchable; a search across
   all types finds them with `all=true` only, since schemes have no default view. The kernel rebuilds the search index of the module's objects itself, in the background after the upgrade; `reindex-search` is needed only if its log reports that this failed.
 - **To 0.12.0, rights:** the module's own account gets one more right, `read` on `base:ModuleConfig` at the root (profile `colors:keeper`). The upgrade itself says only that the profile `keeper` was updated; the kernel (0.12.8) lists rights, with a mark for those beyond the module's rooms, only when a module is activated. The right is named here and in the manifest. It covers the kernel's part of each module's configuration, for the hook [`checkChoice`](../developer/operations.md#checkchoice). Configurations are checked the next time their schemes are changed.
+- **To 0.13.0:** a person can choose only the default scheme or an allowed one; any other choice is
+  refused with `colors.not_allowed` ([`checkChoice`](../developer/operations.md#the-choice-of-a-person)).
+  Until 0.12.0 it was stored without effect. The upgrade changes no settings and needs no preparation:
+  choices stored earlier stay as they are, and one that is not allowed still has no effect and
+  hinders no other setting. No rights, types or profiles change, and the kernel required stays 0.12.8. A
+  client that links `scheme` again with every save has to stop doing so for an unchanged choice, or it
+  is refused once the permission is withdrawn.
 - **Higher data format:** the hook lifts custom schemes to the new format (`format`). Frozen built-in schemes are skipped and stay in the format they were created in. The module therefore reads every format from 1 up to its current one, permanently. Only a scheme whose format is newer than the module (for example after going back to an older module release) or below 1 is rejected, with `colors.format`. A format change alone needs no new edition of the built-in schemes.
 - **Changed color rule:** the result field `calc` goes up ([architecture](../architecture.md#determinism)). The release notes name the roles whose visible values change.
 

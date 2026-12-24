@@ -248,14 +248,25 @@ fn no_access() -> String {
 }
 
 /// The tenant's choice as the carrier reads it; the editions and the default are read once.
-struct Tenant<'a, H: Host> {
+pub(crate) struct Tenant<'a, H: Host> {
     sys: &'a H,
     editions: read::Editions<'a, H>,
     config: Option<Config>,
     default: Option<Stored>,
 }
 
-impl<H: Host> Tenant<'_, H> {
+impl<'a, H: Host> Tenant<'a, H> {
+    /// The choice of the tenant as `sys`, the carrier's handle, reads it now.
+    pub(crate) fn of(sys: &'a H) -> Result<Self, String> {
+        let room = read::room(sys, ROOM_BUILTIN)?;
+        Ok(Tenant {
+            sys,
+            editions: read::Editions::of_carrier(sys, &room),
+            config: config(sys)?,
+            default: None,
+        })
+    }
+
     /// The scheme `id` that applies: the newest edition for a built-in one. `None` for an ended
     /// reference (an object the kernel refuses to show) and for an object that is not of the kind
     /// wanted (`base`: a base scheme, else a signal scheme).
@@ -285,7 +296,7 @@ impl<H: Host> Tenant<'_, H> {
 
     /// The tenant's default base scheme (step 3), or the newest `standard` without a
     /// configuration or without a default the carrier can read (step 4).
-    fn default(&mut self) -> Result<Stored, String> {
+    pub(crate) fn default(&mut self) -> Result<Stored, String> {
         if let Some(d) = &self.default {
             return Ok(d.clone());
         }
@@ -335,6 +346,28 @@ impl<H: Host> Tenant<'_, H> {
         find_allowed(self.sys, &c.id, from, |x| ids.iter().any(|i| i == x))
     }
 
+    /// The scheme that applies when a person chooses `p`: the default when `p` is it, `p` itself
+    /// (its newest edition) when `allowed` names it, editions compared by their family; `None` when
+    /// a person may not choose `p`. The one rule for what `resolve` applies and for what the hook
+    /// `checkChoice` lets a person save. Without a configuration, or without a default the carrier
+    /// can read, the default is the newest `standard`; without a configuration nothing else can be
+    /// chosen.
+    pub(crate) fn chosen(&mut self, p: &str) -> Result<Option<Stored>, String> {
+        let default = self.default()?;
+        let ids = self.same(p)?;
+        let configured = self
+            .config
+            .as_ref()
+            .and_then(|c| c.choice.color_scheme.as_ref());
+        if ids.contains(&default.id) || configured.is_some_and(|d| ids.contains(d)) {
+            return Ok(Some(default));
+        }
+        match &self.config {
+            Some(c) if self.allowed(c, &ids)? => self.current(p, true),
+            _ => Ok(None),
+        }
+    }
+
     /// The effective base scheme for the person's settings `s`.
     fn effective(&mut self, s: &Settings) -> Result<Stored, String> {
         let default = self.default()?;
@@ -349,21 +382,11 @@ impl<H: Host> Tenant<'_, H> {
         {
             return Ok(k);
         }
-        // 2. the person's scheme when it is the default or allowed, editions by their family
-        if let Some(p) = &s.scheme {
-            let ids = self.same(p)?;
-            let default_ids: Vec<&String> = [Some(&default.id), c.choice.color_scheme.as_ref()]
-                .into_iter()
-                .flatten()
-                .collect();
-            if default_ids.iter().any(|d| ids.contains(d)) {
-                return Ok(default);
-            }
-            if self.allowed(&c, &ids)?
-                && let Some(chosen) = self.current(p, true)?
-            {
-                return Ok(chosen);
-            }
+        // 2. the person's scheme when it is the default or allowed
+        if let Some(p) = &s.scheme
+            && let Some(chosen) = self.chosen(p)?
+        {
+            return Ok(chosen);
         }
         // 3. and 4.
         Ok(default)
@@ -478,13 +501,7 @@ pub fn resolve<H: Host>(conn: &H, params: &Value) -> Result<String, String> {
         .transpose()?;
     // 3. the tenant's choice, as the carrier
     let sys = conn.impersonate(CARRIER)?;
-    let room = read::room(&sys, ROOM_BUILTIN)?;
-    let mut tenant = Tenant {
-        sys: &sys,
-        editions: read::Editions::of_carrier(&sys, &room),
-        config: config(&sys)?,
-        default: None,
-    };
+    let mut tenant = Tenant::of(&sys)?;
     let base = match named_base {
         Some(b) => b,
         None => tenant.effective(&settings)?,

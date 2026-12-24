@@ -4,7 +4,7 @@ This page describes the target design. Implemented so far are the logic crate wi
 rules, checks and the built-in schemes, the declarative part (types, manifest, view, texts,
 page declarations, operations, hooks), and the runtime component with the operations `resolve`,
 `check`, `preview` and `clone`, the hook `validate` on schemes and logos, the hook
-`checkChoice` on configurations and the lifecycle hook `setup`; the content of the pages follows ([status](README.md)). The
+`checkChoice` on configurations and on a person's choice, and the lifecycle hook `setup`; the content of the pages follows ([status](README.md)). The
 sections below say where this matters.
 
 ## Parts and who does what
@@ -53,7 +53,10 @@ ops/                  Rust workspace
     src/check.rs      the data sources check and preview
     src/clone.rs      the operation clone
     src/resolve.rs    the data source resolve: the person's settings as the caller, the tenant's
-                      choice as the module's own account, the logo, the etag
+                      choice as the module's own account, the logo, the etag; the rule for what a
+                      person may choose, which checkChoice shares
+    src/validate.rs   the hook validate on schemes and logos
+    src/choice.rs     the hook checkChoice on configurations and on a person's choice
     src/read.rs       reading: parameters, stored schemes, editions, the tenant's default, modules
     src/fake.rs       a fake kernel for the unit tests of the flows
     tests/snapshot/   a snapshot of a whole resolve result
@@ -108,6 +111,9 @@ step 2 (the hook `validate`). The frame and the content of the pages are not bui
 3. A person opens the UI. The frame calls the module's browser code
    ([user interface](developer/ui.md)). That code calls `resolve` and gets the final values for light and dark: wheel colors, shades, roles, text colors and
    signals.
+   When a person chooses a scheme, the hook [`checkChoice`](developer/operations.md#the-choice-of-a-person)
+   lets the choice be saved only if it is the default or allowed, by the rule `resolve` applies. While
+   high contrast is on, the tenant's contrast scheme goes before the choice.
 4. The frame sets these values as CSS custom properties. Each module area uses the roles of
    its own start number.
 5. The `main` page and agents call [`check`](developer/operations.md#check) and see the current

@@ -666,21 +666,20 @@ pub fn check_color_scheme(target: &str, kind: Kind) -> Result<(), Error> {
     Err(e)
 }
 
-/// Hook `checkChoice` on a person's settings.
-pub fn check_settings(p: &PersonChoice, t: &TenantChoice) -> Result<(), Error> {
-    if let Some(s) = &p.scheme
-        && t.color_scheme.as_ref() != Some(s)
-        && !t.allowed.contains(s)
-    {
-        let mut e = err(
-            "colors.not_allowed",
-            "choose the default scheme or one of the allowed schemes",
-            Some("scheme".into()),
-        );
-        e.target = t.color_scheme.clone();
-        return Err(e);
+/// Hook `checkChoice` on a person's settings: `allowed` says whether the person may choose the scheme
+/// (the caller compares it with the default and the allowed schemes, editions by their family);
+/// `default` is the default scheme where the person may be told it, the `target` of the error.
+pub fn check_settings(allowed: bool, default: Option<&str>) -> Result<(), Error> {
+    if allowed {
+        return Ok(());
     }
-    Ok(())
+    let mut e = err(
+        "colors.not_allowed",
+        "choose the default scheme or one of the allowed schemes",
+        Some("scheme".into()),
+    );
+    e.target = default.map(str::to_string);
+    Err(e)
 }
 
 /// The effective base scheme: 1. high contrast, 2. the person's allowed choice, 3. the tenant's

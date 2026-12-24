@@ -376,8 +376,11 @@ The object lives in the person's own room. Only that person reads or writes it. 
 `highContrast` are optional: if a value or the whole object is missing, `system` and `false`
 apply. The default lies in the module, not in the type. How the settings combine with the
 tenant's choice is described under [effective choice](../tenant-admin/README.md#effective-choice).
-Whether `scheme` is allowed is not checked when it is saved; `resolve` does not apply a scheme that
-is not.
+`PUT /v1/settings/colors` writes `mode` and `highContrast`; `scheme` is a reference and is set with an
+order (`link` and `unlink`) once the object exists. The hook
+[`checkChoice`](operations.md#the-choice-of-a-person) refuses a new `scheme` that is neither the
+default nor allowed (`colors.not_allowed`). A choice whose permission is withdrawn later stays stored;
+`resolve` does not apply it.
 
 ## View
 
@@ -415,7 +418,7 @@ The manifest `i3cm/module.ts` declares:
 | `carriers` | `system`, the module's own account, with the profile `colors:keeper` |
 | `pages` | `main`, `choice` and `tenant` (below) |
 | `operations` | `resolve` (`dataSource`, `impersonates: ["system"]`: the tenant's choice is read as the module's own account, read only); `check` and `preview` (`dataSource`), `clone` (writing), all three as the caller; `validate`, `checkChoice` and `setup` (`hookOnly`, `impersonates: ["system"]`) ([operations](operations.md)) |
-| `hooks` | `validate` on `colors:Scheme` (`create`, `update` and `link` at the end `supersedes` in phase `commit`, `delete` in phase `before`) and on `colors:Logo` (`create`, `content` and `link` at the end `scheme` in phase `commit`) ([validate](operations.md#validate)); `checkChoice` on `colors:Config` (`create`, and `link` and `unlink` at the ends `allowed`, `signal` and `contrastScheme`) and on `base:ModuleConfig` (`link` and `unlink` at the end `colorScheme`), all in phase `commit` ([checkChoice](operations.md#checkchoice)); `activate` and `upgrade`, both run `setup` ([setup](operations.md#setup)) |
+| `hooks` | `validate` on `colors:Scheme` (`create`, `update` and `link` at the end `supersedes` in phase `commit`, `delete` in phase `before`) and on `colors:Logo` (`create`, `content` and `link` at the end `scheme` in phase `commit`) ([validate](operations.md#validate)); `checkChoice` on `colors:Config` (`create`, and `link` and `unlink` at the ends `allowed`, `signal` and `contrastScheme`), on `base:ModuleConfig` (`link` and `unlink` at the end `colorScheme`) and on `colors:Settings` (`link` at the end `scheme`), all in phase `commit` ([checkChoice](operations.md#checkchoice)); `activate` and `upgrade`, both run `setup` ([setup](operations.md#setup)) |
 
 A right in the kernel covers only the part of a type it names. The profiles therefore name the
 abstract `colors:Scheme` beside `colors:BaseScheme` and `colors:SignalScheme`, and

@@ -4,7 +4,7 @@ import type { ProfileDef, CarrierDef, PageDef, OperationDef, HookDef } from "@i3
  * component is built against the module world 0.12.0, which kernel 0.12.7 introduced. `version` is
  * the version of the package: equal to the version of the Cargo workspace in ops/ and to the tag.
  * `minKernel` is the kernel the hooks (with their link ends) were checked against. */
-export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.12.0", minKernel: "0.12.8" };
+export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.13.0", minKernel: "0.12.8" };
 
 /** The module's place on the color wheel (see docs/developer/color-rules.md, start numbers). */
 export const color = { start: 22 };
@@ -74,7 +74,8 @@ export const pages: PageDef[] = [
  * `validate` runs only as a hook, in the identity of the order; it reads as the module's own
  * account first (with the order's handle where that account cannot read), and compares both
  * identities to tell who writes. `checkChoice` runs only as a hook too, and reads the
- * configurations and the schemes they name as the module's own account. `setup` runs
+ * configurations and the schemes they name as the module's own account, and the settings of a person
+ * as that person. `setup` runs
  * only as the lifecycle hook, as the module's own account. */
 export const operations: OperationDef[] = [
   { name: "resolve", dataSource: true, impersonates: ["system"] },
@@ -95,7 +96,9 @@ export const operations: OperationDef[] = [
  * the hook on the scheme that carries it. `checkChoice` checks at the end of an order that a
  * configuration it created, or linked or unlinked, names schemes of the right kind; the hook on
  * `base:ModuleConfig` holds for the configurations of all modules, so also for `colorScheme` of
- * `colors:Config`. On activation and on every upgrade `setup` creates
+ * `colors:Config`. At the end of an order that linked a scheme in a person's settings it checks that
+ * the person may choose it; changing the other settings or ending the link runs no hook, so nothing
+ * stands in the way of either. On activation and on every upgrade `setup` creates
  * the built-in schemes the tenant lacks, freezes them, and creates the tenant's configuration if
  * there is none; its writes pass through `validate` too. */
 export const hooks: HookDef[] = [
@@ -115,6 +118,7 @@ export const hooks: HookDef[] = [
   { type: "colors:Config", on: "unlink", end: "contrastScheme", phase: "commit", op: "checkChoice" },
   { type: "base:ModuleConfig", on: "link", end: "colorScheme", phase: "commit", op: "checkChoice" },
   { type: "base:ModuleConfig", on: "unlink", end: "colorScheme", phase: "commit", op: "checkChoice" },
+  { type: "colors:Settings", on: "link", end: "scheme", phase: "commit", op: "checkChoice" },
   { on: "activate", op: "setup" },
   { on: "upgrade", op: "setup" },
 ];

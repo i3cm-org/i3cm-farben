@@ -16,7 +16,8 @@ component runs:
 - the data source [`resolve`](developer/operations.md#resolve);
 - the lifecycle hook [`setup`](developer/operations.md#setup);
 - the hook [`validate`](developer/operations.md#validate) on schemes and logos;
-- the hook [`checkChoice`](developer/operations.md#checkchoice) on configurations.
+- the hook [`checkChoice`](developer/operations.md#checkchoice) on configurations and on a person's
+  choice.
 
 The content of the pages follows.
 

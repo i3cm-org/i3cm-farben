@@ -83,14 +83,23 @@ set by every person. See [decision 0011](../decisions/0011-rights-and-reading-on
 
 ## What a person decides
 
-Each person chooses on the page `choice` (level `self`) or through `PUT /v1/settings/colors`
+Each person chooses on the page `choice` (level `self`) or through the kernel's interface
 ([`colors:Settings`](../developer/types.md#colorssettings-choice-of-a-person)):
 
 | Setting | Values |
 |---|---|
-| scheme | the default or one of the allowed alternatives |
+| scheme | the default or one of the allowed alternatives; anything else is refused with `colors.not_allowed` |
 | mode | `system` (follows the device), `light`, `dark`; without a setting: `system` |
 | high contrast (`highContrast`) | on or off; without a setting: off |
+
+The route `PUT /v1/settings/colors` writes mode and high contrast. The scheme is a reference, set with
+an order on the settings object ([`checkChoice`](../developer/operations.md#the-choice-of-a-person)).
+
+What can be chosen is what then applies: built-in schemes count by their family, so any edition of an
+allowed family can be chosen. If the default scheme has ended, the newest edition of `standard` takes
+its place here too, and without a configuration it is the only choice. Only a new choice is checked. When
+you take a scheme out of the allowed alternatives, nobody has to act: whoever chose it gets the
+default, and can still change mode and high contrast.
 
 The light/dark switch in the person menu writes the same `mode`. Only the person can read and
 change their own settings.

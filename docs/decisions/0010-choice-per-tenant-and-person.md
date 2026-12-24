@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-12-06
-- Updated: 2026-12-07 (built-in schemes not allowed by default named)
+- Updated: 2026-12-24 (a person's choice is checked when it is saved)
 
 ## Context
 
@@ -23,4 +23,4 @@ People differ in what they can read and like, and tenants want a consistent look
 
 ## Consequences
 
-High contrast overrides the allowed list ([effective choice](../tenant-admin/README.md#effective-choice)). A reference to an older edition of a built-in scheme resolves to the newest edition of its family (proposed, [decision 0018](0018-families-and-editions.md)).
+High contrast overrides the allowed list ([effective choice](../tenant-admin/README.md#effective-choice)). A scheme that is neither the default nor allowed is refused when a person chooses it, by the same rule that decides which scheme applies ([`checkChoice`](../developer/operations.md#the-choice-of-a-person)). A choice made earlier is not checked again: when its permission is withdrawn it stays stored without effect, and the person can still change every other setting. A reference to an older edition of a built-in scheme resolves to the newest edition of its family (proposed, [decision 0018](0018-families-and-editions.md)).
