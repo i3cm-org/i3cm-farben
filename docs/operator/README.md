@@ -133,11 +133,23 @@ answers `colors.builtin_readonly`, for a tenant administrator too. An account wi
 `place` and `remove` (the guardian role `base:admin` holds them) moves the object into another room
 instead, where no scheme has the same key: `{"op": "move", "id": "<id>", "room": "<room>"}`. Moving
 works for a frozen object as well, and it is enough for `setup`. Afterwards the object can be deleted
-there. If it carries `builtin: true`, the module still refuses that; first set `builtin` to `false`,
-`edition` to 0 and `family` to the value of `key` in one update and end its `supersedes` link if it
-has one. A frozen object with `builtin: true` can be neither changed nor deleted; it stays in the
-other room, where it counts as no edition. Move only objects named under `foreign` or holding a key
+there. If it carries `builtin: true`, the module still refuses that. First take the marks off: end its
+`supersedes` link if it has one, before the update or in the same order, and set `builtin` to `false`,
+`edition` to 0 and `family` to the value of `key` in one update. That update is checked like any
+other, so wrong values in a hand-made object have to be put right in the same order; otherwise it is
+refused with the error of the first wrong value. A frozen object with `builtin: true` can be neither
+changed nor deleted; it stays in the other room, where it counts as no edition. Move only objects named under `foreign` or holding a key
 as described above, never an edition of the module.
+
+### An object that is a base scheme and a signal scheme
+
+An object can carry both scheme types only if it was stored before 0.11.0; the module refuses to
+save one since. `check` cannot read it and answers `colors.kernel_answer` with its id in `target`,
+and as the tenant's default it stops `resolve` the same way for everyone. Remedy: detach the type
+that is wrong (`{"op": "detach", "id": "<id>", "type": "colors:SignalScheme"}`), or choose another
+scheme in the configuration and delete the object. With `builtin: true` the module refuses both
+alone; set `builtin` to `false` and detach the type in one order. A frozen object can be neither
+changed nor deleted: choose another scheme in the configuration.
 
 ### If `resolve` answers `colors.no_access`
 

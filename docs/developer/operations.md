@@ -402,8 +402,10 @@ the logo's, both types both, whichever event came first and also when the order 
 side. An object that carries both scheme types at the end of the order is refused for every account
 (`colors.definition`, `field: "type"`, after the checks for `colors.builtin_readonly` and before
 the values), because `check` and `resolve` cannot read it; one stored earlier is put right by
-detaching one of the two types or deleting it. A view names only the types its reader
-may read: where an event names a side the system account's view does not show, the hook's handle is
+detaching one of the two types or deleting it (with `builtin: true` only by an update that takes the
+mark off and the detach in one order; a frozen one cannot be put right,
+[operation](../operator/README.md#an-object-that-is-a-base-scheme-and-a-signal-scheme)). A view
+names only the types its reader may read: where an event names a side the system account's view does not show, the hook's handle is
 asked for it.
 
 | Hook | Phase | What it checks |
@@ -443,6 +445,11 @@ asked for it.
   `colors.params` (`field`: `type`, `phase`, `on` or `id`): the manifest and the component
   disagree. A
   logo's `content` without `mediaType` or `size` gives `colors.kernel_answer` (`function: "get"`).
+- **A logo taken off again.** Once an event of the order named `colors:Logo`, the logo side is checked
+  even when no view shows the type at the end: the hook cannot tell a detached type from one nobody
+  here may read. An order that writes content and then detaches `colors:Logo` is therefore refused
+  with `colors.kernel_answer` (or `colors.logo_type`, if another type of the object keeps the
+  content). Detach the type in an order of its own.
 - **What is stored already.** The hook checks what an order writes. Objects saved before the hook
   existed are checked the next time they are changed; a frozen built-in scheme is never changed.
 - **Not covered by the hook.**
@@ -461,9 +468,14 @@ asked for it.
   - The kernel's redaction writes new content without a hook; a redacted logo is not checked
     again. Redaction is an administrative function with its own right, which no profile of the
     module grants.
-  - An object neither the system account nor the hook's handle can read (an object an account
-    creates with `create` but without `read` in a room outside the module's) passes unchecked.
-    The module's profiles do not reach the case.
+  - An object, or a side of it (scheme or logo), that neither the system account nor the hook's
+    handle can read (an object an account creates with `create` but without `read` in a room outside
+    the module's) passes unchecked; only a logo whose content the order wrote is refused then. The
+    module's profiles do not reach the case.
+  - A type another module derives from `colors:BaseScheme` or `colors:SignalScheme` is not taken for
+    a scheme: the kernel runs the hook for it, but a view names only the derived type, and the
+    object passes unchecked, also with `builtin: true`. `resolve` and `check` do not read it as a
+    scheme either. No module derives from these types today.
   - A `supersedes` reference to a scheme the system account cannot read (in a room outside the
     module's) does not show in its view, so a custom scheme can carry one unnoticed. Built-in
     schemes in `colors-builtin` it always reads, unless they are hidden.
@@ -554,7 +566,7 @@ Check results never block a save ([decision 0008](../decisions/0008-checks-are-l
 | Error | When |
 |---|---|
 | `colors.builtin_readonly` | writing or deleting an object with `builtin: true` by any account other than the module's system account (`field: "builtin"`); any write to a scheme in `colors-builtin`, or to a logo of one, by another account (`field: "builtin"`); and on every other scheme (any room but `colors-builtin`, and an object there another account created), `builtin: true`, an `edition` other than 0, a `supersedes` reference or a `family` different from its `key` (`field` names the first of these four) |
-| `colors.definition`, `colors.format` | the stored attributes of a scheme do not read as a scheme, or a `format` newer than the module or below 1; `field` names the place, as for a [`preview`](#preview) definition. The kernel refuses a missing required attribute itself (`value.required`), so `colors.definition` comes from a form inside a value the kernel lets through. Whole numbers also as text, and fields the module does not read, pass, as in the forms the kernel answers with. The status stays 400, as for a definition: one status per error, and the kernel's own `value.invalid` is 400 too |
+| `colors.definition`, `colors.format` | the stored attributes of a scheme do not read as a scheme, or a `format` newer than the module or below 1; `field` names the place, as for a [`preview`](#preview) definition. Also an object that carries both scheme types at the end of the order (`field: "type"`; the `hint` says to detach one). The kernel refuses a missing required attribute itself (`value.required`), so `colors.definition` comes from a form inside a value the kernel lets through. Whole numbers also as text, and fields the module does not read, pass, as in the forms the kernel answers with. The status stays 400, as for a definition: one status per error, and the kernel's own `value.invalid` is 400 too |
 | `colors.key` | `key` or `family` violates the pattern `[a-z][a-z0-9-]*` or is longer than 64 characters; for a built-in scheme, `key` is not `<family>-<edition>` |
 | `colors.length` | `length` below 6 or above 48, or not equal to the number of colors |
 | `colors.value_range` | a value outside its [range](types.md#value-ranges-and-sizes), also `min` above `max`; a built-in scheme with an `edition` below 1 (field `edition`); an `icon` that violates the pattern `[a-z][a-z0-9-]*` |
@@ -583,7 +595,7 @@ The data-source operations reject:
 | Error | Operation | When |
 |---|---|---|
 | `colors.format` | `resolve`, `check`, `preview`, `validate` | a scheme whose `format` is newer than the module, or below 1; every format from 1 up to the module's current one is valid (see [upgrades](../operator/README.md#upgrades)). `check` reads `format` before any other attribute of the stored scheme |
-| `colors.definition` | `preview`, `validate` | the definition cannot be read: not a JSON object, a missing `type` or other missing or unknown field, or a value of the wrong kind; `field` names the place ([`preview`](#preview)) |
+| `colors.definition` | `preview`, `validate` | the definition cannot be read: not a JSON object, a missing `type` or other missing or unknown field, or a value of the wrong kind; `field` names the place ([`preview`](#preview)). From `validate` with `field: "type"`: the stored object is a base scheme and a signal scheme at once |
 | `colors.too_large` | `check`, `preview` | `definition` above 64 KiB (bytes of the UTF-8 text as the module receives it), more than 200 entries in a given `modules`, or a module name in it longer than 64 characters (Unicode characters, not bytes; the field names the entry) |
 | `colors.no_access` | `resolve`, `check`, `preview` | `resolve`: the module's own account can read neither a configured scheme nor a built-in edition of `standard` (or `signal-standard`): the built-in schemes were moved out of `colors-builtin` or hidden ([operation](../operator/README.md#if-resolve-answers-colorsno_access)); no `field`. `check` and `preview` of a signal scheme without `base`: the caller can read no base scheme to check it on (neither the tenant's default nor a built-in `standard`); `field` is `base`, and the hint says that naming a readable base scheme there helps |
 | `colors.params` | `resolve`, `check`, `preview`, `clone`, `validate`, `checkChoice` | a parameter is missing or of the wrong kind, or its id names an object of the wrong kind; `field` names the parameter (`scheme`, `base`, `signal`, `person`, `etag`, `modules`, `definition`, `source`, `title`, `key`; for the hooks `validate` and `checkChoice`, `type`, `phase`, `on` or `id`, set by the kernel: the manifest and the component disagree) |
