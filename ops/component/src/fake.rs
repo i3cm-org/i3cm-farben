@@ -54,9 +54,9 @@
 //! - **References.** `get` names the filled reference ends of an object (`references`), on both
 //!   sides: the ends it holds (`allowed`) and the ends where it is the target (`logo` of a scheme
 //!   a logo names, `chosenBy`), readable objects only, at most 100 per end; an end with more
-//!   readable ones is named in `referencesTruncated` (the kernel's `references_in`). `query` names
-//!   them only with `"references": true` in a paged filter. Not modelled: the kernel stops scanning
-//!   an end after five pages of unreadable objects. `ends(id, end, offset, limit)` reads one end as
+//!   readable ones is named in `referencesTruncated`, and so is one with more than
+//!   [`REFS_SCANNED`] links, of which the kernel looks at no more (the kernel's `references_in`).
+//!   `query` names them only with `"references": true` in a paged filter. `ends(id, end, offset, limit)` reads one end as
 //!   the kernel's `end_ids_in` does: `object.not_found` for an object the identity cannot read,
 //!   `reference.unknown_end` for an end its type does not have, and `offset` and `limit` (1 to 500)
 //!   count the links before the unreadable ones are left out, so a page can be short or empty
@@ -344,7 +344,7 @@ pub struct State {
     pub lifecycle: bool,
     /// an error the next `order` call answers with
     pub fail_order: Option<String>,
-    /// answers given instead of the model's: `"rooms"` or `"query <type>"`
+    /// answers given instead of the model's: `"rooms"`, `"query <type>"` or `"get <id>"`
     pub answers: BTreeMap<String, String>,
     /// the most objects a page of `query` holds, below the `limit` asked for
     pub page_cap: Option<usize>,
@@ -662,6 +662,10 @@ fn target_end(name: &str) -> Option<&'static str> {
 
 /// The most targets per end `get` names, as the kernel (`REFS_PER_END`).
 pub const REFS_PER_END: usize = 100;
+
+/// The most links of an end `get` looks at for them (five pages of [`REFS_PER_END`], as the
+/// kernel's `REFS_SCAN_PAGES`).
+pub const REFS_SCANNED: usize = 5 * REFS_PER_END;
 
 /// Whether a view names the rooms of the module to the holder of `rights`: the kernel names only
 /// rooms the caller may read as objects, by an assignment at the room or `read` on `base:Room` at
@@ -1212,11 +1216,13 @@ impl Store {
             let mut references = Map::new();
             let mut cut = Vec::new();
             for (end, ids) in self.ends_of(id) {
+                let more = ids.len() > REFS_SCANNED;
                 let mut seen: Vec<String> = ids
                     .into_iter()
+                    .take(REFS_SCANNED)
                     .filter(|t| self.can(rights, "read", t))
                     .collect();
-                if seen.len() > REFS_PER_END {
+                if more || seen.len() > REFS_PER_END {
                     seen.truncate(REFS_PER_END);
                     cut.push(end.clone());
                 }
@@ -1950,6 +1956,9 @@ impl Host for Fake {
 
     fn get(&self, id: &str) -> Result<String, String> {
         self.log("get", id);
+        if let Some(a) = self.answer(&format!("get {id}")) {
+            return Ok(a);
+        }
         let rights = self.rights();
         let s = self.state.borrow();
         if let Some(e) = s.failures.get(&format!("get {id}")) {

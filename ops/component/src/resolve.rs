@@ -22,8 +22,9 @@
 //!    configuration (or without a readable default) the newest built-in `standard`. The signal
 //!    scheme is the tenant's, without one the newest built-in `signal-standard`. A built-in
 //!    edition counts as the newest edition of its family, told as `setup` tells editions, also
-//!    when the person's choice is compared with the default and `allowed`. The built-in editions
-//!    are asked for once per call.
+//!    when the person's choice is compared with the default and `allowed`. Whether `allowed` names
+//!    the choice is asked of the configuration only ([`find_allowed`]), never of the chosen scheme:
+//!    the configuration holds the reference. The built-in editions are asked for once per call.
 //! 4. The logo, with the caller's access: the logo of the base scheme, else that of the tenant's
 //!    default; `null` when there is none or the caller may not read it. Reading the default only
 //!    for its logo never fails the call.
@@ -40,7 +41,7 @@ use serde_json::{Map, Value, json};
 use crate::error::{error, from_logic, kernel_answer};
 use crate::host::Host;
 use crate::read::{self, DEFAULT_FAMILY, Stored, params_error, parse};
-use crate::setup::{CARRIER, CONFIG, ROOM_BUILTIN};
+use crate::setup::{CARRIER, CONFIG, PAGE, ROOM_BUILTIN};
 
 /// Errors of `person-settings()` that mean "no settings": the caller is no person, or the code
 /// does not run in a request of the person.
@@ -52,8 +53,11 @@ pub const SIGNAL_FAMILY: &str = "signal-standard";
 /// The values of `mode` in `colors:Settings`; absent means the first.
 pub const MODES: [&str; 3] = ["system", "light", "dark"];
 
-/// The end at a base scheme that names the configurations allowing it.
-pub const ALLOWED_IN: &str = "allowedIn";
+/// The end of the configuration that names the schemes people may choose.
+pub const ALLOWED: &str = "allowed";
+
+/// The most pages of [`PAGE`] links [`find_allowed`] reads.
+pub const ALLOWED_PAGES: u32 = 5;
 
 /// Whether the kernel refused to read an object (`object.not_found`, `object.bad_id`, …).
 fn refused(e: &str) -> bool {
@@ -170,9 +174,13 @@ pub fn config<H: Host>(sys: &H) -> Result<Option<Config>, String> {
         .get("items")
         .and_then(Value::as_array)
         .ok_or_else(bad)?;
-    let Some(c) = items.first() else {
-        return Ok(None);
-    };
+    items.first().map(|c| config_of(c, "query")).transpose()
+}
+
+/// The configuration a view shows (with `references`); `function` is the host function that
+/// answered it.
+pub fn config_of(c: &Value, function: &str) -> Result<Config, String> {
+    let bad = || kernel_answer(function);
     let id = c.get("id").and_then(Value::as_str).ok_or_else(bad)?;
     let version = c.get("_version").and_then(Value::as_u64).ok_or_else(bad)?;
     let ids = |end: &str| -> Vec<String> {
@@ -188,18 +196,49 @@ pub fn config<H: Host>(sys: &H) -> Result<Option<Config>, String> {
     let truncated = c
         .get("referencesTruncated")
         .and_then(Value::as_array)
-        .is_some_and(|t| t.iter().any(|e| e.as_str() == Some("allowed")));
-    Ok(Some(Config {
+        .is_some_and(|t| t.iter().any(|e| e.as_str() == Some(ALLOWED)));
+    Ok(Config {
         id: id.to_string(),
         version,
         choice: TenantChoice {
             color_scheme: first("colorScheme"),
-            allowed: ids("allowed"),
+            allowed: ids(ALLOWED),
             signal: first("signal"),
             contrast_scheme: first("contrastScheme"),
         },
         truncated,
-    }))
+    })
+}
+
+/// Whether `found` holds for a scheme the end `allowed` of configuration `id` names, asked page by
+/// page in the order of the links, from link `from` on.
+///
+/// The kernel cuts a page of `ends` from the links before it leaves out the objects the handle may
+/// not read, and tells no end of the list. A short page is therefore not the end, and the search
+/// goes on after it. A page without any object is either the end or [`PAGE`] unreadable links in a
+/// row; the search stops there, and after [`ALLOWED_PAGES`] pages, and answers `false`: a scheme
+/// counts as allowed only when the configuration was seen to name it.
+pub fn find_allowed<H: Host>(
+    h: &H,
+    id: &str,
+    from: usize,
+    mut found: impl FnMut(&str) -> bool,
+) -> Result<bool, String> {
+    let bad = || kernel_answer("ends");
+    let from = u32::try_from(from).map_err(|_| bad())?;
+    for page in 0..ALLOWED_PAGES {
+        let list = parse(&h.ends(id, ALLOWED, from + page * PAGE, PAGE)?, "ends")?;
+        let list = list.as_array().ok_or_else(bad)?;
+        if list.is_empty() {
+            break;
+        }
+        for x in list {
+            if found(x.as_str().ok_or_else(bad)?) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// No base or no signal scheme can be read at all: the module's account reads none of the
@@ -210,6 +249,7 @@ fn no_access() -> String {
 
 /// The tenant's choice as the carrier reads it; the editions and the default are read once.
 struct Tenant<'a, H: Host> {
+    sys: &'a H,
     editions: read::Editions<'a, H>,
     config: Option<Config>,
     default: Option<Stored>,
@@ -281,8 +321,9 @@ impl<H: Host> Tenant<'_, H> {
     }
 
     /// Whether the person's choice `ids` (see [`Tenant::same`]) is in `allowed`. When the view
-    /// named only part of `allowed`, the chosen schemes are asked from their side, at the end
-    /// `allowedIn`: the configurations naming them, one at most.
+    /// named only part of `allowed`, the rest is read from the configuration. The view names the
+    /// first readable targets, `n` of them, so every readable one among the first `n` links is
+    /// among them, and the search starts after those.
     fn allowed(&self, c: &Config, ids: &[String]) -> Result<bool, String> {
         if c.choice.allowed.iter().any(|a| ids.contains(a)) {
             return Ok(true);
@@ -290,23 +331,8 @@ impl<H: Host> Tenant<'_, H> {
         if !c.truncated {
             return Ok(false);
         }
-        for id in ids {
-            // read through the cache: the chosen scheme is read once, here and when it applies
-            let view = match self.editions.scheme(id) {
-                Ok(Some((view, _))) => view,
-                Ok(None) => continue,
-                Err(e) if refused(&e) => continue,
-                Err(e) => return Err(e),
-            };
-            let named = view
-                .pointer(&format!("/references/{ALLOWED_IN}"))
-                .and_then(Value::as_array)
-                .is_some_and(|cs| cs.iter().any(|x| x.as_str() == Some(c.id.as_str())));
-            if named {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        let from = c.choice.allowed.len();
+        find_allowed(self.sys, &c.id, from, |x| ids.iter().any(|i| i == x))
     }
 
     /// The effective base scheme for the person's settings `s`.
@@ -454,6 +480,7 @@ pub fn resolve<H: Host>(conn: &H, params: &Value) -> Result<String, String> {
     let sys = conn.impersonate(CARRIER)?;
     let room = read::room(&sys, ROOM_BUILTIN)?;
     let mut tenant = Tenant {
+        sys: &sys,
         editions: read::Editions::of_carrier(&sys, &room),
         config: config(&sys)?,
         default: None,

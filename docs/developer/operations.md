@@ -109,10 +109,9 @@ Who reads what, in this order:
    to the newest edition of its family ([decision 0018](../decisions/0018-families-and-editions.md)),
    and the person's choice is compared with the default and `allowed` by family: a person who
    chose `standard-2` while `allowed` names `standard-1` keeps the choice. A custom scheme never
-   counts as an edition, whatever its key or family. When `allowed` has more entries than the
-   kernel names in a view (100), the chosen scheme is asked from its own side: the configurations
-   whose `allowed` names it (the end `allowedIn`), so no number of entries hides it. The built-in
-   editions are asked for once per call.
+   counts as an edition, whatever its key or family. Whether `allowed` names the
+   chosen scheme is asked of the configuration, which holds the reference, never of the scheme
+   ([long lists](#long-lists-of-allowed-schemes)). The built-in editions are asked for once per call.
 4. **The logo**, with the caller's access: the logo of the resolved base scheme, else the logo of
    the tenant's default scheme, else none; `null` also when the caller may not read it. A logo
    takes the rights of its scheme (`@partOf`, `@inheritsRights`), so an unreadable logo of a
@@ -183,6 +182,20 @@ What the result contains:
 - **`etag`:** changes whenever one of the two scheme versions, the choice (tenant configuration, the person's settings), the logo, `calc` or the version of the module changes. The module version is part of it because a new version may add fields to the result (such as `scale`) without changing `calc`. It may also change when the answer stays the same, for example after a change of the person's settings or the configuration that does not change the scheme. It is a hash (32 hexadecimal digits) of the version of the module, `calc`, and the id and version of the base scheme, the signal scheme, the configuration, the person's settings and the logo; a choice that leads to another scheme changes the id in it. Compare it only for equality. The `etag` is a cache key, not a security feature: it protects nothing, anyone who knows what it hashes can compute it, and a client must draw no conclusion about rights from it (the answer `unchanged` says only that the result would be the same, never that the caller may read anything). A conditional HTTP request (`If-None-Match`) does not exist for operations; pass the `etag` as a parameter instead: if it still holds, the answer is only `{ "etag": "…", "unchanged": true }` (TypeScript `ResolveUnchanged`), and nothing is computed (the reading above still takes place: the `etag` is compared with what was read).
 - **`base`, `signal`:** id and version of the two schemes, with `key`, `title` and, for the base scheme, `length`. `signal` is always there: `resolve` always resolves a signal scheme. A caller without `colors:reader` sees these too for the schemes of its effective choice ([decision 0011](../decisions/0011-rights-and-reading-on-behalf.md)).
 - **`mode`:** the person's setting (`system`, `light` or `dark`), `system` without one; the frame decides the mode that is shown.
+
+### Long lists of allowed schemes
+
+The view of the configuration names at most 100 entries of `allowed`. With more, `resolve` reads
+the rest from the end `allowed` of the configuration, page by page (`ends`, 500 links per page),
+until it finds the chosen scheme (any edition of its family for a built-in one). The kernel cuts a
+page before it leaves out what the reader may not read, and names no end of the list, so a short
+page does not end the search. An empty page does, and so does the fifth page: what was not found by
+then counts as not allowed, and the tenant's default applies. This fails closed on purpose. It
+matters only for lists with 500 unreadable entries in a row or with more than about 2,500 entries.
+
+With 603 entries, all readable, a person's choice among the first 100 costs no further host call,
+one among the others one or two, and a choice that is not allowed three. Without a chosen scheme,
+or with the default as the choice, the list is not read at all.
 
 ## `check`
 
