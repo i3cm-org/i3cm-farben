@@ -195,6 +195,17 @@ What an upgrade brings in detail:
   changes nothing stored: if `resolve` shows `standard` although another default was chosen, look at the
   configuration and choose a default again. No rights, types or profiles change, and the kernel
   required stays 0.12.8.
+- **To 0.14.1:** attaching a scheme type to an object, or detaching one, needs `read` on the object
+  ([what a writer without `read` is told](../developer/operations.md#what-a-writer-without-read-is-told)):
+  an account without it gets `object.not_found` and no longer learns that a scheme exists and of which
+  kind it is. The module's profiles hold `read` on the scheme types with every other right; look at your own
+  profiles only if they grant `create` or `delete` on scheme types without `read`. An order that detaches
+  the only type through which its writer reads the object, and then attaches a scheme type to it, is refused as well. Nothing stored
+  changes, no rights, types or profiles of the module change, and the kernel required stays 0.12.8.
+- **Kernel 0.12.10:** settings of a person lie only in the person's own room. Until then an account with
+  far-reaching rights could attach another module's settings type to a scheme, whose changes were then
+  not checked. The upgrade notes of kernel 0.12.10 contain a query that lists such objects. The kernel
+  changes none of them, but the module checks them again from their next change on; detach the settings type.
 - **Higher data format:** the hook lifts custom schemes to the new format (`format`). Frozen built-in schemes are skipped and stay in the format they were created in. The module therefore reads every format from 1 up to its current one, permanently. Only a scheme whose format is newer than the module (for example after going back to an older module release) or below 1 is rejected, with `colors.format`. A format change alone needs no new edition of the built-in schemes.
 - **Changed color rule:** the result field `calc` goes up ([architecture](../architecture.md#determinism)). The release notes name the roles whose visible values change.
 

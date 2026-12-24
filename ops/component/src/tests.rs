@@ -1080,7 +1080,7 @@ fn the_fake_kernel_answers_only_what_the_identity_may_read() {
 }
 
 #[test]
-#[should_panic(expected = "modelled for read and history only")]
+#[should_panic(expected = "modelled for read, history and delete only")]
 fn host_functions_the_flows_do_not_use_are_not_modelled() {
     let _ = Fake::tenant(CARRIER).may("x", "write", None);
 }

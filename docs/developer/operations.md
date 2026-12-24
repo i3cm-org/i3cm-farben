@@ -413,8 +413,8 @@ asked for it.
 | Hook | Phase | What it checks |
 |---|---|---|
 | `colors:Scheme` (both subtypes), `create`, `update`, and `link` at the end `supersedes` | `commit`: once per scheme at the end of the order, on its end state; `triggers` lists every event | an object that carries no scheme type at the end (a type detached later in the order) passes; otherwise, in this order: `builtin: true` written by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`); any write to a scheme in `colors-builtin` by another account (the same error and field); attributes that do not read as a scheme (`colors.definition` with the place, `colors.format`); on every scheme but one the system account created in `colors-builtin`, the marks of a built-in scheme (`colors.builtin_readonly`, `field` the first of `builtin`, `edition`, `supersedes`, `family`); both scheme types on one object (`colors.definition`, `field: "type"`); the values (the other [errors](#validate-errors)) |
-| `colors:Scheme`, `create`, looked at only when it is an `attach` | `before`: on the state before the attach | an object that carries one scheme type gets the other one, for every account (`colors.kind_fixed`, `field: "type"`, the object in `target`; [the kind of a scheme](#the-kind-of-a-scheme)) |
-| `colors:Scheme`, `delete` (also detaching a scheme type) | `before`: on the state before the delete | an object with `builtin: true`, or any scheme in `colors-builtin`, deleted by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`). Then, only for a detach of `colors:BaseScheme` and for every account: an object that the `colorScheme` of a configuration names, of this module or another, as far as the account that reads the scheme (the system account, or else the writer) can read the configuration (`colors.kind_fixed`, `field: "colorScheme"`, the configuration in `target` if the writer may read it) |
+| `colors:Scheme`, `create`, looked at only when it is an `attach` | `before`: on the state before the attach | an object that carries one scheme type gets the other one, for every account that reads the object or created it in the same order (`colors.kind_fixed`, `field: "type"`, the object in `target`; [the kind of a scheme](#the-kind-of-a-scheme)); [what a writer without `read` is told](#what-a-writer-without-read-is-told) |
+| `colors:Scheme`, `delete` (also detaching a scheme type) | `before`: on the state before the delete | an object with `builtin: true`, or any scheme in `colors-builtin`, deleted by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`; [for a writer who reads the object](#what-a-writer-without-read-is-told)). Then, only for a detach of `colors:BaseScheme` and for every account: an object that the `colorScheme` of a configuration names, of this module or another, as far as the account that reads the scheme (the system account, or else the writer) can read the configuration (`colors.kind_fixed`, `field: "colorScheme"`, the configuration in `target` if the writer may read it) |
 | `colors:Logo`, `create`, `content`, and `link` at the end `scheme` | `commit`: at the end of the order, on its end state | a logo whose scheme lies in `colors-builtin`, written by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`; built-in schemes carry no logo); then the media type and the size of the stored content; more than 256 KiB is refused before the bytes are read (`colors.logo_size`, or `colors.logo_type` for a media type other than PNG and SVG); then the bytes, read with `content(id)`: PNG signature, size, and the [SVG check](types.md#svg-check) for `image/svg+xml`. Bytes that cannot be read: a PNG is judged by its media type, an SVG is refused (`colors.logo_svg`, `field: "syntax"`). A logo without content passes when the order wrote none, and writing its content runs the hook again; when the order wrote content and neither the system account's view nor the writer's shows any, what was stored cannot be told, and the hook refuses with `colors.kernel_answer` (`function: "get"`, the object's id in `target`) |
 
 - **Who writes.** The hook compares `me()` of its handle with `me()` of the handle it gets from
@@ -444,6 +444,8 @@ asked for it.
   client that sends `image/svg+xml; charset=utf-8` stores `image/svg+xml`, which passes when the
   content is a clean SVG. The module's user interface sends `image/svg+xml` and `image/png` without
   parameters.
+- **Rights.** Phase `before` runs before the kernel checks any right:
+  [what a writer without `read` is told](#what-a-writer-without-read-is-told).
 - **Errors of the interplay.** Hook parameters of another type, phase or without `id` give
   `colors.params` (`field`: `type`, `phase`, `on` or `id`): the manifest and the component
   disagree. A
@@ -487,13 +489,17 @@ asked for it.
     missing for `setup` and `resolve` until it is shown again.
   - `check`, `preview` and `clone` tell editions without the creator ([what counts as an
     edition](#setup)).
-  - While an object carries the settings type of another module, the kernel runs no hook of this module
+  - With kernels 0.12.8 and 0.12.9 (and the pre-release 0.13.0-alpha.1): while an object carries the
+    settings type of another module, the kernel runs no hook of this module
     for its updates, content, links and deletion: values, the marks of a built-in scheme and the
     content of a logo are not checked, and the checks return with the first change after the type is
     gone. Only attaching and detaching a type of this module is still checked, because the kernel
     looks at that type alone. It takes an account that may create the other module's settings
     type in the room of the scheme; no profile of this module grants it. The built-in schemes are
-    frozen and take no type.
+    frozen and take no type. Kernel 0.12.10 closes this: settings lie only in a person's own room
+    (`settings.not_personal`), and an object that has carried such a type since before runs the hooks
+    of this module again. It keeps the type and what was written unchecked until its next change;
+    the [operator](../operator/README.md#upgrades) can list such objects.
 
 ### The kind of a scheme
 
@@ -526,7 +532,35 @@ Limits:
 - An object that also has a type of another kind can lose its scheme type and then get the other one.
   No configuration that account can read names it as `colorScheme` at that point, and a new reference
   is checked by [`checkChoice`](#checkchoice), also when the same order ended the old one before.
-- An object that neither the system account nor the writer can read is not checked.
+- An object the order itself created, and that neither the system account nor the writer can read, is
+  not checked.
+- With kernel 0.13, a change in an open transaction and one outside it can pass each other:
+  [transactions](#kernel-013-pre-release).
+
+#### What a writer without `read` is told
+
+An `attach` needs only `create` on the type and a `detach` only `delete`; the kernel does not ask for
+`read`. An account that holds these rights without `read` could change the kind of a scheme it cannot
+see. The hook therefore asks for `read`:
+
+- **Attaching or detaching a scheme type** on an object the writer cannot read gives the kernel's
+  `object.not_found`, whatever the object is, whether it exists and whatever rights the writer
+  holds. The answer does not tell a base scheme from a signal scheme, from another object or from an
+  unknown id; it carries `params.hook` in every one of these cases, which therefore says nothing
+  either. An account that is to attach or detach scheme types needs `read` on them
+  too, as in the module's profiles. An object the same order created, named by its local name, is
+  exempt: its writer knows what it is. For an existing object the hook asks for `read` on the state
+  the operation meets, so the order of the operations counts: one that makes the object readable for
+  the writer comes before the `attach` or `detach`, one that takes `read` away after it. Example:
+  `[detach colors:BaseScheme, attach colors:SignalScheme]` on an object whose remaining type the
+  writer cannot read is refused at the `attach`.
+- **Deleting a built-in scheme** gives `colors.builtin_readonly` to a writer who reads it. A writer
+  who may neither read nor delete it gets the kernel's own `object.not_found`, as for an unknown id.
+  A writer who may delete but not read it gets `object.not_found` from the hook, which its
+  `params.hook` shows; so does any writer who cannot read it if the scheme is not frozen.
+- A writer who reads the object only through another type it carries gets the module's answer and so
+  learns the scheme type. That takes no right of this module: `read` on the other type, which may come
+  from another module's profile, is enough.
 
 ## `checkChoice`
 
@@ -549,9 +583,10 @@ the end of an order, in the identity of the order, and writes nothing. A refusal
 - **The configuration of another module** may leave `colorScheme` empty; what it names is a base
   scheme. Which one has no effect on the colors
   ([decision 0014](../decisions/0014-one-base-scheme-per-frame.md)).
-- **An object that is a configuration and a person's settings.** The guardian role (`base:admin`) can
-  attach `colors:Settings` to a configuration: the kernel limits what lies in a person's own room, not
-  where settings lie. The hook runs once for such an object, and the types of all events decide what
+- **An object that is a configuration and a person's settings.** With kernels 0.12.8 and 0.12.9 the
+  guardian role (`base:admin`) can attach `colors:Settings` to a configuration: they limit what lies in
+  a person's own room, not where settings lie. Kernel 0.12.10 refuses it (`settings.not_personal`);
+  an object stored that way before stays. The hook runs once for such an object, and the types of all events decide what
   it checks: the configuration, the choice, or both, in either order. The choice of settings outside a
   person's own room applies to nobody.
 - **A default that ended.** In kernel 0.12.8 deleting a scheme ends the links to it without an event
@@ -664,11 +699,35 @@ allowed or refused; long lists add up to five. One when the order also ended the
   holds for choices stored before 0.13.0.
 - A scheme the order links and the person cannot read at its end, because the order also deleted, hid
   or moved it, does not show in the settings and passes. `resolve` does not apply it.
-- Settings that also carry the settings type of another module (`attach`) run no hook of this module:
-  the kernel runs a module's hooks only on its own settings. This holds from the operation after the
+- With kernels 0.12.8 and 0.12.9 (and the pre-release 0.13.0-alpha.1), settings that also carry the
+  settings type of another module (`attach`) run no hook of this module:
+  the kernel runs a module's hooks only on its own settings. Kernel 0.12.10 still allows the
+  `attach` in a person's own room, but leaves out only the other module's type: the hook runs, also
+  for settings that got the second type before. With the older kernels this holds from the operation after the
   `attach`, in the same order too, and from then on for good: a person holds no `delete` on their
   settings, so an order that also takes the type off again (`detach`) is refused (`rights.denied`).
   `resolve` does not apply a scheme that is not allowed there either.
+
+## Kernel 0.13 (pre-release)
+
+The module runs unchanged on the pre-release 0.13.0-alpha.1. What differs there:
+
+- **A change of a logo is a change of its scheme.** Creating, changing or deleting a logo gives the
+  scheme a new version, and moving it to another scheme gives both one. A client that saves a scheme
+  with `expectVersions` or `If-Match` reads the scheme again after a change of its logo; with the old
+  version it gets `version.changed`. No hook of the module runs on the scheme for it, only on the
+  logo.
+- **Explicit transactions.** `validate` and `checkChoice` run for each request of the transaction, on
+  the state the transaction has reached, and not once more when it ends. A refusal aborts
+  the whole transaction. If the tenant withdraws a permission while a person's new choice is pending,
+  the choice is stored, and `resolve` does not apply it.
+- **Limit: a default that loses its type.** An open transaction detaches `colors:BaseScheme` from a
+  scheme that also has another type (a logo), and before it ends, an order outside it makes that scheme
+  the default (`colorScheme`). Neither sees the other, and both pass. `resolve` then takes the
+  newest built-in `standard`, and the next change of the module's configuration is refused
+  (`colors.config_scheme`) until it names a new default, which repairs it. A transaction that takes a
+  scheme type off protects itself with `expect` on the version of the configuration: its end is then
+  refused with `version.changed`.
 
 ## `validate` errors
 
