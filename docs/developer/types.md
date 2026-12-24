@@ -31,9 +31,9 @@ A color scheme is either a base scheme or a signal scheme; the kind is the subty
 
 | Attribute | Type | Meaning |
 |---|---|---|
-| `key` | `string`, indexed, unique in the room | technical name, `[a-z][a-z0-9-]*`, at most 64 characters. For a built-in scheme it is `<family>-<edition>` (`standard-1`) |
-| `family` | `string`, indexed | name of the scheme family (`standard`); several editions of a built-in scheme share it; for custom schemes equal to `key` ([decision 0018](../decisions/0018-families-and-editions.md)) |
-| `title` | `string`, indexed | display name, 1 to 120 characters |
+| `key` | `string`, indexed, searchable, unique in the room | technical name, `[a-z][a-z0-9-]*`, at most 64 characters. For a built-in scheme it is `<family>-<edition>` (`standard-1`) |
+| `family` | `string`, indexed, searchable | name of the scheme family (`standard`); several editions of a built-in scheme share it; for custom schemes equal to `key` ([decision 0018](../decisions/0018-families-and-editions.md)) |
+| `title` | `string`, indexed, searchable | display name, 1 to 120 characters |
 | `summary?` | `Text<"MD">` | description, at most 4,000 characters. The kernel answers it as `{"format": "MD", "content"}`; the module reads it as that object or as a plain string (in stored schemes and in definitions sent to [`preview`](operations.md#preview)), refuses another format, and writes it as a plain string, for example in [`clone`](operations.md#clone) |
 | `colorModel` | `Enum<"oklch">` | color model of the notated values |
 | `derivation` | `Enum<"srgb">` | target space of the derived values |
@@ -42,6 +42,9 @@ A color scheme is either a base scheme or a signal scheme; the kind is the subty
 | `edition` | `Int` | edition of a built-in scheme, 1 or higher (`colors.value_range` otherwise); 0 for custom schemes |
 | `origin?` | `Ref<Scheme, "clones">` | the scheme this one was cloned from |
 | `supersedes?` | `Ref<Scheme, "supersededBy", "0..1">` | the previous edition of the same built-in scheme |
+
+`key`, `family` and `title` are in the kernel's full-text search (`@searchable`), so a scheme is found
+there by its names, by whoever may read it.
 
 Colors are notated only in OKLCH ([decision 0002](../decisions/0002-oklch-notation-srgb-derived.md)):
 
