@@ -23,7 +23,12 @@
 //!   `colors-builtin` with that key that the system account did not create (moved there, or made
 //!   before the hook `validate`), whatever its `builtin`: it is no edition, but its key is taken
 //!   (`@uniqueIn("room")`), so the edition is not created, the family keeps its newest edition,
-//!   and the answer names the object under `foreign`.
+//!   and the answer names the object under `foreign`. `foreign` also names every other object in
+//!   `colors-builtin` with `builtin: true` that the system account did not create: it holds no key
+//!   `setup` needs, but nothing else reports it.
+//! - `setup` sees what the system account sees. An object hidden from it (`hide`; the account holds
+//!   no such right) still holds its key: `setup` then plans the edition, and the kernel refuses the
+//!   order at its end with `integrity.not_unique`.
 //! - Without a live `colors:Config` it creates one: default `standard`, allowed `office` and
 //!   `contrast`, signal `signal-standard`, contrast scheme `contrast`, each the newest edition in
 //!   the tenant after this run. If one of them has no edition, it refuses with
@@ -337,7 +342,8 @@ fn parse(text: &str, function: &str) -> Result<Value, String> {
 }
 
 /// The objects in `colors-builtin` (`room`) that hold the key of an edition the plan would create,
-/// asked for per key; such a key is taken. Answers `(key, id, created by the system account)`.
+/// asked for per key; such a key is taken. An object the system account cannot see (hidden) is
+/// missing here, and the kernel refuses the order then. Answers `(key, id, created by the system account)`.
 fn holders<H: Host>(
     sys: &H,
     room: &str,
@@ -346,7 +352,8 @@ fn holders<H: Host>(
 ) -> Result<Vec<(String, String, bool)>, String> {
     let mut out = Vec::new();
     for (s, _) in &plan.create {
-        // keys follow the key pattern, so they need no escaping in the filter
+        // no escaping: the keys come from the package, whose schemes follow the key pattern; the
+        // kernel reads `'` and `\` in a filter as syntax, so a key from a request must not come here
         let filter = json!({ "where": format!("key = '{}'", s.key()), "limit": PAGE });
         let page = parse(&sys.query(SCHEME, &filter.to_string())?, "query")?;
         let items = page
@@ -385,9 +392,18 @@ fn drop_taken(plan: &mut Plan, taken: &[String]) {
     plan.create = keep;
 }
 
-/// All built-in objects of the tenant that [`edition_in`] returns, page by page.
-fn builtins<H: Host>(sys: &H, room: &str, carrier: &str) -> Result<Vec<Edition>, String> {
+/// The key and the id of an object in `colors-builtin` that the system account did not create.
+type Foreign = (String, String);
+
+/// All built-in objects of the tenant that [`edition_in`] returns, page by page, and the
+/// objects with `builtin: true` in `room` that another account than `carrier` created.
+fn builtins<H: Host>(
+    sys: &H,
+    room: &str,
+    carrier: &str,
+) -> Result<(Vec<Edition>, Vec<Foreign>), String> {
     let mut out = Vec::new();
+    let mut foreign = Vec::new();
     let mut after: Option<String> = None;
     loop {
         let mut filter = json!({ "where": "builtin = true", "limit": PAGE });
@@ -402,10 +418,15 @@ fn builtins<H: Host>(sys: &H, room: &str, carrier: &str) -> Result<Vec<Edition>,
         for v in items {
             if let Some(e) = edition_in(sys, v, room, Some(carrier))? {
                 out.push(e);
+            } else if created_by(v) != Some(carrier) && lies_in(sys, v, room)? {
+                let attrs = object_attributes(v);
+                let text =
+                    |x: Option<&Value>| x.and_then(Value::as_str).unwrap_or_default().to_string();
+                foreign.push((text(attrs.get("key")), text(v.get("id"))));
             }
         }
         match page.get("next") {
-            None | Some(Value::Null) => return Ok(out),
+            None | Some(Value::Null) => return Ok((out, foreign)),
             Some(Value::String(n)) if after.as_deref() != Some(n) && !items.is_empty() => {
                 after = Some(n.clone());
             }
@@ -417,8 +438,8 @@ fn builtins<H: Host>(sys: &H, room: &str, carrier: &str) -> Result<Vec<Edition>,
 /// The hook: `params` are the kernel's (`on`, `module`, `version` or `from` and `to`), `package`
 /// the built-in schemes the package carries. Answers
 /// `{"created": [keys], "skipped": [{"key", "reason"}], "unfrozen": [keys], "config": bool}`, and
-/// `foreign: [{"key", "id", "reason"}]` when objects the system account did not create hold the
-/// key of an edition in `colors-builtin`.
+/// `foreign: [{"key", "id", "reason"}]` when objects in `colors-builtin` that the system account did
+/// not create carry `builtin: true` or hold the key of an edition to create.
 pub fn setup<H: Host>(conn: &H, params: &Value, package: &[Scheme]) -> Result<String, String> {
     let on = params.get("on").and_then(Value::as_str).unwrap_or_default();
     if on != "activate" && on != "upgrade" {
@@ -442,16 +463,20 @@ pub fn setup<H: Host>(conn: &H, params: &Value, package: &[Scheme]) -> Result<St
     let custom_room = room(ROOM_CUSTOM)?;
 
     let carrier = sys.me();
-    let tenant = builtins(&sys, &builtin_room, &carrier)?;
+    let (tenant, mut others) = builtins(&sys, &builtin_room, &carrier)?;
     consistent(&tenant)?;
     let mut plan = plan(package, &tenant);
     let held = holders(&sys, &builtin_room, &carrier, &plan)?;
     let taken: Vec<String> = held.iter().map(|h| h.0.clone()).collect();
     drop_taken(&mut plan, &taken);
-    let foreign: Vec<Value> = held
+    for (key, id, _) in held.into_iter().filter(|h| !h.2) {
+        if !others.iter().any(|(_, o)| *o == id) {
+            others.push((key, id));
+        }
+    }
+    let foreign: Vec<Value> = others
         .iter()
-        .filter(|h| !h.2)
-        .map(|(k, id, _)| json!({ "key": k, "id": id, "reason": NOT_THE_MODULES }))
+        .map(|(k, id)| json!({ "key": k, "id": id, "reason": NOT_THE_MODULES }))
         .collect();
 
     let configs = parse(

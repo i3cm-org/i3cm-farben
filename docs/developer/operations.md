@@ -376,6 +376,15 @@ places can name parts the writer's profile does not read (a place and a kind, ne
 them). Each run takes the system account's handle once (`impersonate`, one line in the
 audit trail per run); reading as that account first needs it in every run.
 
+The kernel runs the hook once per object at the end of an order, whatever types the object carries
+and however many events named it. An object can be a scheme and a logo at once (created with both
+types, or one attached later), so the hook in phase `commit` does not go by the event: the types of
+the object at the end of the order decide. A scheme type brings the scheme's checks, `colors:Logo`
+the logo's, both types both, whichever event came first and also when the order touched only one
+side; with both scheme types, the values of each are checked. A view names only the types its reader
+may read: where an event names a side the system account's view does not show, the hook's handle is
+asked for it.
+
 | Hook | Phase | What it checks |
 |---|---|---|
 | `colors:Scheme` (both subtypes), `create`, `update`, and `link` at the end `supersedes` | `commit`: once per scheme at the end of the order, on its end state; `triggers` lists every event | an object that carries no scheme type at the end (a type detached later in the order) passes; otherwise, in this order: `builtin: true` written by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`); any write to a scheme in `colors-builtin` by another account (the same error and field); attributes that do not read as a scheme (`colors.definition` with the place, `colors.format`); on every scheme but one the system account created in `colors-builtin`, the marks of a built-in scheme (`colors.builtin_readonly`, `field` the first of `builtin`, `edition`, `supersedes`, `family`); the values (the other [errors](#validate-errors)) |
@@ -434,6 +443,12 @@ audit trail per run); reading as that account first needs it in every run.
   - An object neither the system account nor the hook's handle can read (an object an account
     creates with `create` but without `read` in a room outside the module's) passes unchecked.
     The module's profiles do not reach the case.
+  - A `supersedes` reference to a scheme the system account cannot read (in a room outside the
+    module's) does not show in its view, so a custom scheme can carry one unnoticed. Built-in
+    schemes in `colors-builtin` it always reads, unless they are hidden.
+  - Hiding an object (`hide`) runs no hook of the module. No profile of the module or the kernel
+    grants it on schemes; an account that holds it can hide a built-in scheme, which is then
+    missing for `setup` and `resolve` until it is shown again.
   - `check`, `preview` and `clone` tell editions without the creator ([what counts as an
     edition](#setup)).
 
@@ -485,7 +500,7 @@ The component itself rejects:
 | `colors.lifecycle_event` | `setup` called for another event than `activate` or `upgrade` (`field: "on"`); the kernel runs it only as the lifecycle hook |
 | `colors.kernel_answer` | `resolve`, `check`, `preview`, `clone`, `setup`, `validate`: an answer of the kernel without the form the module expects (`params.function`: `rooms`, `query`, `get`, `ends`, `modules`, `person-settings` or `order`), also an object with `builtin: true` in `colors-builtin` without a readable `key`, `family` or `edition`, a stored scheme whose attributes do not read as a scheme (its id in `target`), and a list from `modules()` beyond the limits of a given `modules` |
 | `colors.builtin_conflict` | `setup` found built-in editions that contradict each other: two with the same key, two with the same family and edition, or one whose key is not `<family>-<edition>` (`params.key`, `params.id`). It writes nothing rather than create a second object ([`setup`](#setup)) |
-| `colors.builtin_missing` | `setup` would have to create the tenant's configuration, but for one of its references no built-in scheme of the family lives in `colors-builtin` (`field`: `colorScheme`, `allowed`, `signal` or `contrastScheme`; `params.family`), because another built-in object holds the key of the edition ([`setup`](#setup)) |
+| `colors.builtin_missing` | `setup` would have to create the tenant's configuration, but for one of its references no built-in scheme of the family lives in `colors-builtin` (`field`: `colorScheme`, `allowed`, `signal` or `contrastScheme`; `params.family`), because an object that is no edition holds the key of the edition ([`setup`](#setup)) |
 
 In addition the kernel's own errors apply: `config.exists` (a second `colors:Config`),
 `settings.exists` and `object.frozen` (a frozen built-in scheme). Every error carries a `hint`
@@ -630,7 +645,7 @@ How it runs, in this order:
    `signal`, `contrastScheme`) to the newest editions after this run. If nothing is missing, it
    writes nothing.
 
-Two states it does not repair, and says so:
+States it does not repair, and says so:
 
 - **Key taken.** If an unfrozen built-in object in `colors-builtin` already holds the key of the
   edition to create, the edition is not created and the answer names it under `skipped` with the
@@ -639,13 +654,21 @@ Two states it does not repair, and says so:
   existed): it is no edition, but the key is taken in the room. `setup` asks for each key it
   would create; the answer names such an object under `foreign` (`key`, `id`, reason `not
   created by the module`). The family keeps the newest edition it had, so nothing supersedes it.
+  `setup` sees only what the system account sees: an object hidden from it (`hide`; the account
+  holds no such right) is missing from both searches, but the kernel still counts its key. The run
+  then plans the edition, and the kernel refuses the order with `integrity.not_unique`; the same
+  happens when an edition of the module itself is hidden. The way out is to show the object again
+  ([operation](../operator/README.md#if-setup-fails)).
   The run itself succeeds. If that leaves a family of the configuration without any edition and the
   tenant has no configuration yet, `setup` refuses with `colors.builtin_missing` rather than
   create a configuration with a reference missing.
 - **Not frozen.** A built-in scheme in `colors-builtin` that is not frozen (no version of the
   module leaves one so; it can only come from a hand-made change) is no edition and stays as it
   is: freezing is a write to an existing object and cannot be undone. The answer names it under
-  `unfrozen`.
+  `unfrozen`, if the system account created it.
+- **Foreign.** Any other object in `colors-builtin` with `builtin: true` that the system account did
+  not create, frozen or not, is no edition. The answer names it under `foreign` too, also when it
+  holds no key `setup` needs.
 
 It never writes an existing object: no update, no link that starts at it, no freeze. Frozen
 built-in schemes keep their data in any case: the kernel leaves out every write a lifecycle hook
@@ -654,7 +677,7 @@ that reports `frozenSkipped` for `colors` points to a fault of the module. The a
 always has the same form, empty lists included:
 `{"created": ["<key>", …], "skipped": [{"key": "<key>", "reason": "key taken"}, …],
 "unfrozen": ["<key>", …], "config": true | false}`, and `"foreign": [{"key", "id", "reason"}, …]`
-only when foreign objects hold a key. The kernel reads only `more` and `state` from
+only when there are foreign objects. The kernel reads only `more` and `state` from
 a hook's answer; the rest is for the log of the sync. A package built with the feature
 `test-package` (runtime tests on throwaway tenants only, never released) adds
 `"testPackage": true`.

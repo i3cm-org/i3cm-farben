@@ -59,12 +59,13 @@ false}` and the kernel records the module's version for the tenant (`GET /v1/mod
 `created` lists the keys of the new built-in schemes, `config` whether the configuration was
 created. `skipped` lists editions not created because another built-in object holds their key,
 `unfrozen` built-in schemes that are not frozen; the module repairs neither, and both should be
-empty ([`setup`](../developer/operations.md#setup)). `foreign`, present only then, lists objects
-in `colors-builtin` that the module did not create but that hold the key of an edition to create
-(`key`, `id`): moved there, or made by hand before the module checked writes. The edition is not
-created, and its family keeps its previous edition. Remedy: delete the foreign object (or move it
-out of `colors-builtin`), then let `setup` run again with the next version of the module; it
-creates the edition then. An answer with `"testPackage": true` comes
+empty ([`setup`](../developer/operations.md#setup)). `foreign`, present only when there are any,
+lists objects in `colors-builtin` that the module did not create (`key`, `id`) and that carry
+`builtin: true` or hold the key of an edition to create: moved there, or made by hand before the
+module checked writes. None of them counts as an edition. If one holds the key of an edition to
+create, that key is also under `skipped`: the edition is not created, and its family keeps its
+previous edition; the run itself succeeds. Remedy: [move the object out](#moving-an-object-out-of-colors-builtin);
+the next version of the module that reaches the tenant then creates the edition. An answer with `"testPackage": true` comes
 from a test build: such a package belongs on throwaway tenants only and is never released; a
 tenant that has seen it keeps its test edition and is to be discarded.
 
@@ -82,11 +83,24 @@ The usual causes:
   account cannot see, because it was moved out of the room `colors` or hidden. `setup` then finds
   none, creates one, and the kernel refuses the second. Remedy: move the configuration back into
   the room `colors`, or make it visible to the module again; the next start completes the run.
-- **`colors.builtin_missing`** or **`integrity.not_unique`:** an object that is not frozen holds
-  the key of an edition `setup` has to create (only an account with rights beyond the module's
-  profiles can make one). Remedy: if that object is not frozen, change its key or delete it; if
-  it is frozen, nothing in the tenant can fix it: report it to the maintainers of the module with
-  the key from the error.
+- **`colors.builtin_missing`:** the tenant has no configuration yet, and an object in
+  `colors-builtin` that is no edition (not created by the module, or not frozen) holds the key of
+  the only edition of a family the configuration needs (`params.family`). Only an account with
+  rights beyond the module's profiles can have put it there. While the tenant has a configuration,
+  such an object does not stop `setup`: the run succeeds and names it under `skipped`, and under
+  `foreign` if the module did not create it. Remedy:
+  [move the object out](#moving-an-object-out-of-colors-builtin); the next start completes the run.
+- **`integrity.not_unique`:** an object in `colors-builtin` that the module's system account cannot
+  see holds the key of an edition `setup` creates. The kernel counts the key of a hidden object,
+  but shows the object only to accounts with the right `hide` on it, which the system account does
+  not have. Usually it is a built-in scheme of the module itself that someone hid: `setup` then
+  takes the edition for missing and tries to create it at every start, and the module stays held in
+  that tenant. Remedy: an account that may hide the object shows it again (an order with
+  `{"op": "unhide", "id": "<id>"}`; it finds the object with a query on `colors:Scheme` with
+  `_hidden = true` and `?hidden=true`, or in the audit trail under `hide`); the next start completes
+  the run. If the object shown again is not the module's, that run names it under `foreign` (see
+  above). Do not hide built-in schemes: to keep one out of the choice, leave it out of the tenant's
+  allowed schemes.
 - **`colors.builtin_conflict`:** frozen built-in schemes contradict each other (a key or an
   edition twice), which only a hand-made object frozen in the room `colors-builtin` can cause
   (one in `colors` never counts as built in). Nothing in the tenant can fix
@@ -94,6 +108,19 @@ The usual causes:
 - **`colors.kernel_answer`:** a kernel older than the module requires, or a built-in scheme
   without its key, family or edition. Remedy: check the kernel version against `minKernel`,
   otherwise report it to the maintainers of the module with both versions.
+
+### Moving an object out of `colors-builtin`
+
+Inside `colors-builtin` only the module writes: changing the key of an object there or deleting it
+answers `colors.builtin_readonly`, for a tenant administrator too. An account with the rights
+`place` and `remove` (the guardian role `base:admin` holds them) moves the object into another room
+instead, where no scheme has the same key: `{"op": "move", "id": "<id>", "room": "<room>"}`. Moving
+works for a frozen object as well, and it is enough for `setup`. Afterwards the object can be deleted
+there. If it carries `builtin: true`, the module still refuses that; first set `builtin` to `false`,
+`edition` to 0 and `family` to the value of `key` in one update and end its `supersedes` link if it
+has one. A frozen object with `builtin: true` can be neither changed nor deleted; it stays in the
+other room, where it counts as no edition. Move only objects named under `foreign` or holding a key
+as described above, never an edition of the module.
 
 ### If `resolve` answers `colors.no_access`
 

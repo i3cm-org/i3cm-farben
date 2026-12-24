@@ -519,17 +519,218 @@ fn a_kernel_error_other_than_not_found_is_the_answer() {
 
 #[test]
 fn an_object_that_is_no_scheme_at_the_end_passes() {
-    // as after [update, detach] of a scheme type in one order: the end state carries no scheme
-    // type; the fake has no detach, so the hook is called on a logo with the scheme hook's type
+    // [update, detach] of a scheme type in one order: the end state carries no scheme type, so a
+    // value that would be refused does not matter any more; the logo that is left is checked
+    let (f, _, x) = with_both();
+    let ops = json!([
+        { "op": "update", "id": x, "types": { "colors:Scheme": { "edition": 3 } } },
+        { "op": "detach", "id": x, "type": "colors:BaseScheme" },
+    ]);
+    order(&f, PERSON, ops).unwrap();
+    assert_eq!(f.store().objects[&x].types(), ["colors:Logo"]);
+    assert_eq!(hook_runs(&f), 2, "before the detach and at the end");
+    assert!(content_read(&f));
+}
+
+// an object that is a scheme and a logo
+
+/// A tenant with a custom base scheme and, as a logo of it with a PNG, an object that is a base
+/// scheme itself; the ids of both, no hook calls recorded.
+fn with_both() -> (Fake, String, String) {
+    let (f, a) = with_scheme();
+    order(&f, PERSON, both_ops(&a, "image/png", &png(64), false)).unwrap();
+    let x = logos(&f)[0].clone();
+    f.state.borrow_mut().hook_calls.clear();
+    (f, a, x)
+}
+
+/// The order that creates one object as base scheme `both` and as logo of `scheme` with content:
+/// with both types at once, or (`attach`) as a logo the scheme type is attached to at the end.
+fn both_ops(scheme: &str, media_type: &str, bytes: &[u8], attach: bool) -> Value {
+    let (ty, attrs) = setup::attributes(&base("both", |_| {}));
+    let mut ops = logo_ops(scheme, media_type, bytes);
+    if attach {
+        let op = json!({ "op": "attach", "id": "logo", "type": ty, "values": attrs });
+        ops.as_array_mut().unwrap().push(op);
+    } else {
+        ops[0]["types"][ty] = attrs;
+    }
+    ops
+}
+
+/// `attach` of a base scheme with the marks of a built-in one and broken values.
+fn attach_forged(id: &str) -> Value {
+    let (ty, mut attrs) = setup::attributes(&base("standard-7", |_| {}));
+    attrs["builtin"] = json!(true);
+    attrs["edition"] = json!(7);
+    attrs["family"] = json!("standard");
+    attrs["length"] = json!(3);
+    json!({ "op": "attach", "id": id, "type": ty, "values": attrs })
+}
+
+/// The type the kernel names at the top level when an order's first event is of a logo: the scheme
+/// attached after it is checked all the same.
+#[test]
+fn a_scheme_attached_to_a_logo_is_checked() {
+    let (f, a) = with_scheme();
+    // a new logo without content, linked, then the scheme type
+    let mut ops = logo_ops(&a, "image/png", &png(64));
+    ops.as_array_mut().unwrap().remove(2);
+    ops.as_array_mut().unwrap().push(attach_forged("logo"));
+    refused(&f, PERSON, ops, "colors.builtin_readonly", "builtin");
+    // the scheme type before the link
+    let mut ops = logo_ops(&a, "image/png", &png(64));
+    ops[1] = attach_forged("logo");
+    ops[2] = json!({ "op": "link", "reference": LINK_LOGO, "from": "logo", "to": a });
+    refused(&f, PERSON, ops, "colors.builtin_readonly", "builtin");
+
+    // a logo that is there: with new content first, with new content after, and alone
+    order(&f, PERSON, logo_ops(&a, "image/png", &png(64))).unwrap();
+    let logo = logos(&f)[0].clone();
+    let content = json!({ "op": "content", "id": logo, "mediaType": "image/png",
+        "base64": base64_encode(&png(64)) });
+    for ops in [
+        json!([content, attach_forged(&logo)]),
+        json!([attach_forged(&logo), content]),
+        json!([attach_forged(&logo)]),
+    ] {
+        refused(&f, PERSON, ops, "colors.builtin_readonly", "builtin");
+    }
+    // without the mark builtin the other marks and the values are checked too
+    let mut op = attach_forged(&logo);
+    op["values"]["builtin"] = json!(false);
+    let ops = json!([content, op]);
+    refused(&f, PERSON, ops, "colors.builtin_readonly", "edition");
+    op["values"]["edition"] = json!(0);
+    op["values"]["family"] = op["values"]["key"].clone();
+    let ops = json!([content, op]);
+    refused(&f, PERSON, ops, "colors.length", "length");
+}
+
+/// The other way round: the first event names the scheme type, the content is checked all the same.
+#[test]
+fn the_content_of_a_logo_that_is_a_scheme_is_checked() {
+    for attach in [false, true] {
+        let (f, a) = with_scheme();
+        let ops = both_ops(&a, "image/svg+xml", onload_svg(), attach);
+        refused(&f, PERSON, ops, "colors.logo_svg", "attribute:onload");
+        let ops = both_ops(&a, "image/png", &png(300 * 1024), attach);
+        refused(&f, PERSON, ops, "colors.logo_size", "");
+        // what is right on both sides passes, in one run
+        f.state.borrow_mut().hook_calls.clear();
+        order(&f, PERSON, both_ops(&a, "image/svg+xml", &svg(512), attach)).unwrap();
+        assert_eq!(hook_runs(&f), 1);
+    }
+    // later: an update of the scheme before or after the content
+    let (f, _, x) = with_both();
+    let title =
+        json!({ "op": "update", "id": x, "types": { "colors:Scheme": { "title": "Both" } } });
+    let content = json!({ "op": "content", "id": x, "mediaType": "image/svg+xml",
+        "base64": base64_encode(onload_svg()) });
+    for ops in [json!([title, content]), json!([content, title])] {
+        refused(&f, PERSON, ops, "colors.logo_svg", "attribute:onload");
+    }
+}
+
+/// An order that touches one side of such an object has both checked: the end state counts, not
+/// the event.
+#[test]
+fn both_sides_are_checked_when_the_order_touches_one() {
+    let (f, _, x) = with_both();
+    let edit = |change: &dyn Fn(&mut crate::fake::Obj)| {
+        change(f.state.borrow_mut().store.objects.get_mut(&x).unwrap())
+    };
+    let title =
+        json!([{ "op": "update", "id": x, "types": { "colors:Scheme": { "title": "Both" } } }]);
+    let content = json!([{ "op": "content", "id": x, "mediaType": "image/png",
+        "base64": base64_encode(&png(64)) }]);
+    order(&f, PERSON, title.clone()).unwrap();
+    // content stored before the hook existed
+    edit(&|o| o.content = Some(("image/svg+xml".into(), onload_svg().to_vec())));
+    refused(&f, PERSON, title, "colors.logo_svg", "attribute:onload");
+    // a scheme stored before the hook existed
+    edit(&|o| {
+        o.attrs.insert("edition".into(), json!(4));
+    });
+    refused(&f, PERSON, content, "colors.builtin_readonly", "edition");
+}
+
+/// An object with both scheme types: the values of each are checked.
+#[test]
+fn an_object_with_both_scheme_types_has_each_checked() {
+    let (f, a) = with_scheme();
+    let (ty, attrs) = setup::attributes(&signal("ours", |_| {}));
+    let mut wrong = attrs.clone();
+    wrong["classes"].as_array_mut().unwrap().pop();
+    let attach =
+        |values: &Value| json!([{ "op": "attach", "id": a, "type": ty, "values": values }]);
+    let e = order(&f, PERSON, attach(&wrong)).unwrap_err();
+    assert_eq!(e["error_id"], "colors.signal_classes", "{e}");
+    order(&f, PERSON, attach(&attrs)).unwrap();
+    // and the base scheme when the order names the signal scheme only
+    let store = |v: Value| {
+        let mut s = f.state.borrow_mut();
+        let o = s.store.objects.get_mut(&a).unwrap();
+        o.attrs.insert("length".into(), v);
+    };
+    store(json!(3));
+    let update = json!([{ "op": "update", "id": a, "types": { &ty: { "surfaceLight": "0.10" } } }]);
+    refused(&f, PERSON, update, "colors.length", "length");
+}
+
+/// The hook before a delete runs for the scheme types: deleting the object and taking the scheme
+/// type off are refused for a built-in mark, whatever else the object is.
+#[test]
+fn a_marked_scheme_that_is_a_logo_too_is_neither_deleted_nor_detached() {
+    let (f, _, x) = with_both();
+    let mark = |v: bool| {
+        let mut s = f.state.borrow_mut();
+        let o = s.store.objects.get_mut(&x).unwrap();
+        o.attrs.insert("builtin".into(), json!(v));
+    };
+    mark(true);
+    let delete = json!([{ "op": "delete", "id": x }]);
+    let detach = |ty: &str| json!([{ "op": "detach", "id": x, "type": ty }]);
+    refused(
+        &f,
+        PERSON,
+        delete.clone(),
+        "colors.builtin_readonly",
+        "builtin",
+    );
+    let ops = detach("colors:BaseScheme");
+    refused(&f, PERSON, ops, "colors.builtin_readonly", "builtin");
+    mark(false);
+    order(&f, PERSON, detach("colors:BaseScheme")).unwrap();
+    order(&f, PERSON, delete).unwrap();
+    assert!(logos(&f).is_empty());
+}
+
+/// In a room outside the module's the system account reads the logo side only (through the scheme it
+/// belongs to): the writer's view shows the scheme side.
+#[test]
+fn a_side_the_system_account_cannot_read_is_checked_in_the_writers_view() {
     let (f, a) = with_scheme();
     order(&f, PERSON, logo_ops(&a, "image/png", &png(64))).unwrap();
     let logo = logos(&f)[0].clone();
-    let params = json!({ "phase": "commit", "on": "update", "type": "colors:Scheme", "id": logo });
-    let h = f.as_(PERSON);
-    assert_eq!(
-        crate::run(&h, "validate", &params.to_string()).unwrap(),
-        "{}"
-    );
+    let room = |r: &str| {
+        let mut s = f.state.borrow_mut();
+        s.store.objects.get_mut(&logo).unwrap().room = r.into();
+    };
+    room(ROOM_OTHER);
+    let ops = json!([attach_forged(&logo)]);
+    refused(&f, GUARDIAN, ops, "colors.builtin_readonly", "builtin");
+    // before a delete as well
+    let (ty, attrs) = setup::attributes(&base("both", |_| {}));
+    let attach = json!([{ "op": "attach", "id": logo, "type": ty, "values": attrs }]);
+    order(&f, GUARDIAN, attach).unwrap();
+    {
+        let mut s = f.state.borrow_mut();
+        let o = s.store.objects.get_mut(&logo).unwrap();
+        o.attrs.insert("builtin".into(), json!(true));
+    }
+    let delete = json!([{ "op": "delete", "id": logo }]);
+    refused(&f, GUARDIAN, delete, "colors.builtin_readonly", "builtin");
 }
 
 #[test]
@@ -988,6 +1189,137 @@ fn a_view_without_a_creator_is_no_edition_of_the_module() {
             .unwrap()
             .is_none()
     );
+}
+
+/// A logo that names two schemes, the second in `colors-builtin`: every scheme it names is asked.
+#[test]
+fn a_logo_with_a_second_scheme_in_colors_builtin_is_refused() {
+    let (f, a) = with_scheme();
+    order(&f, GUARDIAN, logo_ops(&a, "image/png", &png(64))).unwrap();
+    let logo = logos(&f)[0].clone();
+    let (ty, attrs) = setup::attributes(&base("spare", |_| {}));
+    let spare = f.put(&ty, ROOM_BUILTIN, attrs, false);
+    f.put_link(LINK_LOGO, &logo, &spare);
+    let view: Value = serde_json::from_str(&crate::host::Host::get(&f, &logo).unwrap()).unwrap();
+    assert_eq!(view["references"]["scheme"], json!([a, spare]));
+    let content = json!([{ "op": "content", "id": logo, "mediaType": "image/png",
+        "base64": base64_encode(&png(64)) }]);
+    refused(&f, GUARDIAN, content, "colors.builtin_readonly", "builtin");
+}
+
+/// Sets who created an object.
+fn created_by(f: &Fake, id: &str, who: &str) {
+    let mut s = f.state.borrow_mut();
+    s.store.objects.get_mut(id).unwrap().created_by = who.into();
+}
+
+/// The first activation finds the key of a scheme the configuration needs held by an object the
+/// module did not create: no configuration without it, and nothing is written.
+#[test]
+fn a_fresh_tenant_with_a_held_key_is_refused_whole() {
+    let f = Fake::tenant(CARRIER);
+    let (ty, mut attrs) = setup::attributes(&colors_logic::builtin_family("office").unwrap());
+    attrs["builtin"] = json!(false);
+    let foreign = f.put(&ty, ROOM_BUILTIN, attrs, false);
+    created_by(&f, &foreign, GUARDIAN);
+    let run = || f.end(setup::setup(&f, &activate(), colors_logic::builtin()));
+    let e: Value = serde_json::from_str(&run().unwrap_err()).unwrap();
+    assert_eq!(refusal(&e), ("colors.builtin_missing", "allowed"));
+    assert_eq!(e["params"]["family"], "office");
+    assert_eq!(f.store().objects.len(), 1, "nothing written");
+    assert!(f.calls().iter().all(|c| c.function != "order"));
+    // once it is out of the room, the next run completes
+    let mut s = f.state.borrow_mut();
+    s.store.objects.get_mut(&foreign).unwrap().room = ROOM_OTHER.into();
+    drop(s);
+    let out: Value = serde_json::from_str(&run().unwrap()).unwrap();
+    assert_eq!(out["config"], true);
+    assert_eq!(out["created"].as_array().unwrap().len(), 7);
+}
+
+/// An object the system account created that holds the key without `builtin`: the key is taken, but
+/// the object is not foreign.
+#[test]
+fn a_key_held_by_an_object_of_the_module_is_skipped_only() {
+    let f = tenant();
+    let (ty, mut attrs) = setup::attributes(&colors_logic::builtin_family("standard").unwrap());
+    attrs["key"] = json!("standard-2");
+    attrs["builtin"] = json!(false);
+    f.put(&ty, ROOM_BUILTIN, attrs, false);
+    let out = upgrade(&f);
+    assert_eq!(out["created"], json!([]), "{out}");
+    assert_eq!(
+        out["skipped"],
+        json!([{ "key": "standard-2", "reason": "key taken" }])
+    );
+    assert!(out.get("foreign").is_none(), "{out}");
+}
+
+/// The answer of `setup` on the upgrade to a package with a second edition of `standard`.
+fn upgrade(f: &Fake) -> Value {
+    f.state.borrow_mut().lifecycle = true;
+    let params = json!({ "on": "upgrade", "module": "colors", "from": "0.11.0", "to": "0.11.1" });
+    let package = crate::with_second_standard(colors_logic::builtin());
+    serde_json::from_str(&f.end(setup::setup(f, &params, &package)).unwrap()).unwrap()
+}
+
+/// An object with `builtin: true` in `colors-builtin` that the module did not create is named under
+/// `foreign` also when it holds no key `setup` needs; one in `colors` is not.
+#[test]
+fn setup_names_every_foreign_object_with_the_mark() {
+    let f = tenant();
+    let (ty, mut attrs) = setup::attributes(&colors_logic::builtin_family("standard").unwrap());
+    attrs["key"] = json!("standard-9");
+    attrs["edition"] = json!(9);
+    let foreign = f.put(&ty, ROOM_BUILTIN, attrs.clone(), false);
+    let elsewhere = f.put(&ty, ROOM_CUSTOM, attrs, false);
+    created_by(&f, &foreign, GUARDIAN);
+    created_by(&f, &elsewhere, GUARDIAN);
+    let out = upgrade(&f);
+    assert_eq!(out["created"], json!(["standard-2"]), "{out}");
+    assert_eq!(out["skipped"], json!([]));
+    assert_eq!(out["unfrozen"], json!([]));
+    assert_eq!(
+        out["foreign"],
+        json!([{ "key": "standard-9", "id": foreign, "reason": "not created by the module" }])
+    );
+}
+
+/// The way out the operator documentation names for a foreign object: in `colors-builtin` nobody
+/// else changes or deletes it; moved out, one update takes the marks off, then it can go.
+#[test]
+fn a_foreign_object_moved_out_can_be_unmarked_and_deleted() {
+    let f = tenant();
+    let (ty, mut attrs) = setup::attributes(&colors_logic::builtin_family("standard").unwrap());
+    attrs["key"] = json!("standard-9");
+    attrs["edition"] = json!(9);
+    let x = f.put(&ty, ROOM_BUILTIN, attrs, false);
+    created_by(&f, &x, GUARDIAN);
+    let unmark = json!([{ "op": "update", "id": x, "types": { "colors:Scheme":
+        { "builtin": false, "edition": 0, "family": "standard-9" } } }]);
+    let delete = json!([{ "op": "delete", "id": x }]);
+    for ops in [&unmark, &delete] {
+        refused(
+            &f,
+            GUARDIAN,
+            ops.clone(),
+            "colors.builtin_readonly",
+            "builtin",
+        );
+    }
+    let mut s = f.state.borrow_mut();
+    s.store.objects.get_mut(&x).unwrap().room = ROOM_CUSTOM.into();
+    drop(s);
+    // the mark still protects it
+    refused(
+        &f,
+        GUARDIAN,
+        delete.clone(),
+        "colors.builtin_readonly",
+        "builtin",
+    );
+    order(&f, GUARDIAN, unmark).unwrap();
+    order(&f, GUARDIAN, delete).unwrap();
 }
 
 /// An object the module did not create holds the key of the next edition in `colors-builtin`
