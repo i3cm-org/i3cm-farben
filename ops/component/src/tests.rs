@@ -993,6 +993,8 @@ fn the_fake_kernel_refuses_and_rolls_back_like_the_kernel() {
         ),
         "config.exists"
     );
+    // what the kernel itself refuses at the end of an order: `checkChoice` would answer first
+    f.state.borrow_mut().hooks = false;
     // a reference unknown, of the wrong direction, to the wrong type, or a required one missing
     let unknown = json!([scheme_create("a", "x-1", ROOM_BUILTIN),
         { "op": "link", "reference": "colors:Scheme.supersede", "from": "a", "to": std1 }]);

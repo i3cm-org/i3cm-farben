@@ -26,9 +26,8 @@ them on a read-only handle, also when another module calls them with `call-data`
 
 **Built so far:** the WebAssembly component with [`resolve`](#resolve), [`check`](#check),
 [`preview`](#preview), [`clone`](#clone), the hook [`validate`](#validate) on schemes and logos,
-the lifecycle hook [`setup`](#setup) and the [error form](#error-form). The hook `checkChoice` and
-the protection of schemes in use (`colors.in_use`) follow; their computations are in the logic
-crate already.
+the hook [`checkChoice`](#checkchoice) on configurations, the lifecycle hook [`setup`](#setup) and
+the [error form](#error-form).
 
 `check`, `preview` and `clone` work only as the caller: they read what the caller may read and
 `clone` writes with the caller's rights. None of them acts as the module's system account. What
@@ -56,7 +55,7 @@ Errors come in a fixed order in `check` and `preview`: first the scheme (reading
 | [`preview`](#preview) | `dataSource` | the caller | `{ definition, base?, modules? }` | resolution and check results for a definition that is not saved; writes nothing |
 | [`clone`](#clone) | writing | the caller | `{ source, title, key? }` | creates a copy in the room `colors` |
 | [`validate`](#validate) | `hookOnly`, `impersonates: ["system"]`; phase `commit` on create and update of schemes and on create and content of logos, phase `before` on delete of schemes | the identity of the order; reads as the system account where the writer cannot, and tells the room of a scheme as the system account | the kernel's hook parameters | structural validation of schemes and logos, built-in schemes only by the system account |
-| [`checkChoice`](#validate-errors) | `hookOnly`, `impersonates: ["system"]`, phase `commit` | hook on behalf of the writer; reads the configuration and the referenced schemes as the system account | — | validation of the tenant's and a person's choice |
+| [`checkChoice`](#checkchoice) | `hookOnly`, `impersonates: ["system"]`; phase `commit` on create of `colors:Config`, and on link and unlink of the references to schemes in `colors:Config` and of `colorScheme` in every module's configuration | the identity of the order; reads the configuration and the referenced schemes as the system account | the kernel's hook parameters | validation of the tenant's choice |
 | [`setup`](#setup) | `hookOnly`, `impersonates: ["system"]` | the system account | — | lifecycle hooks `activate` and `upgrade` |
 
 Changing a scheme is an ordinary kernel `update`. There is no separate operation for it, and no
@@ -109,10 +108,9 @@ Who reads what, in this order:
    to the newest edition of its family ([decision 0018](../decisions/0018-families-and-editions.md)),
    and the person's choice is compared with the default and `allowed` by family: a person who
    chose `standard-2` while `allowed` names `standard-1` keeps the choice. A custom scheme never
-   counts as an edition, whatever its key or family. When `allowed` has more entries than the
-   kernel names in a view (100), the chosen scheme is asked from its own side: the configurations
-   whose `allowed` names it (the end `allowedIn`), so no number of entries hides it. The built-in
-   editions are asked for once per call.
+   counts as an edition, whatever its key or family. Whether `allowed` names the
+   chosen scheme is asked of the configuration, which holds the reference, never of the scheme
+   ([long lists](#long-lists-of-allowed-schemes)). The built-in editions are asked for once per call.
 4. **The logo**, with the caller's access: the logo of the resolved base scheme, else the logo of
    the tenant's default scheme, else none; `null` also when the caller may not read it. A logo
    takes the rights of its scheme (`@partOf`, `@inheritsRights`), so an unreadable logo of a
@@ -183,6 +181,28 @@ What the result contains:
 - **`etag`:** changes whenever one of the two scheme versions, the choice (tenant configuration, the person's settings), the logo, `calc` or the version of the module changes. The module version is part of it because a new version may add fields to the result (such as `scale`) without changing `calc`. It may also change when the answer stays the same, for example after a change of the person's settings or the configuration that does not change the scheme. It is a hash (32 hexadecimal digits) of the version of the module, `calc`, and the id and version of the base scheme, the signal scheme, the configuration, the person's settings and the logo; a choice that leads to another scheme changes the id in it. Compare it only for equality. The `etag` is a cache key, not a security feature: it protects nothing, anyone who knows what it hashes can compute it, and a client must draw no conclusion about rights from it (the answer `unchanged` says only that the result would be the same, never that the caller may read anything). A conditional HTTP request (`If-None-Match`) does not exist for operations; pass the `etag` as a parameter instead: if it still holds, the answer is only `{ "etag": "…", "unchanged": true }` (TypeScript `ResolveUnchanged`), and nothing is computed (the reading above still takes place: the `etag` is compared with what was read).
 - **`base`, `signal`:** id and version of the two schemes, with `key`, `title` and, for the base scheme, `length`. `signal` is always there: `resolve` always resolves a signal scheme. A caller without `colors:reader` sees these too for the schemes of its effective choice ([decision 0011](../decisions/0011-rights-and-reading-on-behalf.md)).
 - **`mode`:** the person's setting (`system`, `light` or `dark`), `system` without one; the frame decides the mode that is shown.
+
+### Long lists of allowed schemes
+
+The view of the configuration names at most 100 entries of `allowed`. With more, `resolve` reads
+the rest from the end `allowed` of the configuration, page by page (`ends`, 500 links per page),
+until it finds the chosen scheme (any edition of its family for a built-in one). The kernel cuts a
+page before it leaves out what the reader may not read, and names no end of the list, so a short
+page does not end the search. An empty page does, and so does the fifth page: what was not found by
+then counts as not allowed, and the tenant's default applies. This fails closed on purpose. It
+matters only for lists with 500 unreadable entries in a row or with more than about 2,500 entries.
+The page of 500 is the kernel's most (0.12.8); the search counts on it.
+
+With 603 entries, all readable, a person's choice among the first 100 costs no further host call,
+one among the others one or two, and a choice that is not allowed three. Without a chosen scheme,
+or with the default as the choice, the list is not read at all.
+
+A call is not free inside the kernel: it builds a view of the configuration and of every scheme on
+the page. A choice that is not allowed costs about 500 views at 603 entries and up to 2,500 at the
+limit, in every `resolve` of that person, and the kernel ends a call after 10 seconds
+(`module.timeout`). Measured on a test host with kernel 0.12.8, for a choice that is not allowed
+(median): 0.4 s at 603 entries, 1.6 s at 2,602. Keep the list to the schemes people are really to
+choose from.
 
 ## `check`
 
@@ -384,8 +404,10 @@ the logo's, both types both, whichever event came first and also when the order 
 side. An object that carries both scheme types at the end of the order is refused for every account
 (`colors.definition`, `field: "type"`, after the checks for `colors.builtin_readonly` and before
 the values), because `check` and `resolve` cannot read it; one stored earlier is put right by
-detaching one of the two types or deleting it. A view names only the types its reader
-may read: where an event names a side the system account's view does not show, the hook's handle is
+detaching one of the two types or deleting it (with `builtin: true` only by an update that takes the
+mark off and the detach in one order; a frozen one cannot be put right,
+[operation](../operator/README.md#an-object-that-is-a-base-scheme-and-a-signal-scheme)). A view
+names only the types its reader may read: where an event names a side the system account's view does not show, the hook's handle is
 asked for it.
 
 | Hook | Phase | What it checks |
@@ -425,6 +447,11 @@ asked for it.
   `colors.params` (`field`: `type`, `phase`, `on` or `id`): the manifest and the component
   disagree. A
   logo's `content` without `mediaType` or `size` gives `colors.kernel_answer` (`function: "get"`).
+- **A logo taken off again.** Once an event of the order named `colors:Logo`, the logo side is checked
+  even when no view shows the type at the end: the hook cannot tell a detached type from one nobody
+  here may read. An order that writes content and then detaches `colors:Logo` is therefore refused
+  with `colors.kernel_answer` (or `colors.logo_type`, if another type of the object keeps the
+  content). Detach the type in an order of its own.
 - **What is stored already.** The hook checks what an order writes. Objects saved before the hook
   existed are checked the next time they are changed; a frozen built-in scheme is never changed.
 - **Not covered by the hook.**
@@ -443,9 +470,14 @@ asked for it.
   - The kernel's redaction writes new content without a hook; a redacted logo is not checked
     again. Redaction is an administrative function with its own right, which no profile of the
     module grants.
-  - An object neither the system account nor the hook's handle can read (an object an account
-    creates with `create` but without `read` in a room outside the module's) passes unchecked.
-    The module's profiles do not reach the case.
+  - An object, or a side of it (scheme or logo), that neither the system account nor the hook's
+    handle can read (an object an account creates with `create` but without `read` in a room outside
+    the module's) passes unchecked; only a logo whose content the order wrote is refused then. The
+    module's profiles do not reach the case.
+  - A type another module derives from `colors:BaseScheme` or `colors:SignalScheme` is not taken for
+    a scheme: the kernel runs the hook for it, but a view names only the derived type, and the
+    object passes unchecked, also with `builtin: true`. `resolve` and `check` do not read it as a
+    scheme either. No module derives from these types today.
   - A `supersedes` reference to a scheme the system account cannot read (in a room outside the
     module's) does not show in its view, so a custom scheme can carry one unnoticed. Built-in
     schemes in `colors-builtin` it always reads, unless they are hidden.
@@ -455,6 +487,82 @@ asked for it.
   - `check`, `preview` and `clone` tell editions without the creator ([what counts as an
     edition](#setup)).
 
+## `checkChoice`
+
+`checkChoice` keeps the references of configurations to schemes in order. It runs in phase
+`commit`, once per configuration at the end of an order, in the identity of the order, and writes
+nothing. Every refusal is `colors.config_scheme` ([below](#validate-errors)) and takes the whole
+order back.
+
+| Hook on | Event | Checks |
+|---|---|---|
+| `colors:Config` | `create`; `link` and `unlink` at `allowed`, `signal` and `contrastScheme` | the module's own configuration |
+| `base:ModuleConfig` | `link` and `unlink` at `colorScheme` | the configuration of any module, this one included |
+
+- **The module's own configuration** is checked as a whole on the end state of the order, whichever
+  event came first: `colorScheme` names a base scheme, `signal` a signal scheme, every entry of
+  `allowed` a base scheme, and `contrastScheme` one too, if it is set. To replace a scheme, end the
+  old link and make the new one in the same order.
+- **The configuration of another module** may leave `colorScheme` empty; what it names is a base
+  scheme. Which one has no effect on the colors
+  ([decision 0014](../decisions/0014-one-base-scheme-per-frame.md)).
+- **A default that ended.** In kernel 0.12.8 deleting a scheme ends the links to it without an event
+  of the configuration, so this hook does not run. A configuration that lost its default that way
+  stays as it is, and [`resolve`](#resolve) takes the newest built-in `standard`. The next change of
+  the configuration is refused until the same order also names a default.
+
+**Who reads.** The hook reads the configuration and the schemes as the module's system account. What
+counts as a scheme is what that account can read, so a scheme has to lie in one of the module's two
+rooms. For the configurations of other modules, each in a room of its own, the profile
+`colors:keeper` holds `read` on `base:ModuleConfig` at the root: only that part of a configuration,
+with the object's types and references, never the attributes the other module adds. The writer could
+read the same nearly always, since linking `colorScheme` takes `write` on that part. The right is for
+an order that creates a configuration with `create` alone and may not read it: without the right the
+new configuration would look deleted and pass unchecked. A configuration in a park room of a module,
+which no right at the root reaches, is read with the writer's access. A view leaves out a target its
+reader may not read; the hook therefore also takes the targets of the links the order made, which
+the kernel names in the events.
+
+**Host calls.** Four for the module's own configuration: the identity, the configuration, and one
+query each for the ids of the base schemes and the signal schemes, per 500 schemes. The kernel
+builds the full view of every scheme for these queries, so the cost grows with all schemes of the
+tenant, not with the choice: nothing to notice up to some hundred schemes, and a matter of the
+order's time limit with several thousand. With more than 100 entries in `allowed` the rest is read as
+in `resolve` ([long lists](#long-lists-of-allowed-schemes)). For another module's configuration
+three: the identity, the configuration and the scheme.
+
+**Orders of other modules.** Since the hook sits on `base:ModuleConfig`, an order that links or
+unlinks `colorScheme` in any module's configuration depends on this module. The kernel refuses it with
+`module.upgrade_pending` while the lifecycle hook of `colors` has not run or has failed, an error of
+the hook refuses it, and the hook's time counts against the 10 seconds of that order. A module that
+sets `colorScheme` in its own lifecycle hook names `colors` in `requires`, so that `colors` is ready
+first.
+
+**Not covered:**
+
+- **A scheme that changes its kind.** An order that attaches `colors:SignalScheme` to a base scheme
+  and detaches `colors:BaseScheme` leaves a `colorScheme` that names it in place, in this module's
+  configuration and in any other: the kernel (0.12.8) checks only references with a declared target
+  type (`allowed`, `signal`, `contrastScheme`: `integrity.violated`), `colorScheme` takes any object,
+  and the configuration sees no event. The right to write schemes (`colors:designer`) is enough for
+  it. The effect is that of a default that ended: `resolve` takes the newest built-in `standard`, and
+  the next change of the module's configuration is refused until it names a base scheme.
+- Deleting a scheme a configuration names is not refused by the module. Kernel 0.12.8 refuses it for
+  the tenant's signal scheme, which is required (`integrity.violated`); the other references end.
+- A reference that was there before the order and whose target the system account cannot read is
+  not told from an empty one: `colorScheme` and `signal` are then refused as missing, an entry of
+  `allowed` or `contrastScheme` passes. `resolve` ignores such a scheme.
+- A hidden scheme (`hide`) is one the system account cannot read, in the module's own configuration
+  and in any other: linking it is refused. A reference from before counts as above in the
+  module's own configuration; in another module's it looks empty and passes.
+- A configuration that neither the system account nor the writer can read passes unchecked, for
+  example one in a park room, created by an account that holds `create` there but not `read`.
+- An order that links a scheme and deletes the same scheme is refused, although the link is gone at
+  its end: end the link in the order, or leave it out.
+- Moving a scheme or a configuration (`move`, `place`, `remove`) runs no hook.
+- A person's choice (`colors:Settings`) is not checked when it is saved. A scheme that is not
+  allowed can be stored there; `resolve` does not apply it.
+
 ## `validate` errors
 
 Check results never block a save ([decision 0008](../decisions/0008-checks-are-live-views.md)).
@@ -463,7 +571,7 @@ Check results never block a save ([decision 0008](../decisions/0008-checks-are-l
 | Error | When |
 |---|---|
 | `colors.builtin_readonly` | writing or deleting an object with `builtin: true` by any account other than the module's system account (`field: "builtin"`); any write to a scheme in `colors-builtin`, or to a logo of one, by another account (`field: "builtin"`); and on every other scheme (any room but `colors-builtin`, and an object there another account created), `builtin: true`, an `edition` other than 0, a `supersedes` reference or a `family` different from its `key` (`field` names the first of these four) |
-| `colors.definition`, `colors.format` | the stored attributes of a scheme do not read as a scheme, or a `format` newer than the module or below 1; `field` names the place, as for a [`preview`](#preview) definition. The kernel refuses a missing required attribute itself (`value.required`), so `colors.definition` comes from a form inside a value the kernel lets through. Whole numbers also as text, and fields the module does not read, pass, as in the forms the kernel answers with. The status stays 400, as for a definition: one status per error, and the kernel's own `value.invalid` is 400 too |
+| `colors.definition`, `colors.format` | the stored attributes of a scheme do not read as a scheme, or a `format` newer than the module or below 1; `field` names the place, as for a [`preview`](#preview) definition. Also an object that carries both scheme types at the end of the order (`field: "type"`; the `hint` says to detach one). The kernel refuses a missing required attribute itself (`value.required`), so `colors.definition` comes from a form inside a value the kernel lets through. Whole numbers also as text, and fields the module does not read, pass, as in the forms the kernel answers with. The status stays 400, as for a definition: one status per error, and the kernel's own `value.invalid` is 400 too |
 | `colors.key` | `key` or `family` violates the pattern `[a-z][a-z0-9-]*` or is longer than 64 characters; for a built-in scheme, `key` is not `<family>-<edition>` |
 | `colors.length` | `length` below 6 or above 48, or not equal to the number of colors |
 | `colors.value_range` | a value outside its [range](types.md#value-ranges-and-sizes), also `min` above `max`; a built-in scheme with an `edition` below 1 (field `edition`); an `icon` that violates the pattern `[a-z][a-z0-9-]*` |
@@ -476,24 +584,31 @@ Check results never block a save ([decision 0008](../decisions/0008-checks-are-l
 | `colors.signal_icon_duplicate` | two classes with the same icon |
 | `colors.logo_type`, `colors.logo_size` | logo neither PNG nor SVG (the media type as the kernel stores it: `image/png` or `image/svg+xml`), or media type and content do not match (a PNG is recognized by the signature of its first eight bytes, whatever the media type says); or larger than 256 KiB |
 | `colors.logo_svg` | an SVG logo fails the module's [SVG check](types.md#svg-check), or its content cannot be read in the hook (`field: "syntax"`); `field` names the first finding: `syntax`, `doctype`, `element:<name>`, `attribute:<name>`, `escape`, `function`, `style`, `reference`, `count`, `depth`, `cycle` or `chain`. References in `<style>` are refused; custom properties and `var()` only in the form of the scheme's color names; a reference in an attribute counts for every element below it |
-| `colors.in_use` (follows) | deleting a scheme the tenant's configuration refers to (`colorScheme`, `allowed`, `signal`, `contrastScheme`; `field` names the first, as `allowed[<i>]` for an entry of `allowed`; `target` is the configuration, where the other scheme is to be chosen) |
 
 `checkChoice` rejects:
 
 | Error | When |
 |---|---|
-| `colors.config_scheme` | the tenant's `colorScheme` is empty or not a base scheme; an entry of `allowed` or `contrastScheme` that is not a base scheme; a `signal` that is empty or not a signal scheme. `field` names the reference (`allowed[<i>]` with the index of the entry), `target` the scheme of the wrong kind where there is one |
-| `colors.not_allowed` | a person's `scheme` that is neither the default nor in `allowed` |
+| `colors.config_scheme` | the tenant's `colorScheme` is empty or not a base scheme; an entry of `allowed` or `contrastScheme` that is not a base scheme; a `signal` that is empty or not a signal scheme. `field` names the reference (`allowed[<i>]` with the index of the entry), `target` the object of the wrong kind where there is one, also one the system account cannot read. For the configuration of another module: a `colorScheme` that is not a base scheme |
+
+A link of `signal`, `contrastScheme` or `allowed` to a scheme of the wrong kind never reaches the
+hook: the kernel refuses it first with `reference.wrong_type` (400, without `field`). There the hook
+answers for schemes of the right kind that do not count, for example one outside the module's rooms,
+and for a missing `signal`. `colorScheme` takes any object, so the hook alone decides on it.
+
+The texts of the module also hold `colors.in_use` (a scheme still chosen in a configuration) and
+`colors.not_allowed` (a person's scheme that is neither the default nor allowed). No operation
+answers them at present.
 
 The data-source operations reject:
 
 | Error | Operation | When |
 |---|---|---|
 | `colors.format` | `resolve`, `check`, `preview`, `validate` | a scheme whose `format` is newer than the module, or below 1; every format from 1 up to the module's current one is valid (see [upgrades](../operator/README.md#upgrades)). `check` reads `format` before any other attribute of the stored scheme |
-| `colors.definition` | `preview`, `validate` | the definition cannot be read: not a JSON object, a missing `type` or other missing or unknown field, or a value of the wrong kind; `field` names the place ([`preview`](#preview)) |
+| `colors.definition` | `preview`, `validate` | the definition cannot be read: not a JSON object, a missing `type` or other missing or unknown field, or a value of the wrong kind; `field` names the place ([`preview`](#preview)). From `validate` with `field: "type"`: the stored object is a base scheme and a signal scheme at once |
 | `colors.too_large` | `check`, `preview` | `definition` above 64 KiB (bytes of the UTF-8 text as the module receives it), more than 200 entries in a given `modules`, or a module name in it longer than 64 characters (Unicode characters, not bytes; the field names the entry) |
 | `colors.no_access` | `resolve`, `check`, `preview` | `resolve`: the module's own account can read neither a configured scheme nor a built-in edition of `standard` (or `signal-standard`): the built-in schemes were moved out of `colors-builtin` or hidden ([operation](../operator/README.md#if-resolve-answers-colorsno_access)); no `field`. `check` and `preview` of a signal scheme without `base`: the caller can read no base scheme to check it on (neither the tenant's default nor a built-in `standard`); `field` is `base`, and the hint says that naming a readable base scheme there helps |
-| `colors.params` | `resolve`, `check`, `preview`, `clone`, `validate` | a parameter is missing or of the wrong kind, or its id names an object of the wrong kind; `field` names the parameter (`scheme`, `base`, `signal`, `person`, `etag`, `modules`, `definition`, `source`, `title`, `key`; for the hook `validate`, `type`, `phase`, `on` or `id`, set by the kernel: the manifest and the component disagree) |
+| `colors.params` | `resolve`, `check`, `preview`, `clone`, `validate`, `checkChoice` | a parameter is missing or of the wrong kind, or its id names an object of the wrong kind; `field` names the parameter (`scheme`, `base`, `signal`, `person`, `etag`, `modules`, `definition`, `source`, `title`, `key`; for the hooks `validate` and `checkChoice`, `type`, `phase`, `on` or `id`, set by the kernel: the manifest and the component disagree) |
 
 The component itself rejects:
 
@@ -501,7 +616,7 @@ The component itself rejects:
 |---|---|
 | `colors.unknown_operation` | an operation name the module does not have (`params.op`; `params.operations` lists the operations a request may call: `resolve`, `check`, `preview` and `clone`). The kernel refuses an operation the manifest does not declare itself, so this error means the manifest and the component disagree |
 | `colors.lifecycle_event` | `setup` called for another event than `activate` or `upgrade` (`field: "on"`); the kernel runs it only as the lifecycle hook |
-| `colors.kernel_answer` | `resolve`, `check`, `preview`, `clone`, `setup`, `validate`: an answer of the kernel without the form the module expects (`params.function`: `rooms`, `query`, `get`, `ends`, `modules`, `person-settings` or `order`), also an object with `builtin: true` in `colors-builtin` without a readable `key`, `family` or `edition`, a stored scheme whose attributes do not read as a scheme (its id in `target`), and a list from `modules()` beyond the limits of a given `modules` |
+| `colors.kernel_answer` | `resolve`, `check`, `preview`, `clone`, `setup`, `validate`, `checkChoice`: an answer of the kernel without the form the module expects (`params.function`: `rooms`, `query`, `get`, `ends`, `modules`, `person-settings` or `order`), also an object with `builtin: true` in `colors-builtin` without a readable `key`, `family` or `edition`, a stored scheme whose attributes do not read as a scheme (its id in `target`), and a list from `modules()` beyond the limits of a given `modules` |
 | `colors.builtin_conflict` | `setup` found built-in editions that contradict each other: two with the same key, two with the same family and edition, or one whose key is not `<family>-<edition>` (`params.key`, `params.id`). It writes nothing rather than create a second object ([`setup`](#setup)) |
 | `colors.builtin_missing` | `setup` would have to create the tenant's configuration, but for one of its references no built-in scheme of the family lives in `colors-builtin` (`field`: `colorScheme`, `allowed`, `signal` or `contrastScheme`; `params.family`), because an object that is no edition holds the key of the edition ([`setup`](#setup)) |
 
@@ -518,13 +633,13 @@ A person's reference to a scheme may end: if a chosen custom scheme is deleted o
 Every error of the module is a JSON object in the kernel's form:
 
 ```json
-{"error_id": "colors.in_use", "description": "The scheme is still chosen in a configuration (allowed[1]) and cannot be deleted.",
- "params": {"field": "allowed[1]", "target": "<id of the configuration>"},
- "hint": "choose another scheme for allowed[1] in the tenant's configuration first", "status": 409}
+{"error_id": "colors.config_scheme", "description": "A configuration names a scheme of the wrong kind, or lacks a scheme it needs (allowed[1]).",
+ "params": {"field": "allowed[1]", "target": "<id of the scheme>"},
+ "hint": "allow only base schemes", "status": 422}
 ```
 
 - `description` is the English text of the error from the module's texts (`error-<name>` in
-  `i3cm/i18n/en.ftl`, `colors.in_use` is `error-in-use`), with the field put in. Descriptions
+  `i3cm/i18n/en.ftl`, `colors.config_scheme` is `error-config-scheme`), with the field put in. Descriptions
   and hints are English until the kernel translates the errors of module code (operations and
   hooks do not know the caller's language); the German texts in `de.ftl` are for the module's
   pages, which show the text of the person's language.
@@ -607,7 +722,8 @@ The system account works with the profile `colors:keeper` and what it includes: 
 `colors-builtin`; `create` on `colors:Config` and `base:ModuleConfig` in `colors`; through
 `colors:admin` `write` on the configuration (for its links); and through `colors:reader` `read`
 on the schemes in both rooms and on the configuration in `colors`, and `history` on the schemes in
-`colors-builtin`. It holds no right on `base:Room`, and needs none. What remains:
+`colors-builtin`. At the root it holds one right: `read` on `base:ModuleConfig`, for
+[`checkChoice`](#checkchoice). It holds no right on `base:Room`, and needs none. What remains:
 
 - An account with rights beyond the module's profiles (the guardian role, rights at the root)
   cannot write schemes in `colors-builtin` past the hook [`validate`](#validate), but can move

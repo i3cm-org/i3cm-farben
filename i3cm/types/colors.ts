@@ -1,4 +1,4 @@
-import { ns, abstractType, hasContent, indexed, uniqueIn, partOf, inheritsRights, Ref, Int, Decimal, Enum, Text, Struct } from "@i3cm/lib";
+import { ns, abstractType, hasContent, indexed, searchable, uniqueIn, partOf, inheritsRights, Ref, Int, Decimal, Enum, Text, Struct } from "@i3cm/lib";
 import { ModuleConfig, PersonSettings } from "@i3cm/base";
 
 /**
@@ -11,11 +11,11 @@ import { ModuleConfig, PersonSettings } from "@i3cm/base";
 @abstractType
 export abstract class Scheme {
   /** Technical name, `[a-z][a-z0-9-]*`, at most 64 characters; `<family>-<edition>` for a built-in scheme. */
-  @indexed @uniqueIn("room") key!: string;
+  @indexed @searchable @uniqueIn("room") key!: string;
   /** Family of the scheme; the editions of a built-in scheme share it; equal to `key` for custom schemes. */
-  @indexed family!: string;
+  @indexed @searchable family!: string;
   /** Display name, 1 to 120 characters. */
-  @indexed title!: string;
+  @indexed @searchable title!: string;
   /** Description, at most 4,000 characters. */
   summary?: Text<"MD">;
   /** Color model of the notated values. */

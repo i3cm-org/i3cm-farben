@@ -11,10 +11,12 @@
 //! and named schemes as the caller and the tenant's choice as the module's carrier; the data sources
 //! [`check`](check::check) and [`preview`](check::preview) and the operation [`clone`](clone::clone),
 //! all three only as the caller; the hook [`validate`](validate::validate) on schemes and logos;
+//! the hook [`checkChoice`](choice::check_choice) on configurations;
 //! and the lifecycle hook [`setup`](setup::setup). Parameters that are not JSON count as none; an
 //! unknown operation gives `colors.unknown_operation`.
 
 pub mod check;
+pub mod choice;
 pub mod clone;
 pub mod error;
 pub mod host;
@@ -27,6 +29,8 @@ pub mod validate;
 mod fake;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_choice;
 #[cfg(test)]
 mod tests_ops;
 #[cfg(test)]
@@ -41,7 +45,15 @@ use crate::host::Host;
 
 /// Every operation `run` dispatches; equal to the operations of `i3cm/module.ts` (a test compares
 /// them).
-pub const OPERATIONS: [&str; 6] = ["resolve", "check", "preview", "clone", "validate", "setup"];
+pub const OPERATIONS: [&str; 7] = [
+    "resolve",
+    "check",
+    "preview",
+    "clone",
+    "validate",
+    "checkChoice",
+    "setup",
+];
 
 /// The operations a request or other module code may call (not `hookOnly`); named in the error of
 /// an unknown operation.
@@ -61,6 +73,7 @@ pub fn run<H: Host>(conn: &H, op: &str, params: &str) -> Result<String, String> 
         "preview" => check::preview(conn, &params),
         "clone" => clone::clone(conn, &params),
         "validate" => validate::validate(conn, &params),
+        "checkChoice" => choice::check_choice(conn, &params),
         "setup" => setup::setup(conn, &params, &package()),
         _ => {
             let mut p = Map::new();

@@ -34,8 +34,7 @@
 //!   update) is no scheme and passes.
 //! - **Schemes, phase `before`, on `delete`** (also a `detach` of a scheme type): an object with
 //!   `builtin: true`, or any scheme in `colors-builtin`, deleted by any account other than the
-//!   system account (`colors.builtin_readonly`, `field: "builtin"`). The protection of schemes in
-//!   use follows with `checkChoice`.
+//!   system account (`colors.builtin_readonly`, `field: "builtin"`).
 //! - **Logos, phase `commit`, on `create`, `content` and `link` at the end `scheme`.** A logo
 //!   whose scheme lies in `colors-builtin` is refused for every account but the system account
 //!   (`colors.builtin_readonly`, `field: "builtin"`; built-in schemes carry no logo). Media type
@@ -49,6 +48,11 @@
 //!   content and neither the system account's view nor the writer's shows any, the hook cannot
 //!   tell what was stored and refuses (`colors.kernel_answer`, `function: "get"`, the logo's id
 //!   in `target`).
+//!
+//! The logo's side is stricter than the scheme's: once an event named `colors:Logo`, it is checked
+//! also when no view shows the type at the end, because "taken off again" and "nobody here may read
+//! it" look the same. An order that writes content and then detaches the logo type is refused
+//! (`colors.kernel_answer`, or `colors.logo_type` for the content another type left).
 //!
 //! The object is read as the system account first, which reads every scheme and logo of the
 //! module completely, and with the hook's handle where the system account cannot read it (an
@@ -72,8 +76,8 @@ use crate::setup::{CARRIER, ROOM_BUILTIN, SCHEME, created_by, lies_in};
 /// The logo type.
 pub const LOGO: &str = "colors:Logo";
 
-/// The answer of the hook when the object passes.
-const PASSED: &str = "{}";
+/// The answer of a hook when the object passes.
+pub(crate) const PASSED: &str = "{}";
 
 /// The hook: `params` are the kernel's (`phase`, `on`, `type`, `id`, and `triggers` in phase
 /// `commit`). `type` is the type the manifest names in the hook.
@@ -125,8 +129,11 @@ fn commit<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether a view names type `ty` as one the object carries explicitly.
-fn carries(view: &Value, ty: &str) -> bool {
+/// Whether a view names type `ty` as one the object carries explicitly. The kernel names the types
+/// an object was given, not their supertypes (`colors:Scheme` never stands there); `implied` marks a
+/// type another one brought. A subtype another module derives from a scheme type is therefore not
+/// taken for that scheme type.
+pub(crate) fn carries(view: &Value, ty: &str) -> bool {
     view.get("types")
         .and_then(Value::as_array)
         .into_iter()
@@ -187,7 +194,7 @@ fn view_of<H: Host>(sys: &H, conn: &H, id: &str) -> Result<Option<Value>, String
 }
 
 /// The view of object `id` for one handle, `None` for `object.not_found`.
-fn get<H: Host>(h: &H, id: &str) -> Result<Option<Value>, String> {
+pub(crate) fn get<H: Host>(h: &H, id: &str) -> Result<Option<Value>, String> {
     match h.get(id) {
         Ok(text) => parse(&text, "get").map(Some),
         Err(e) if not_found(&e) => Ok(None),

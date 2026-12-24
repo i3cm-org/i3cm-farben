@@ -31,9 +31,9 @@ A color scheme is either a base scheme or a signal scheme; the kind is the subty
 
 | Attribute | Type | Meaning |
 |---|---|---|
-| `key` | `string`, indexed, unique in the room | technical name, `[a-z][a-z0-9-]*`, at most 64 characters. For a built-in scheme it is `<family>-<edition>` (`standard-1`) |
-| `family` | `string`, indexed | name of the scheme family (`standard`); several editions of a built-in scheme share it; for custom schemes equal to `key` ([decision 0018](../decisions/0018-families-and-editions.md)) |
-| `title` | `string`, indexed | display name, 1 to 120 characters |
+| `key` | `string`, indexed, searchable, unique in the room | technical name, `[a-z][a-z0-9-]*`, at most 64 characters. For a built-in scheme it is `<family>-<edition>` (`standard-1`) |
+| `family` | `string`, indexed, searchable | name of the scheme family (`standard`); several editions of a built-in scheme share it; for custom schemes equal to `key` ([decision 0018](../decisions/0018-families-and-editions.md)) |
+| `title` | `string`, indexed, searchable | display name, 1 to 120 characters |
 | `summary?` | `Text<"MD">` | description, at most 4,000 characters. The kernel answers it as `{"format": "MD", "content"}`; the module reads it as that object or as a plain string (in stored schemes and in definitions sent to [`preview`](operations.md#preview)), refuses another format, and writes it as a plain string, for example in [`clone`](operations.md#clone) |
 | `colorModel` | `Enum<"oklch">` | color model of the notated values |
 | `derivation` | `Enum<"srgb">` | target space of the derived values |
@@ -42,6 +42,9 @@ A color scheme is either a base scheme or a signal scheme; the kind is the subty
 | `edition` | `Int` | edition of a built-in scheme, 1 or higher (`colors.value_range` otherwise); 0 for custom schemes |
 | `origin?` | `Ref<Scheme, "clones">` | the scheme this one was cloned from |
 | `supersedes?` | `Ref<Scheme, "supersededBy", "0..1">` | the previous edition of the same built-in scheme |
+
+`key`, `family` and `title` are in the kernel's full-text search (`@searchable`), so a scheme is found
+there by its names, by whoever may read it.
 
 Colors are notated only in OKLCH ([decision 0002](../decisions/0002-oklch-notation-srgb-derived.md)):
 
@@ -353,7 +356,9 @@ export class Config extends ModuleConfig {   // inherits colorScheme: the tenant
 }
 ```
 
-At most one `colors:Config` exists per tenant, in the room `colors`. Its meaning and defaults are
+At most one `colors:Config` exists per tenant, in the room `colors`. The hook
+[`checkChoice`](operations.md#checkchoice) keeps its references to schemes of the right kind and
+`colorScheme` set, and checks `colorScheme` in the configurations of the other modules. Its meaning and defaults are
 in [tenant-admin/README.md](../tenant-admin/README.md#what-a-tenant-decides).
 
 ## `colors:Settings` (choice of a person)
@@ -371,6 +376,8 @@ The object lives in the person's own room. Only that person reads or writes it. 
 `highContrast` are optional: if a value or the whole object is missing, `system` and `false`
 apply. The default lies in the module, not in the type. How the settings combine with the
 tenant's choice is described under [effective choice](../tenant-admin/README.md#effective-choice).
+Whether `scheme` is allowed is not checked when it is saved; `resolve` does not apply a scheme that
+is not.
 
 ## View
 
@@ -407,12 +414,14 @@ The manifest `i3cm/module.ts` declares:
 | `profiles` | `colors:reader`, `colors:designer`, `colors:admin` (assigned to persons) and `colors:keeper` (for the module's own account only); see [profiles](../tenant-admin/README.md#profiles) |
 | `carriers` | `system`, the module's own account, with the profile `colors:keeper` |
 | `pages` | `main`, `choice` and `tenant` (below) |
-| `operations` | `resolve` (`dataSource`, `impersonates: ["system"]`: the tenant's choice is read as the module's own account, read only); `check` and `preview` (`dataSource`), `clone` (writing), all three as the caller; `validate` and `setup` (`hookOnly`, `impersonates: ["system"]`); `checkChoice` follows ([operations](operations.md)) |
-| `hooks` | `validate` on `colors:Scheme` (`create`, `update` and `link` at the end `supersedes` in phase `commit`, `delete` in phase `before`) and on `colors:Logo` (`create`, `content` and `link` at the end `scheme` in phase `commit`) ([validate](operations.md#validate)); `activate` and `upgrade`, both run `setup` ([setup](operations.md#setup)) |
+| `operations` | `resolve` (`dataSource`, `impersonates: ["system"]`: the tenant's choice is read as the module's own account, read only); `check` and `preview` (`dataSource`), `clone` (writing), all three as the caller; `validate`, `checkChoice` and `setup` (`hookOnly`, `impersonates: ["system"]`) ([operations](operations.md)) |
+| `hooks` | `validate` on `colors:Scheme` (`create`, `update` and `link` at the end `supersedes` in phase `commit`, `delete` in phase `before`) and on `colors:Logo` (`create`, `content` and `link` at the end `scheme` in phase `commit`) ([validate](operations.md#validate)); `checkChoice` on `colors:Config` (`create`, and `link` and `unlink` at the ends `allowed`, `signal` and `contrastScheme`) and on `base:ModuleConfig` (`link` and `unlink` at the end `colorScheme`), all in phase `commit` ([checkChoice](operations.md#checkchoice)); `activate` and `upgrade`, both run `setup` ([setup](operations.md#setup)) |
 
 A right in the kernel covers only the part of a type it names. The profiles therefore name the
 abstract `colors:Scheme` beside `colors:BaseScheme` and `colors:SignalScheme`, and
-`base:ModuleConfig` beside `colors:Config`, whose `colorScheme` belongs to that part.
+`base:ModuleConfig` beside `colors:Config`, whose `colorScheme` belongs to that part. `colors:keeper`
+alone holds a right at the root: `read` on `base:ModuleConfig`, the kernel's part of every module's
+configuration.
 
 | Page | Level | Shown to |
 |---|---|---|

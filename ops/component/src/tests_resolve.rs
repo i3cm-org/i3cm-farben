@@ -479,40 +479,138 @@ fn hidden(f: &Fake, key: &str) -> String {
     f.put(&ty, ROOM_OTHER, attrs, false)
 }
 
-/// More allowed schemes than the kernel names in a view: the chosen one is asked from its side,
-/// at the end `allowedIn`, so no number of entries before it, readable or not, hides it.
+/// The offsets of the pages of `allowed` the carrier asked the configuration for.
+fn pages(f: &Fake) -> Vec<String> {
+    let c = config(f);
+    calls(f)
+        .into_iter()
+        .filter(|x| x.1 == "ends")
+        .map(|x| {
+            assert_eq!(x.0, CARRIER);
+            let rest = x.2.strip_prefix(&format!("{c} allowed "));
+            rest.expect("the end `allowed` of the configuration").into()
+        })
+        .collect()
+}
+
+/// More allowed schemes than the kernel names in a view (603 here): the configuration is asked
+/// page by page, never the chosen scheme.
 #[test]
-fn many_allowed_schemes_are_read_from_the_chosen_side() {
+fn many_allowed_schemes_are_read_from_the_configuration() {
     let f = tenant();
-    for i in 0..500 {
-        allow(&f, &hidden(&f, &format!("hidden-{i}")));
+    let all: Vec<String> = (0..601)
+        .map(|i| custom(&f, "office", &format!("own-{i}")))
+        .collect();
+    for x in &all {
+        allow(&f, x);
     }
-    let own = custom(&f, "office", "own");
-    allow(&f, &own);
-    let s = settings(&f, READER, json!({}), Some(&own));
     let signal = builtin_id(&f, "signal-standard-2");
-    names(&f, &ok(&f, READER, json!({})), &own, &signal);
-    let c = calls(&f);
-    assert!(!c.iter().any(|x| x.1 == "ends"));
-    assert!(
-        c.iter()
-            .any(|x| x.0 == CARRIER && x.1 == "get" && x.2 == own)
-    );
-    // not allowed, behind as many entries: the default
+    let s = settings(&f, READER, json!({}), None);
+    // entry 100 of the configuration (after office and contrast) is the first the view leaves
+    // out, 599 and 600 stand on both sides of the edge of a page, 602 is the last
+    for (entry, asked) in [
+        (99, vec![]),
+        (100, vec!["100 500"]),
+        (599, vec!["100 500"]),
+        (600, vec!["100 500", "600 500"]),
+        (602, vec!["100 500", "600 500"]),
+    ] {
+        let own = &all[entry - 2];
+        set_links(&f, &s, LINK_SCHEME, &[own]);
+        quiet(&f);
+        names(&f, &ok(&f, READER, json!({})), own, &signal);
+        assert_eq!(pages(&f), asked, "entry {entry}");
+    }
+    // not allowed: a short page is not the end, the empty one ends the search
     let other = custom(&f, "office", "other");
     set_links(&f, &s, LINK_SCHEME, &[&other]);
-    names(
-        &f,
-        &ok(&f, READER, json!({})),
-        &builtin_id(&f, "standard-1"),
-        &signal,
-    );
-    // readable entries before it, beyond what a view names
+    quiet(&f);
+    let std1 = builtin_id(&f, "standard-1");
+    names(&f, &ok(&f, READER, json!({})), &std1, &signal);
+    assert_eq!(pages(&f), ["100 500", "600 500", "1100 500"]);
+    // the carrier did not read the scheme it was not allowed to apply
+    assert!(!calls(&f).iter().any(|x| x.0 == CARRIER && x.2 == other));
+}
+
+/// Permission withdrawn while the scheme still shows the configuration at its end `allowedIn`, as
+/// a frozen object may in the state of its freezing: the configuration decides, the default
+/// applies.
+#[test]
+fn a_withdrawn_permission_counts_whatever_the_scheme_shows() {
+    let f = tenant();
+    let c = config(&f);
     for i in 0..=REFS_PER_END {
-        allow(&f, &custom(&f, "office", &format!("own-{i}")));
+        allow(&f, &custom(&f, "vivid", &format!("own-{i}")));
     }
-    allow(&f, &other);
-    names(&f, &ok(&f, READER, json!({})), &other, &signal);
+    let office = builtin_id(&f, "office-1");
+    settings(&f, READER, json!({}), Some(&office));
+    let signal = builtin_id(&f, "signal-standard-2");
+    names(&f, &ok(&f, READER, json!({})), &office, &signal);
+    // the view of the frozen scheme stays as it was
+    let view = f.as_(CARRIER).get(&office).unwrap();
+    let shown: Value = serde_json::from_str(&view).unwrap();
+    assert_eq!(shown["frozen"], json!(true));
+    assert_eq!(shown["references"]["allowedIn"], json!([c]));
+    f.state
+        .borrow_mut()
+        .answers
+        .insert(format!("get {office}"), view);
+    f.state
+        .borrow_mut()
+        .store
+        .objects
+        .get_mut(&c)
+        .unwrap()
+        .links
+        .get_mut(LINK_ALLOWED)
+        .unwrap()
+        .retain(|t| *t != office);
+    let std1 = builtin_id(&f, "standard-1");
+    names(&f, &ok(&f, READER, json!({})), &std1, &signal);
+}
+
+/// Entries the carrier cannot read: pages with some of them do not end the search; a whole page of
+/// them does, and the choice then counts as not allowed.
+#[test]
+fn unreadable_entries_never_make_a_scheme_allowed() {
+    let signal = "signal-standard-2";
+    for (unreadable, found) in [(499, true), (500, false)] {
+        let f = tenant();
+        for i in 0..unreadable {
+            allow(&f, &hidden(&f, &format!("hidden-{i}")));
+        }
+        let own = custom(&f, "office", "own");
+        allow(&f, &own);
+        settings(&f, READER, json!({}), Some(&own));
+        let base = match found {
+            true => own,
+            false => builtin_id(&f, "standard-1"),
+        };
+        names(
+            &f,
+            &ok(&f, READER, json!({})),
+            &base,
+            &builtin_id(&f, signal),
+        );
+        assert_eq!(pages(&f), ["2 500"], "{unreadable} unreadable");
+    }
+}
+
+/// The search ends after the most pages it may read.
+#[test]
+fn the_search_in_allowed_is_bounded() {
+    let f = tenant();
+    let own = custom(&f, "office", "own");
+    let last = custom(&f, "office", "last");
+    let c = config(&f);
+    let most = (crate::resolve::ALLOWED_PAGES * setup::PAGE) as usize;
+    let mut links = vec![own.as_str(); most];
+    links.push(&last);
+    set_links(&f, &c, LINK_ALLOWED, &links);
+    let find = |from| crate::resolve::find_allowed(&f.as_(CARRIER), &c, from, |x| x == last);
+    assert_eq!(find(0), Ok(false));
+    assert_eq!(pages(&f).len(), crate::resolve::ALLOWED_PAGES as usize);
+    assert_eq!(find(1), Ok(true));
 }
 
 /// A contrast scheme that ended (deleted, out of the carrier's reach, refused by `get` although

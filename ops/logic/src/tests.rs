@@ -3006,6 +3006,15 @@ fn every_error_names_its_field() {
         }),
         wrong("signal", some("a"))
     );
+    // the configuration of another module: any base scheme, nothing else
+    assert!(rules::check_color_scheme("b", Kind::Base).is_ok());
+    for k in [Kind::Signal, Kind::Other] {
+        let e = rules::check_color_scheme("s", k).unwrap_err();
+        assert_eq!(
+            (e.error, e.field, e.target),
+            wrong("colorScheme", some("s"))
+        );
+    }
     let p = PersonChoice {
         scheme: Some("z".into()),
         high_contrast: false,

@@ -37,7 +37,15 @@ Switch off `darkLock` for that class to let dark mode follow the rule again.
 Built-in schemes cannot be changed. To adapt one, [clone](../developer/operations.md#clone) it on
 the `main` page and change the copy. Its [checks](../developer/checks.md) show at once whether
 text contrast, surfaces and module colors still work. Check results never prevent saving or
-choosing a scheme. A scheme the configuration refers to cannot be deleted.
+choosing a scheme.
+
+The configuration always names a default scheme and a signal scheme, and every setting takes only a
+scheme of its kind ([`checkChoice`](../developer/operations.md#checkchoice)). Before you delete a
+custom scheme, look whether the configuration still names it: with kernel 0.12.8 the tenant's signal
+scheme cannot be deleted, but from the other settings a deleted scheme disappears without a message.
+If it was the default, the newest edition of `standard` applies, and the next change of the
+configuration asks for a new default. The same happens when a designer turns the default scheme into
+a signal scheme.
 
 ## Profiles
 
@@ -54,9 +62,11 @@ modules, which every account may read, and stores nothing.
 
 `colors:keeper` is not meant to be assigned to anyone. Through it the module's own system account
 creates and freezes the built-in schemes on activation and upgrade
-([`setup`](../developer/operations.md#setup)); it holds no right on rooms (`base:Room`) and no
-right outside the module's two rooms. Nobody else can change them, not even a tenant
-administrator.
+([`setup`](../developer/operations.md#setup)); it holds no right on rooms (`base:Room`).
+Outside the module's two rooms it holds one right, reading only: the part `base:ModuleConfig` of
+every module's configuration, for the [check](../developer/operations.md#checkchoice) of its
+`colorScheme`. Nobody else can change the
+built-in schemes, not even a tenant administrator.
 
 Do not grant `history` on schemes in the room `colors` by other means to anyone who cannot read
 the room: the module tells a built-in scheme by that right, and such an account could take a

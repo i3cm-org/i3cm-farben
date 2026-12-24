@@ -14,9 +14,9 @@
 //!   order, which later calls and reads see. A refused call aborts the whole order: what every
 //!   call of the operation wrote is rolled back, and the operation fails with that error even if
 //!   the module goes on. [`Fake::end`] is the end of the operation: the kernel's checks run on the
-//!   objects the operation wrote, `@uniqueIn("room")` of `key` (`integrity.not_unique`), one live
-//!   `colors:Config` (`config.exists`), required references and cardinalities
-//!   (`integrity.violated`), and only then is the order kept. Each `order` call answers
+//!   objects the operation wrote, `@uniqueIn("room")` of `key` (`integrity.not_unique`), required
+//!   references and cardinalities (`integrity.violated`), and only then is the order kept. A second
+//!   live `colors:Config` is refused at once (`config.exists`). Each `order` call answers
 //!   `conflicts`: keys its objects share with another object in their room now.
 //! - **Data sources only read.** With [`State::read_only`] (an operation marked `dataSource`)
 //!   `order` is refused with `module.read_only`, which aborts the order.
@@ -54,9 +54,9 @@
 //! - **References.** `get` names the filled reference ends of an object (`references`), on both
 //!   sides: the ends it holds (`allowed`) and the ends where it is the target (`logo` of a scheme
 //!   a logo names, `chosenBy`), readable objects only, at most 100 per end; an end with more
-//!   readable ones is named in `referencesTruncated` (the kernel's `references_in`). `query` names
-//!   them only with `"references": true` in a paged filter. Not modelled: the kernel stops scanning
-//!   an end after five pages of unreadable objects. `ends(id, end, offset, limit)` reads one end as
+//!   readable ones is named in `referencesTruncated`, and so is one with more than
+//!   [`REFS_SCANNED`] links, of which the kernel looks at no more (the kernel's `references_in`).
+//!   `query` names them only with `"references": true` in a paged filter. `ends(id, end, offset, limit)` reads one end as
 //!   the kernel's `end_ids_in` does: `object.not_found` for an object the identity cannot read,
 //!   `reference.unknown_end` for an end its type does not have, and `offset` and `limit` (1 to 500)
 //!   count the links before the unreadable ones are left out, so a page can be short or empty
@@ -81,12 +81,25 @@
 //!   frozen object, and is an event `create` of the attached type alone. `detach` needs `delete` on
 //!   the type, refuses one the object does not have (`type.not_attached`) and the last one
 //!   (`type.last`), and is an event `delete` of that type alone; a link that needs the type gone is
-//!   `integrity.violated` at the end of the order. Every other event of an object names all of its
+//!   `integrity.violated` at the end of the order (reason `reference.type_lost`), but for
+//!   `colorScheme`, whose target the kernel lets be any object. `attach` also needs `create` on
+//!   `colors:Scheme` when it gives values of that part. `types` of a view names the types the object
+//!   was given and never a supertype, as the kernel; its `implied` types (brought by another type)
+//!   and `type.implied` are not modelled, no type of the module brings another. Every other event of an object names all of its
 //!   types. An object can be read when one of its types can; its view names only the types and
 //!   parts the identity may read, and `content` only with `read` on `colors:Logo`.
+//! - **Configurations of other modules** ([`OTHER_CONFIG`], a subtype of `base:ModuleConfig` with no
+//!   attributes known here). A right on `base:ModuleConfig` reaches that part of every configuration:
+//!   who holds only it reads a view with that part alone, which still names the types of the object
+//!   and its references, as the kernel's; `query` finds an object only by a type its reader may read.
+//!   The place of a deleted `colors:Config` stays taken, as in kernel 0.12.8 (`config.exists`).
+//! - **Not modelled: `move`, `place` and `remove`** (no hook runs for them; a test sets the room of an
+//!   object itself), hiding (a test puts an object where the identity cannot read it), and the park
+//!   rooms of modules.
 //! - **Hooks.** The hooks of `i3cm/module.ts` on types (`create`, `update`, `delete`, `content`,
-//!   and `link` at an `end`: a link is an event at both of its ends, as the kernel's link events;
-//!   unlink is not modelled) run as the kernel runs them ([`manifest_hooks`]; [`State::hooks`] switches them off for a
+//!   and `link` and `unlink` at an `end`: a link made or ended is an event at both of its ends, as the
+//!   kernel's link events, with `end`, `other` and `reference`; `unlink` from the holder's end, by
+//!   `id`, `end` and `target`, or by `reference` and the id of the link, here [`link_id`]) run as the kernel runs them ([`manifest_hooks`]; [`State::hooks`] switches them off for a
 //!   test). Phase `before` runs inside the `order` call before the operation, before its rights
 //!   and frozen checks, in the identity of the writing handle, on the state the call has reached.
 //!   Phase `commit` runs in [`Fake::end`], once per operation and object, whatever types its events
@@ -124,6 +137,8 @@ pub const READER: &str = "person:ben";
 pub const OUTSIDER: &str = "person:cyd";
 /// An agent account with `colors:reader`: no person, so it has no settings.
 pub const AGENT: &str = "agent:ida";
+/// A person with `colors:admin`.
+pub const ADMIN: &str = "person:dot";
 /// A tenant administrator: the kernel's guardian profile `base:admin`, here as its rights on
 /// objects: everything at the root, `history` and reading rooms included, but no `freeze`.
 pub const GUARDIAN: &str = "person:gus";
@@ -132,8 +147,12 @@ pub const ROOM_BUILTIN: &str = "00000000-0000-4000-8000-00000000b111";
 /// A room of the tenant that no identity of the module can read.
 pub const ROOM_OTHER: &str = "00000000-0000-4000-8000-0000000000ff";
 
+/// The kernel's type of a module's configuration, and the subtype of another module.
+pub const MODULE_CONFIG: &str = "base:ModuleConfig";
+pub const OTHER_CONFIG: &str = "tasks:Config";
+
 /// Attributes `colors:Scheme` declares; the rest of a scheme's attributes belong to its subtype.
-const SCHEME_ATTRIBUTES: [&str; 9] = [
+pub const SCHEME_ATTRIBUTES: [&str; 9] = [
     "key",
     "family",
     "title",
@@ -308,8 +327,13 @@ impl Obj {
 }
 
 /// An event of an order for hooks of phase `commit`: object, event, the types it names, and for
-/// `link` the end of the object.
-pub type Event = (String, String, Vec<String>, Option<String>);
+/// `link` and `unlink` the end of the object, the object at the other end and the reference.
+pub type Event = (
+    String,
+    String,
+    Vec<String>,
+    Option<(String, String, String)>,
+);
 
 /// What the order calls change; copied for each call and kept only on success.
 #[derive(Clone, Default)]
@@ -318,6 +342,8 @@ pub struct Store {
     pub frozen_skipped: u32,
     next: u64,
     txn: u64,
+    /// a `colors:Config` was deleted: the kernel (0.12.8) keeps its place taken
+    config_deleted: bool,
     /// events of the open order for hooks of phase `commit`
     pub events: Vec<Event>,
 }
@@ -344,7 +370,7 @@ pub struct State {
     pub lifecycle: bool,
     /// an error the next `order` call answers with
     pub fail_order: Option<String>,
-    /// answers given instead of the model's: `"rooms"` or `"query <type>"`
+    /// answers given instead of the model's: `"rooms"`, `"query <type>"` or `"get <id>"`
     pub answers: BTreeMap<String, String>,
     /// the most objects a page of `query` holds, below the `limit` asked for
     pub page_cap: Option<usize>,
@@ -360,7 +386,8 @@ pub struct State {
     pub hook_calls: Vec<Call>,
 }
 
-/// A hook of the manifest on a type: type, event, phase, operation, and for `link` the end.
+/// A hook of the manifest on a type: type, event, phase, operation, and for `link` and `unlink` the
+/// end.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HookEntry {
     pub ty: String,
@@ -402,8 +429,8 @@ pub fn manifest_hooks() -> Vec<HookEntry> {
         .collect()
 }
 
-/// The hooks of the manifest for event `on` in `phase` that names `types`; for `link`
-/// only those on `end`, the end of the object (the kernel's `hooks_for_link`).
+/// The hooks of the manifest for event `on` in `phase` that names `types`; for `link` and
+/// `unlink` only those on `end`, the end of the object (the kernel's `hooks_for_link`).
 pub fn hooks_for(on: &str, phase: &str, types: &[String], end: Option<&str>) -> Vec<HookEntry> {
     manifest_hooks()
         .into_iter()
@@ -593,6 +620,7 @@ fn profile_of(me: &str) -> &'static str {
     match me {
         CARRIER => "colors:keeper",
         PERSON => "colors:designer",
+        ADMIN => "colors:admin",
         READER | AGENT => "colors:reader",
         GUARDIAN => "base:admin",
         _ => "",
@@ -655,6 +683,12 @@ fn may(rights: &[Right], art: &str, ty: &str, room: &str) -> bool {
     })
 }
 
+/// The id of the link from `from` to `to`, which an `unlink` by `reference` and `id` names (the
+/// kernel's is a UUID).
+pub fn link_id(from: &str, to: &str) -> String {
+    format!("{from}/{to}")
+}
+
 /// The name of the end at the target of reference `name`.
 fn target_end(name: &str) -> Option<&'static str> {
     REFERENCES.iter().find(|r| r.0 == name).map(|r| r.6)
@@ -662,6 +696,10 @@ fn target_end(name: &str) -> Option<&'static str> {
 
 /// The most targets per end `get` names, as the kernel (`REFS_PER_END`).
 pub const REFS_PER_END: usize = 100;
+
+/// The most links of an end `get` looks at for them (five pages of [`REFS_PER_END`], as the
+/// kernel's `REFS_SCAN_PAGES`).
+pub const REFS_SCANNED: usize = 5 * REFS_PER_END;
 
 /// Whether a view names the rooms of the module to the holder of `rights`: the kernel names only
 /// rooms the caller may read as objects, by an assignment at the room or `read` on `base:Room` at
@@ -680,7 +718,7 @@ pub fn is_a(ty: &str, of: &str) -> bool {
     ty == of
         || of == "*"
         || (of == "colors:Scheme" && (ty == "colors:BaseScheme" || ty == "colors:SignalScheme"))
-        || (of == "base:ModuleConfig" && ty == "colors:Config")
+        || (of == MODULE_CONFIG && (ty == "colors:Config" || ty == OTHER_CONFIG))
         || (of == "base:PersonSettings" && ty == "colors:Settings")
 }
 
@@ -1107,11 +1145,22 @@ impl Store {
             .map(|(id, _)| id.clone())
     }
 
-    /// Whether `rights` grant `art` on one of the types of object `id` ([`Store::can_as`]).
+    /// Whether `rights` grant `art` on one of the types of object `id` ([`Store::can_as`]), or on
+    /// its part `base:ModuleConfig`.
     pub fn can(&self, rights: &[Right], art: &str, id: &str) -> bool {
-        self.objects
-            .get(id)
-            .is_some_and(|o| o.types().iter().any(|t| self.can_as(rights, art, id, t)))
+        self.objects.get(id).is_some_and(|o| {
+            o.types().iter().any(|t| self.can_as(rights, art, id, t))
+                || (o.is(MODULE_CONFIG) && may(rights, art, MODULE_CONFIG, &o.room))
+        })
+    }
+
+    /// Whether `query` on type `ty` finds object `id`: read on that type or on one below it.
+    fn found_as(&self, rights: &[Right], id: &str, ty: &str) -> bool {
+        let types = self.objects[id].types();
+        (ty == MODULE_CONFIG && self.can(rights, "read", id))
+            || types
+                .iter()
+                .any(|t| is_a(t, ty) && self.can_as(rights, "read", id, t))
     }
 
     /// Whether `rights` grant `art` on object `id` as type `ty`: on the type in the object's room,
@@ -1212,11 +1261,13 @@ impl Store {
             let mut references = Map::new();
             let mut cut = Vec::new();
             for (end, ids) in self.ends_of(id) {
+                let more = ids.len() > REFS_SCANNED;
                 let mut seen: Vec<String> = ids
                     .into_iter()
+                    .take(REFS_SCANNED)
                     .filter(|t| self.can(rights, "read", t))
                     .collect();
-                if seen.len() > REFS_PER_END {
+                if more || seen.len() > REFS_PER_END {
                     seen.truncate(REFS_PER_END);
                     cut.push(end.clone());
                 }
@@ -1243,7 +1294,8 @@ impl Store {
     ) -> Value {
         let mut v = self.view(id, rooms, references);
         let o = &self.objects[id];
-        if o.also.is_empty() {
+        let config = o.is(MODULE_CONFIG) && may(rights, "read", MODULE_CONFIG, &o.room);
+        if o.also.is_empty() && (!config || self.can_as(rights, "read", id, &o.ty)) {
             return v;
         }
         let seen: Vec<String> = o
@@ -1254,8 +1306,14 @@ impl Store {
         for list in ["types", "parts"] {
             v[list].as_array_mut().expect(list).retain(|x| {
                 let ty = x["type"].as_str().unwrap_or_default();
+                // a type shows when one part of it, also of a supertype, may be read
                 seen.iter().any(|t| is_a(t, ty))
+                    || (config && list == "types" && is_a(ty, MODULE_CONFIG))
             });
+        }
+        if config {
+            let parts = v["parts"].as_array_mut().expect("parts");
+            parts.push(json!({ "type": MODULE_CONFIG, "attributes": {} }));
         }
         if !seen.iter().any(|t| t == "colors:Logo") {
             v.as_object_mut().expect("view").remove("content");
@@ -1307,8 +1365,22 @@ impl Store {
         Ok(false)
     }
 
+    /// One configuration per tenant, a deleted one counted: a unique index of the kernel's, so the operation that
+    /// writes a second one fails, before any hook of phase `commit`.
+    fn one_config(&self) -> Result<(), String> {
+        let taken = usize::from(self.config_deleted);
+        if self.ids_of("colors:Config").len() + taken > 1 {
+            return Err(kernel_error(
+                "config.exists",
+                409,
+                json!({ "type": "colors:Config" }),
+            ));
+        }
+        Ok(())
+    }
+
     /// The checks the kernel runs at the end of an order, over the objects the order wrote
-    /// (`txn`): unique keys per room, one configuration, required references and cardinalities.
+    /// (`txn`): unique keys per room, required references and cardinalities.
     fn check_end(&self, txn: u64) -> Result<(), String> {
         let touched = |o: &Obj| o.version == txn;
         for (id, o) in self.objects.iter().filter(|(_, o)| touched(o)) {
@@ -1328,31 +1400,25 @@ impl Store {
                 ));
             }
         }
-        let configs = self.ids_of("colors:Config");
-        if configs.len() > 1 && configs.iter().any(|id| touched(&self.objects[id])) {
-            return Err(kernel_error(
-                "config.exists",
-                409,
-                json!({ "type": "colors:Config" }),
-            ));
-        }
-        let violated = |id: &str, name: &str| {
+        let broken = |reason: &str, id: &str, name: &str| {
             kernel_error(
                 "integrity.violated",
                 409,
-                json!({ "reason": "cardinality.violated", "id": id, "reference": name }),
+                json!({ "reason": reason, "id": id, "reference": name }),
             )
         };
+        let violated = |id: &str, name: &str| broken("cardinality.violated", id, name);
+        let type_lost = |id: &str, name: &str| broken("reference.type_lost", id, name);
         for (name, holder, target, list, required, most, _) in REFERENCES {
             // links that need a type an object no longer has (after a detach)
             for (id, o) in &self.objects {
                 let ts = || o.links.get(name).into_iter().flatten();
                 if ts().next().is_some() && !o.is(holder) {
-                    return Err(violated(id, name));
+                    return Err(type_lost(id, name));
                 }
                 let lost = |t: &&String| self.objects.get(*t).is_some_and(|x| !x.is(target));
                 if let Some(t) = ts().find(lost) {
-                    return Err(violated(t, name));
+                    return Err(type_lost(t, name));
                 }
             }
             let mut held: BTreeMap<&String, Vec<&Obj>> = BTreeMap::new();
@@ -1442,14 +1508,17 @@ impl Fake {
         let mut noted: Vec<(String, String, Value)> = Vec::new();
         for (id, on, types, end) in &store.events {
             let mut seen: Vec<(String, String)> = Vec::new();
-            for h in hooks_for(on, "commit", types, end.as_deref()) {
+            for h in hooks_for(on, "commit", types, end.as_ref().map(|l| l.0.as_str())) {
                 if seen.contains(&(h.op.clone(), h.ty.clone())) {
                     continue;
                 }
                 seen.push((h.op.clone(), h.ty.clone()));
                 let mut p = json!({ "phase": "commit", "on": on, "type": h.ty, "id": id, "textType": null });
-                if let Some(end) = end {
-                    p["end"] = json!(end);
+                if let Some((end, other, reference)) = end {
+                    p = json!({
+                        "phase": "commit", "on": on, "type": h.ty, "id": id,
+                        "end": end, "other": other, "reference": reference,
+                    });
                 }
                 match noted.iter_mut().find(|(op, i, _)| *op == h.op && i == id) {
                     Some((_, _, params)) => {
@@ -1687,6 +1756,7 @@ impl Fake {
                     s.events
                         .push((id.clone(), "create".into(), o.types(), None));
                     s.objects.insert(id.clone(), o);
+                    s.one_config()?;
                     written.push(id.clone());
                     local.insert(op["ref"].as_str().unwrap_or_default().into(), id);
                 }
@@ -1703,7 +1773,13 @@ impl Fake {
                     if o.types().contains(&ty) {
                         return refuse("type.already_attached", 409);
                     }
-                    if !may(&rights, "create", &ty, &o.room) {
+                    // on the type, and on the part above it that gets values
+                    let above = op["values"]
+                        .as_object()
+                        .is_some_and(|v| v.keys().any(|k| SCHEME_ATTRIBUTES.contains(&k.as_str())));
+                    if !may(&rights, "create", &ty, &o.room)
+                        || (above && !may(&rights, "create", "colors:Scheme", &o.room))
+                    {
                         return Err(denied("create", &id));
                     }
                     if s.frozen(&id, lifecycle)? {
@@ -1714,6 +1790,7 @@ impl Fake {
                     o.also.insert(ty.clone(), Map::new());
                     o.set(&ty, values);
                     o.version = txn;
+                    s.one_config()?;
                     // the attached type alone, as the kernel's create event of an attach
                     s.events.push((id.clone(), "create".into(), vec![ty], None));
                     written.push(id);
@@ -1795,10 +1872,52 @@ impl Fake {
                     // both ends of the link, as the kernel's link events
                     let holder_end = name.rsplit('.').next().unwrap_or(name).to_string();
                     let other_end = target_end(name).unwrap_or_default().to_string();
-                    s.events
-                        .push((from, "link".into(), from_types, Some(holder_end)));
-                    s.events
-                        .push((to, "link".into(), to_types, Some(other_end)));
+                    let at_from = Some((holder_end, to.clone(), name.into()));
+                    let at_to = Some((other_end, from.clone(), name.into()));
+                    s.events.push((from, "link".into(), from_types, at_from));
+                    s.events.push((to, "link".into(), to_types, at_to));
+                }
+                "unlink" => {
+                    // by the end of the holder and the target, or by the link's own id
+                    let given = op["id"].as_str().unwrap_or_default();
+                    let (id, to) = match given.split_once('/') {
+                        Some((from, to)) => (from.to_string(), to.to_string()),
+                        None => (resolve(&local, &op["id"]), resolve(&local, &op["target"])),
+                    };
+                    let o = s.objects.get(&id).ok_or_else(|| not_found(&id))?;
+                    let from_types = o.types();
+                    let (name, holder, .., target_end) = REFERENCES
+                        .iter()
+                        .find(|r| match (op["reference"].as_str(), op["end"].as_str()) {
+                            (Some(name), _) => r.0 == name,
+                            (None, Some(end)) => r.0.ends_with(&format!(".{end}")) && o.is(r.1),
+                            _ => false,
+                        })
+                        .copied()
+                        .expect("fake: unlink by the holder's end or by the link");
+                    let end = name.rsplit('.').next().unwrap_or(name);
+                    let mut holders = from_types.iter().filter(|ty| is_a(ty, holder));
+                    if !holders.any(|ty| may(&rights, "write", ty, &o.room)) {
+                        return Err(denied("write", &id));
+                    }
+                    let at = o
+                        .links
+                        .get(name)
+                        .and_then(|ts| ts.iter().position(|t| *t == to));
+                    let Some(at) = at else {
+                        return Err(kernel_error("reference.not_found", 404, json!({})));
+                    };
+                    if s.frozen(&id, lifecycle)? {
+                        continue;
+                    }
+                    let to_types = s.objects[&to].types();
+                    let o = s.objects.get_mut(&id).expect("object");
+                    o.links.get_mut(name).expect("links").remove(at);
+                    o.version = txn;
+                    let at_from = Some((end.to_string(), to.clone(), name.into()));
+                    let at_to = Some((target_end.to_string(), id.clone(), name.into()));
+                    s.events.push((id, "unlink".into(), from_types, at_from));
+                    s.events.push((to, "unlink".into(), to_types, at_to));
                 }
                 "update" => {
                     let id = resolve(&local, &op["id"]);
@@ -1861,6 +1980,7 @@ impl Fake {
                     if s.frozen(&id, lifecycle)? {
                         continue;
                     }
+                    s.config_deleted |= types.iter().any(|t| t == "colors:Config");
                     s.objects.remove(&id);
                     for o in s.objects.values_mut() {
                         for ts in o.links.values_mut() {
@@ -1950,6 +2070,9 @@ impl Host for Fake {
 
     fn get(&self, id: &str) -> Result<String, String> {
         self.log("get", id);
+        if let Some(a) = self.answer(&format!("get {id}")) {
+            return Ok(a);
+        }
         let rights = self.rights();
         let s = self.state.borrow();
         if let Some(e) = s.failures.get(&format!("get {id}")) {
@@ -1979,7 +2102,7 @@ impl Host for Fake {
         let visible: Vec<String> = store
             .ids_of(ty)
             .into_iter()
-            .filter(|id| store.can(&rights, "read", id))
+            .filter(|id| store.found_as(&rights, id, ty))
             .collect();
         if let Some(eq) = f.get("equals").and_then(Value::as_object) {
             let found: Vec<Value> = visible

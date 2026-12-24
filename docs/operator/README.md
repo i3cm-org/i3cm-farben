@@ -5,12 +5,13 @@
 `colors` is a mandatory module. It is part of the module set of an i3cm image and is active in
 every tenant. There is nothing to install separately and nothing to activate. Since 0.8.0 its
 package carries the WebAssembly component with the lifecycle hook `setup`, since 0.9.0 the
-operations `check`, `preview` and `clone`, since 0.10.0 `resolve`, and since 0.11.0 the hook
-`validate`, which checks schemes and logos when they are saved; the hook `checkChoice` and the
-content of the pages follow (see the [status](../../README.md)). `validate` checks what an order
+operations `check`, `preview` and `clone`, since 0.10.0 `resolve`, since 0.11.0 the hook
+`validate`, which checks schemes and logos when they are saved, and since 0.12.0 the hook
+`checkChoice`, which checks the schemes a configuration names; the content of the pages follows (see the [status](../../README.md)). `validate` checks what an order
 writes, not what is stored already: schemes and logos saved before 0.11.0 are checked the next time
 they are changed. Each run of `validate` takes the module's system account once
-(`impersonate`), so the audit trail holds one such line per saved scheme or logo. The room
+(`impersonate`), so the audit trail holds one such line per saved scheme or logo; `checkChoice` does the same per
+configuration whose schemes an order changes. The room
 `colors-builtin` belongs to the module: `validate` refuses every write there by another account,
 a tenant administrator included. Moving an object in or out (`move`, `place`, `remove`) runs no
 hook; an object moved in does not count as a built-in edition, because the module did not create
@@ -115,6 +116,16 @@ The usual causes:
   without its key, family or edition. Remedy: check the kernel version against `minKernel`,
   otherwise report it to the maintainers of the module with both versions.
 
+### If `colors` holds up other modules
+
+Since 0.12.0 the hook `checkChoice` runs for every order that links or unlinks `colorScheme` in the
+configuration of any module. While `colors` waits for its lifecycle hook in a tenant, or that hook
+failed, the kernel refuses such orders with `module.upgrade_pending`, also those of other modules;
+their other orders go on. Remedy: put `colors` right first (see above). `colors.config_scheme` from
+such an order means that `colorScheme` names something other than a base scheme in the module's two
+rooms; any other error with `hook` `colors:checkChoice` is a fault of this module or its interplay
+with the kernel.
+
 ### Moving an object out of `colors-builtin`
 
 Inside `colors-builtin` only the module writes: changing the key of an object there or deleting it
@@ -122,11 +133,23 @@ answers `colors.builtin_readonly`, for a tenant administrator too. An account wi
 `place` and `remove` (the guardian role `base:admin` holds them) moves the object into another room
 instead, where no scheme has the same key: `{"op": "move", "id": "<id>", "room": "<room>"}`. Moving
 works for a frozen object as well, and it is enough for `setup`. Afterwards the object can be deleted
-there. If it carries `builtin: true`, the module still refuses that; first set `builtin` to `false`,
-`edition` to 0 and `family` to the value of `key` in one update and end its `supersedes` link if it
-has one. A frozen object with `builtin: true` can be neither changed nor deleted; it stays in the
-other room, where it counts as no edition. Move only objects named under `foreign` or holding a key
+there. If it carries `builtin: true`, the module still refuses that. First take the marks off: end its
+`supersedes` link if it has one, before the update or in the same order, and set `builtin` to `false`,
+`edition` to 0 and `family` to the value of `key` in one update. That update is checked like any
+other, so wrong values in a hand-made object have to be put right in the same order; otherwise it is
+refused with the error of the first wrong value. A frozen object with `builtin: true` can be neither
+changed nor deleted; it stays in the other room, where it counts as no edition. Move only objects named under `foreign` or holding a key
 as described above, never an edition of the module.
+
+### An object that is a base scheme and a signal scheme
+
+An object can carry both scheme types only if it was stored before 0.11.0; the module refuses to
+save one since. `check` cannot read it and answers `colors.kernel_answer` with its id in `target`,
+and as the tenant's default it stops `resolve` the same way for everyone. Remedy: detach the type
+that is wrong (`{"op": "detach", "id": "<id>", "type": "colors:SignalScheme"}`), or choose another
+scheme in the configuration and delete the object. With `builtin: true` the module refuses both
+alone; set `builtin` to `false` and detach the type in one order. A frozen object can be neither
+changed nor deleted: choose another scheme in the configuration.
 
 ### If `resolve` answers `colors.no_access`
 
@@ -144,6 +167,9 @@ What an upgrade brings in detail:
 - **Fresh tenant:** gets only the newest edition of each family.
 - **From 0.5.0:** the package carries `signal-standard-2`, which the upgrade adds to each existing tenant: an edition of the signal scheme with the same signal colors as `signal-standard-1`; only the dark red–yellow–green scale moves, invisibly ([decision 0021](../decisions/0021-second-edition-of-signal-standard.md)). Configurations are not changed.
 - **Tenant configuration:** existing configurations are not changed.
+- **To 0.12.0, search:** `key`, `family` and `title` of the schemes are searchable; a search across
+  all types finds them with `all=true` only, since schemes have no default view. The kernel rebuilds the search index of the module's objects itself, in the background after the upgrade; `reindex-search` is needed only if its log reports that this failed.
+- **To 0.12.0, rights:** the module's own account gets one more right, `read` on `base:ModuleConfig` at the root (profile `colors:keeper`). The upgrade itself says only that the profile `keeper` was updated; the kernel (0.12.8) lists rights, with a mark for those beyond the module's rooms, only when a module is activated. The right is named here and in the manifest. It covers the kernel's part of each module's configuration, for the hook [`checkChoice`](../developer/operations.md#checkchoice). Configurations are checked the next time their schemes are changed.
 - **Higher data format:** the hook lifts custom schemes to the new format (`format`). Frozen built-in schemes are skipped and stay in the format they were created in. The module therefore reads every format from 1 up to its current one, permanently. Only a scheme whose format is newer than the module (for example after going back to an older module release) or below 1 is rejected, with `colors.format`. A format change alone needs no new edition of the built-in schemes.
 - **Changed color rule:** the result field `calc` goes up ([architecture](../architecture.md#determinism)). The release notes name the roles whose visible values change.
 
