@@ -214,6 +214,8 @@ the allowed formats are those of [decision 0019](../decisions/0019-logos-may-als
   change or delete the scheme may do so with its logo; creating a logo needs create on
   `colors:Logo`.
 - Built-in schemes carry no logo.
+- With kernel 0.13 (pre-release) every change of a logo gives its scheme a new version
+  ([what a client does then](operations.md#kernel-013-pre-release)).
 - The logo that is shown is that of the effective base scheme; if it has none, that of the
   tenant's default scheme; else none ([`resolve`](operations.md#resolve) names it).
 
