@@ -51,8 +51,14 @@
 //!   `detach` of a scheme type on an object the writer cannot read gets the kernel's
 //!   `object.not_found`, whatever the object is; an object the same order created is exempt
 //!   ([`known`]). On a delete the hook leaves an object the writer
-//!   may neither read nor delete to the kernel ([`unseen`]). Freezing does not stop a delete: this
-//!   hook alone keeps built-in schemes from a writer who holds `delete`.
+//!   may neither read nor delete to the kernel ([`unseen`]). Freezing does not stop a delete from
+//!   kernel 0.13.0-alpha.2 on: this hook alone keeps built-in schemes from a writer who holds `delete`.
+//! - **A view can show a part of the object only.** The kernel leaves out each type part its reader may
+//!   not read, but names a type also to a reader of one of its parts. `builtin`, `key` and `family` lie
+//!   in the part `colors:Scheme`. The system account reads that part of every scheme in the module's
+//!   rooms; elsewhere the writer's view counts, and one without the part tells nothing about the
+//!   marks: phase `before` then refuses the delete ([`untold`]), phase `commit` the change
+//!   (`colors.kernel_answer`, [`cannot_tell`]).
 //! - **Logos, phase `commit`, on `create`, `content` and `link` at the end `scheme`.** A logo
 //!   whose scheme lies in `colors-builtin` is refused for every account but the system account
 //!   (`colors.builtin_readonly`, `field: "builtin"`; built-in schemes carry no logo). Media type
@@ -86,6 +92,7 @@ use colors_logic::definition::read_stored;
 use colors_logic::rules::{MAX_LOGO, validate_logo, validate_room};
 use serde_json::{Map, Value, json};
 
+use crate::choice::MODULE_CONFIG;
 use crate::error::{error, from_logic, kernel_answer};
 use crate::host::Host;
 use crate::read::{TYPES, params_error, parse, room};
@@ -137,22 +144,27 @@ fn readable<H: Host>(conn: &H, id: &str) -> Result<(), String> {
     conn.get(id).map(|_| ())
 }
 
-/// [`readable`], or an object the same order created: the operation then names it by its local name.
-/// Its writer knows what it is, and need not read it (a logo not linked to a scheme yet).
+/// [`readable`], or an object the same order created ([`local`]): its writer knows what it is, and
+/// need not read it (a logo not linked to a scheme yet).
+fn known<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
+    if local(id, params) {
+        return Ok(());
+    }
+    readable(conn, id)
+}
+
+/// Whether the same order created object `id`: the operation then names it by its local name.
 ///
 /// The kernel takes a name for a local one first and reads it as a UUID only when the order has none
 /// of that name. A name that is no form of `id`, the object it stands for, is therefore a local one,
 /// also when it looks like the id of another object.
-fn known<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
+fn local(id: &str, params: &Value) -> bool {
     let digits = |s: &str| -> String {
         let hex = s.chars().filter(char::is_ascii_hexdigit);
         hex.map(|c| c.to_ascii_lowercase()).collect()
     };
-    match op_text(params, "id") {
-        // the end only: the prefix of `urn:uuid:…` has a hexadecimal digit too
-        Some(name) if !digits(name).ends_with(&digits(id)) => Ok(()),
-        _ => readable(conn, id),
-    }
+    // the end only: the prefix of `urn:uuid:…` has a hexadecimal digit too
+    op_text(params, "id").is_some_and(|name| !digits(name).ends_with(&digits(id)))
 }
 
 /// `colors.kind_fixed` naming `field` and, where given, `target`.
@@ -184,6 +196,7 @@ fn attach<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
     let Some(view) = view_of(&sys, conn, id)? else {
         return Ok(());
     };
+    // a type no view shows passes here; the end of the order refuses what it cannot tell ([`commit`])
     match showing(conn, id, &view, true, |v| carries(v, other))? {
         Some(v) if scheme_types(&v).len() == 1 => Err(kind_fixed("type", Some(id))),
         _ => Ok(()),
@@ -193,7 +206,13 @@ fn attach<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
 /// Whether an event of the order carries `value` under `name` (`type` or `on`): at the top level or
 /// in any of the `triggers`.
 pub(crate) fn has_event(params: &Value, name: &str, value: &str) -> bool {
-    let is = |event: &Value| event.get(name).and_then(Value::as_str) == Some(value);
+    has(params, |event| {
+        event.get(name).and_then(Value::as_str) == Some(value)
+    })
+}
+
+/// Whether `is` holds for an event of the order.
+fn has(params: &Value, is: impl Fn(&Value) -> bool) -> bool {
     is(params)
         || params
             .get("triggers")
@@ -206,15 +225,33 @@ pub(crate) fn has_event(params: &Value, name: &str, value: &str) -> bool {
 /// The end of an order on object `id`: every check whose type the object carries then.
 fn commit<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
     let sys = conn.impersonate(CARRIER)?;
-    let Some(view) = view_of(&sys, conn, id)? else {
+    let seen = get(&sys, id)?;
+    // Whether the system account would see a scheme type: it reads every part of a scheme or of the
+    // module's configuration where it reads one of them. Two parts say nothing about the others: the
+    // kernel's part of a configuration, which it reads in every room, and a logo, which it reads with
+    // the scheme of the logo wherever the logo lies. A logo that got a scheme type in this order is
+    // therefore no proof that the type is gone again.
+    let got_scheme = has(params, |e| {
+        e.get("type").and_then(Value::as_str) == Some(SCHEME)
+            && e.get("on").and_then(Value::as_str) == Some("create")
+    });
+    let complete = seen
+        .as_ref()
+        .is_some_and(|v| part_types(v).any(|t| t != MODULE_CONFIG && (t != LOGO || !got_scheme)));
+    let Some(view) = seen.map_or_else(|| get(conn, id), |v| Ok(Some(v)))? else {
         return Ok(());
     };
     let writer = Writer::new(conn, &sys);
     let is_scheme = |v: &Value| !scheme_types(v).is_empty();
     let named = has_event(params, "type", SCHEME);
-    // no view shows a scheme type: none is left (detached in the same order), nothing to check
-    if let Some(v) = showing(conn, id, &view, named, is_scheme)? {
-        scheme(&writer, &v)?;
+    match showing(conn, id, &view, named, is_scheme)? {
+        Some(v) if shows_scheme(&v) => scheme(&writer, &v)?,
+        // the type without the part that holds the marks
+        Some(_) => return Err(cannot_tell(id)),
+        // none is left (detached in the same order), nothing to check
+        None if !named || complete => {}
+        // or there is one that nobody here may read
+        None => return Err(cannot_tell(id)),
     }
     let named = has_event(params, "type", LOGO);
     let shown = showing(conn, id, &view, named, |v| carries(v, LOGO))?;
@@ -236,6 +273,26 @@ pub(crate) fn carries(view: &Value, ty: &str) -> bool {
         .flatten()
         .filter(|t| t.get("implied").and_then(Value::as_bool) != Some(true))
         .any(|t| t.get("type").and_then(Value::as_str) == Some(ty))
+}
+
+/// The types of the parts a view shows.
+fn part_types(view: &Value) -> impl Iterator<Item = &str> {
+    let parts = view.get("parts").and_then(Value::as_array);
+    let parts = parts.into_iter().flatten();
+    parts.filter_map(|p| p.get("type").and_then(Value::as_str))
+}
+
+/// Whether a view shows the part `colors:Scheme`, which holds the marks of a built-in scheme. Its
+/// reader sees every scheme type of the object as well.
+fn shows_scheme(view: &Value) -> bool {
+    part_types(view).any(|t| t == SCHEME)
+}
+
+/// The refusal at the end of an order when no view shows what object `id` holds.
+fn cannot_tell(id: &str) -> String {
+    let mut p = Map::new();
+    p.insert("function".into(), json!("get"));
+    error("colors.kernel_answer", None, Some(id), p)
 }
 
 /// The scheme types a view names (an object can carry both).
@@ -415,17 +472,16 @@ fn delete<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
         known(conn, id, params)?;
     }
     let sys = conn.impersonate(CARRIER)?;
-    let Some(view) = view_of(&sys, conn, id)? else {
-        // the kernel runs the hook for schemes that exist only: this one is out of reach for both,
-        // and whether it is a built-in one cannot be told
-        return match known(conn, id, params) {
-            Ok(()) => Ok(()),
-            Err(e) => unseen(conn, id, e),
-        };
+    // the view that shows the marks
+    let view = match view_of(&sys, conn, id)? {
+        Some(view) => showing(conn, id, &view, true, shows_scheme)?,
+        None => None,
     };
-    // the hook runs for the scheme types only: the view that shows them, where one does
-    let is_scheme = |v: &Value| !scheme_types(v).is_empty();
-    let view = showing(conn, id, &view, true, is_scheme)?.unwrap_or(view);
+    let Some(view) = view else {
+        // the kernel runs the hook for schemes that exist only: whether this one is built in cannot
+        // be told
+        return untold(conn, id, params, detach);
+    };
     let writer = Writer::new(conn, &sys);
     if builtin(&scheme_attributes(&view, SCHEME)) && !writer.is_carrier() {
         return keep_builtin(conn, id);
@@ -509,11 +565,32 @@ fn keep_builtin<H: Host>(conn: &H, id: &str) -> Result<(), String> {
     }
 }
 
+/// The answer to a delete or `detach` of a scheme whose marks no view shows. An object the same order
+/// created passes. Anything else may be a built-in scheme: a `detach` is refused, a delete gets the
+/// answer of [`unseen`]. A writer who reads another part of the object is told which one is missing.
+fn untold<H: Host>(conn: &H, id: &str, params: &Value, detach: bool) -> Result<(), String> {
+    if local(id, params) {
+        return Ok(());
+    }
+    let e = match readable(conn, id) {
+        Err(e) => e,
+        Ok(()) => json!({
+            "error_id": "object.not_found",
+            "description": "The part colors:Scheme of this object cannot be read.",
+            "params": { "id": id },
+            "hint": "Deleting a scheme outside the rooms of the colors module needs the right to read colors:Scheme there.",
+            "status": 404,
+        })
+        .to_string(),
+    };
+    if detach { Err(e) } else { unseen(conn, id, e) }
+}
+
 /// The answer to a delete the hook does not let pass, for a writer to whom the kernel refused the
 /// object with `e`. Without the right to delete it the hook says nothing: the kernel then refuses the
 /// delete itself, with its answer for an unknown id. With that right the kernel would delete the
 /// object, frozen or not, so the hook refuses with `e`.
-fn unseen<H: Host>(conn: &H, id: &str, e: String) -> Result<(), String> {
+pub(crate) fn unseen<H: Host>(conn: &H, id: &str, e: String) -> Result<(), String> {
     if not_found(&e) && !conn.may(id, "delete", None)? {
         return Ok(());
     }
@@ -558,11 +635,7 @@ fn logo<H: Host>(
             // content written, none in the system account's view: the writer's view, else what
             // was stored cannot be told
             let theirs = get(conn, id)?.and_then(|v| shown(&v));
-            theirs.ok_or_else(|| {
-                let mut p = Map::new();
-                p.insert("function".into(), json!("get"));
-                error("colors.kernel_answer", None, Some(id), p)
-            })?
+            theirs.ok_or_else(|| cannot_tell(id))?
         }
     };
     let media_type = content

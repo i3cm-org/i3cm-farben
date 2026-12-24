@@ -1263,12 +1263,14 @@ impl Store {
             .map(|(id, _)| id.clone())
     }
 
-    /// Whether `rights` grant `art` on one of the types of object `id` ([`Store::can_as`]), or on
-    /// its part `base:ModuleConfig`.
+    /// Whether `rights` grant `art` on one of the parts of object `id` ([`Store::can_as`]): its
+    /// types, and their supertypes with a part of their own (`colors:Scheme`, `base:ModuleConfig`).
     pub fn can(&self, rights: &[Right], art: &str, id: &str) -> bool {
         self.objects.get(id).is_some_and(|o| {
             o.types().iter().any(|t| self.can_as(rights, art, id, t))
-                || (o.is(MODULE_CONFIG) && may(rights, art, MODULE_CONFIG, &o.room))
+                || ["colors:Scheme", MODULE_CONFIG]
+                    .iter()
+                    .any(|t| o.is(t) && may(rights, art, t, &o.room))
         })
     }
 
@@ -1401,8 +1403,10 @@ impl Store {
         v
     }
 
-    /// [`Store::view`] for the holder of `rights`: of an object with several types only the types and
-    /// parts they may read, and the content only with `read` on `colors:Logo`.
+    /// [`Store::view`] for the holder of `rights`, as the kernel's: only the parts whose type they may
+    /// read (a right on `colors:BaseScheme` does not show the part `colors:Scheme`, nor the other way
+    /// round), the types one of whose parts, their own or a supertype's, is among these, and the content
+    /// only with `read` on `colors:Logo`.
     pub fn view_for(
         &self,
         id: &str,
@@ -1412,27 +1416,15 @@ impl Store {
     ) -> Value {
         let mut v = self.view(id, rooms, references);
         let o = &self.objects[id];
-        let config = o.is(MODULE_CONFIG) && may(rights, "read", MODULE_CONFIG, &o.room);
-        if o.also.is_empty() && (!config || self.can_as(rights, "read", id, &o.ty)) {
-            return v;
-        }
-        let seen: Vec<String> = o
-            .types()
-            .into_iter()
-            .filter(|t| self.can_as(rights, "read", id, t))
-            .collect();
-        for list in ["types", "parts"] {
-            v[list].as_array_mut().expect(list).retain(|x| {
-                let ty = x["type"].as_str().unwrap_or_default();
-                // a type shows when one part of it, also of a supertype, may be read
-                seen.iter().any(|t| is_a(t, ty))
-                    || (config && list == "types" && is_a(ty, MODULE_CONFIG))
-            });
-        }
-        if config {
-            let parts = v["parts"].as_array_mut().expect("parts");
+        let ty = |x: &Value| x["type"].as_str().unwrap_or_default().to_string();
+        let parts = v["parts"].as_array_mut().expect("parts");
+        if o.is(MODULE_CONFIG) {
             parts.push(json!({ "type": MODULE_CONFIG, "attributes": {} }));
         }
+        parts.retain(|p| self.can_as(rights, "read", id, &ty(p)));
+        let seen: Vec<String> = parts.iter().map(ty).collect();
+        let types = v["types"].as_array_mut().expect("types");
+        types.retain(|t| seen.iter().any(|part| is_a(&ty(t), part)));
         if !seen.iter().any(|t| t == "colors:Logo") {
             v.as_object_mut().expect("view").remove("content");
         }

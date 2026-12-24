@@ -3,7 +3,9 @@
 ## Installation
 
 `colors` is a mandatory module. It is part of the module set of an i3cm image and is active in
-every tenant. There is nothing to install separately and nothing to activate. Since 0.8.0 its
+every tenant. There is nothing to install separately and nothing to activate. Its checks run only while
+it is active: in a tenant where it is not, nothing keeps the built-in schemes from an account that holds
+`delete` on them. Since 0.8.0 its
 package carries the WebAssembly component with the lifecycle hook `setup`, since 0.9.0 the
 operations `check`, `preview` and `clone`, since 0.10.0 `resolve`, since 0.11.0 the hook
 `validate`, which checks schemes and logos when they are saved, since 0.12.0 the hook
@@ -24,7 +26,7 @@ have content, the package goes into no image.
 
 | Need | Value |
 |---|---|
-| Kernel | 0.13.0 or later (`minKernel`; an older kernel refuses the package with `module.kernel_too_old`) |
+| Kernel | 0.13.0 or later; of its pre-releases **0.13.0-alpha.2 or later**. `minKernel` is `0.13.0`: kernel 0.12 and older refuse the package with `module.kernel_too_old`, but a pre-release counts as its release, so **0.13.0-alpha.1 takes the package without a word** ([what happens there](#on-kernel-0130-alpha1)) |
 | Required modules | `base` |
 | Secrets, external services | none |
 | Network access | none |
@@ -122,7 +124,7 @@ The usual causes:
 ### Deleting the configuration
 
 From kernel 0.13.0-alpha.2 on, a deleted configuration makes room for a new one. **With an earlier
-kernel do not delete it:** its place stays taken, no new one can be created, and the next upgrade of the
+kernel, 0.13.0-alpha.1 included, do not delete it:** its place stays taken, no new one can be created, and the next upgrade of the
 module fails with `config.exists`, without a remedy in the tenant. The kernel upgrade frees the
 places of configurations deleted before.
 
@@ -135,7 +137,24 @@ Changing the configuration is still the better way, because deleting it loses th
   module is held in the tenant because its last run failed).
 - To have one sooner, an account with `create` on `colors:Config` in the room `colors` (a tenant
   administrator with `base:admin`) creates it in one order that also links `colorScheme` and
-  `signal`. The same order can delete the old one.
+  `signal`, both of which the module asks for. `allowed` (any number of links) and `contrastScheme`
+  may follow later. The same order can delete the old one, with `{"op": "delete", "id": "<old one>"}`
+  as its first operation:
+
+```json
+{"ops": [
+  {"op": "create", "ref": "config", "room": "<id of the room colors>", "types": {"colors:Config": {}}},
+  {"op": "link", "reference": "base:ModuleConfig.colorScheme", "from": "config", "to": "<id of a base scheme>"},
+  {"op": "link", "reference": "colors:Config.signal", "from": "config", "to": "<id of a signal scheme>"},
+  {"op": "link", "reference": "colors:Config.allowed", "from": "config", "to": "<id of a base scheme>"},
+  {"op": "link", "reference": "colors:Config.contrastScheme", "from": "config", "to": "<id of a base scheme>"}
+]}
+```
+
+Send it to `POST /v1/orders`, first with `"dry_run": true` beside `ops`. `GET /v1/rooms` gives the id
+of the room, `GET /v1/rooms/{id}/objects` of `colors` and `colors-builtin` those of the schemes. The
+factory defaults are the newest editions of `standard` (`colorScheme`), `signal-standard` (`signal`),
+`office` and `contrast` (`allowed`) and `contrast` (`contrastScheme`).
 
 ### If `colors` holds up other modules
 
@@ -193,7 +212,34 @@ profiles. Remedy: move them back into `colors-builtin`, or make them visible to 
 the next call of `resolve` works. Running `setup` again does not help: it runs only for a higher
 version of the module, and it would not find the moved schemes either.
 
-What an upgrade brings in detail:
+### If a person's own colors do not apply
+
+`resolve` says in the field [`settings`](../developer/operations.md#the-settings-in-the-result) whether
+the person's stored settings count. `{"state": "refused", …}` means that the kernel refused a person
+their own settings; they see the tenant's default instead. The stored choice is not lost. Causes and
+remedies:
+
+| Cause | Remedy |
+|---|---|
+| another module's code called `resolve`, and the kernel is older than 0.13.0-alpha.2 | upgrade the kernel |
+| the right the person holds in their own room (`base:self`) was ended or blocked there | assign it again, or lift the block |
+| the settings object is hidden | an account with `hide` on it shows it again (`{"op": "unhide", "id": "<id>"}`) |
+| the account ended while the call ran | none needed |
+
+### On kernel 0.13.0-alpha.1
+
+This version of the module is made for 0.13.0-alpha.2 or later. Kernel 0.13.0-alpha.1 does not refuse it;
+if it runs there all the same:
+
+- When another module calls `resolve` for a person who stored settings, the kernel refuses these settings:
+  the answer is the tenant's default with `settings.state` `refused`. Direct calls are not affected.
+- A deleted configuration keeps its place: `setup` then fails with `config.exists` and the module stays
+  held in that tenant until the kernel is upgraded. Do not delete the configuration there.
+- The kernel itself still refuses to delete frozen objects.
+
+Remedy for all of it: upgrade the kernel to 0.13.0-alpha.2 or later.
+
+### What an upgrade brings in detail
 
 - **New edition of a built-in scheme:** the newest edition is created as a new object. The previous edition stays, and references to it resolve to the newest edition ([decision 0018](../decisions/0018-families-and-editions.md)). Editions between the one a tenant has and the newest are not created.
 - **Fresh tenant:** gets only the newest edition of each family.
@@ -227,8 +273,8 @@ What an upgrade brings in detail:
   far-reaching rights could attach another module's settings type to a scheme, whose changes were then
   not checked. The upgrade notes of kernel 0.12.10 and 0.13.0 contain a query that lists such objects. The kernel
   changes none of them, but the module checks them again from their next change on; detach the settings type.
-- **To 0.15.0:** the module needs kernel 0.13.0 (of its pre-releases, alpha.2 or later). Upgrade the kernel first; an older one refuses the
-  package (`module.kernel_too_old`). With kernel 0.13 a change can span several requests
+- **To 0.15.0:** the module needs kernel 0.13.0, of its pre-releases alpha.2 or later. Upgrade the kernel first: kernel 0.12 refuses the
+  package (`module.kernel_too_old`), 0.13.0-alpha.1 does not and runs it [with gaps](#on-kernel-0130-alpha1). With kernel 0.13 a change can span several requests
   ([explicit transactions](../developer/operations.md#explicit-transactions)): the end of such a
   transaction is refused with `colors.kind_fixed` or `colors.config_scheme` if a configuration would then name
   something other than a base scheme as `colorScheme`; for the configuration of another module one of
@@ -243,15 +289,20 @@ What an upgrade brings in detail:
   `colorScheme` of the configuration of `colors`: if it is empty or names no base scheme in the module's two rooms, that configuration takes no new
   link until it is put right. Three things come with kernel 0.13.0-alpha.2 itself:
   - A person's choice of colors also counts when another module calls `resolve` for them. Until then such a
-    call answered with the tenant's default. If the kernel refuses a person their own settings,
-    `resolve` now fails with `colors.kernel_answer` instead; check the kernel version first.
+    call answered with the tenant's default.
   - A deleted configuration no longer blocks its place. If a tenant has none because it was deleted under an
     earlier kernel, this upgrade creates one with the factory defaults; look at it afterwards
     ([deleting the configuration](#deleting-the-configuration)). The `key` of a deleted scheme is free for a
     new one, as before.
   - Frozen objects can be deleted. The module still refuses to delete its built-in schemes, for every
-    account but its own; schemes a tenant froze itself are no longer protected against deleting. An
-    account that holds `delete` but not `read` can no longer delete a scheme outside the module's two rooms.
+    account but its own; schemes a tenant froze itself are no longer protected against deleting.
+
+  Two more changes come with the module, on every kernel:
+  - The result of `resolve` has a new field `settings`, which says whether the person's stored settings
+    count ([above](#if-a-persons-own-colors-do-not-apply)).
+  - An account that holds `delete` but not `read` on `colors:Scheme` can no longer delete a scheme outside the
+    module's two rooms, nor change one there or attach a scheme type
+    ([what a writer without `read` is told](../developer/operations.md#what-a-writer-without-read-is-told)).
 
   Apart from a configuration created that way nothing stored changes, and no rights, types or profiles of the module change.
   Upgrading the kernel alone runs no `setup`; the new module version does, and otherwise finds everything in

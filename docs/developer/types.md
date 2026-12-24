@@ -37,7 +37,7 @@ A color scheme is either a base scheme or a signal scheme; the kind is the subty
 | `summary?` | `Text<"MD">` | description, at most 4,000 characters. The kernel answers it as `{"format": "MD", "content"}`; the module reads it as that object or as a plain string (in stored schemes and in definitions sent to [`preview`](operations.md#preview)), refuses another format, and writes it as a plain string, for example in [`clone`](operations.md#clone) |
 | `colorModel` | `Enum<"oklch">` | color model of the notated values |
 | `derivation` | `Enum<"srgb">` | target space of the derived values |
-| `format` | `Int` | version of the data format, currently 1 (see [operation](../operator/README.md#upgrades)) |
+| `format` | `Int` | version of the data format, currently 1 (see [operation](../operator/README.md#what-an-upgrade-brings-in-detail)) |
 | `builtin` | `boolean`, indexed | built in and read-only |
 | `edition` | `Int` | edition of a built-in scheme, 1 or higher (`colors.value_range` otherwise); 0 for custom schemes |
 | `origin?` | `Ref<Scheme, "clones">` | the scheme this one was cloned from |
@@ -413,7 +413,7 @@ The manifest `i3cm/module.ts` declares:
 
 | Entry | Value |
 |---|---|
-| `module` | `{ name: "colors", requires: ["base"], mandatory: true, version, minKernel: "0.13.0" }`; `version` equals the Cargo workspace version and the release tag |
+| `module` | `{ name: "colors", requires: ["base"], mandatory: true, version, minKernel: "0.13.0" }`; `version` equals the Cargo workspace version and the release tag. A pre-release kernel counts as its release, so `minKernel` does not refuse 0.13.0-alpha.1, although the module needs alpha.2 or later ([operation](../operator/README.md#on-kernel-0130-alpha1)) |
 | `color` | `{ start: 22 }`, the module's [start number](color-rules.md#start-numbers) |
 | `rooms` | `colors` and `colors-builtin` ([rooms](#rooms)) |
 | `profiles` | `colors:reader`, `colors:designer`, `colors:admin` (assigned to persons) and `colors:keeper` (for the module's own account only); see [profiles](../tenant-admin/README.md#profiles) |

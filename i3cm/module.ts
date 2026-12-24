@@ -3,7 +3,9 @@ import type { ProfileDef, CarrierDef, PageDef, OperationDef, HookDef } from "@i3
 /** Mandatory module: active in every tenant, delivered with the module set of an image. Its
  * component is built against the module world 0.12.0, which kernel 0.12.7 introduced. `version` is
  * the version of the package: equal to the version of the Cargo workspace in ops/ and to the tag.
- * `minKernel` is the first kernel that runs hooks of phase `transaction`. */
+ * `minKernel` is the first kernel that runs hooks of phase `transaction`. Of its pre-releases the
+ * module needs 0.13.0-alpha.2 or later (the person's settings in calls from other modules, a new
+ * configuration after a deleted one); a pre-release counts as its release, so alpha.1 is not refused. */
 export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.15.0", minKernel: "0.13.0" };
 
 /** The module's place on the color wheel (see docs/developer/color-rules.md, start numbers). */

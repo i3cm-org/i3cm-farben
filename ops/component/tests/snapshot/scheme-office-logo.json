@@ -2393,6 +2393,9 @@
     "version": 3
   },
   "mode": "dark",
+  "settings": {
+    "state": "read"
+  },
   "signal": {
     "id": "00000000-0000-4000-8000-000000000007",
     "key": "signal-standard-2",

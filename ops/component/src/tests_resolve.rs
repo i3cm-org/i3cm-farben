@@ -85,7 +85,7 @@ fn values(f: &Fake, base: &str, signal: &str) -> Value {
 
 /// A result without what the component adds.
 fn values_only(mut v: Value) -> Value {
-    for k in ["etag", "mode", "logo"] {
+    for k in ["etag", "mode", "logo", "settings"] {
         v.as_object_mut().unwrap().remove(k);
     }
     for s in ["base", "signal"] {
@@ -726,22 +726,38 @@ fn the_default_for_the_logo_never_fails_the_call() {
     );
 }
 
-/// A settings object `person_settings` names and `get` refuses: the choice cannot be told, and the
-/// call fails rather than show the default.
+/// A settings object `person_settings` names and `get` refuses: the default applies, with nothing of
+/// what was read before, and the result says so.
 #[test]
-fn a_refused_settings_object_fails_the_call() {
+fn a_refused_settings_object_gives_the_default_and_says_so() {
     let f = tenant();
     let office = builtin_id(&f, "office-1");
-    let s = settings(&f, READER, json!({ "mode": "dark" }), Some(&office));
+    let values = json!({ "mode": "dark", "highContrast": true });
+    let s = settings(&f, READER, values, Some(&office));
     f.state.borrow_mut().failures.insert(
         format!("get {s}"),
         json!({ "error_id": "object.not_found", "status": 404 }).to_string(),
     );
+    let out = ok(&f, READER, json!({}));
+    names(
+        &f,
+        &out,
+        &builtin_id(&f, "standard-1"),
+        &builtin_id(&f, "signal-standard-2"),
+    );
+    assert_eq!(out["mode"], "system");
+    assert_eq!(
+        out["settings"],
+        json!({ "state": "refused", "function": "get" })
+    );
+    // any other error is one of the call
+    let other = json!({ "error_id": "store.unavailable", "status": 503 }).to_string();
+    f.state
+        .borrow_mut()
+        .failures
+        .insert(format!("get {s}"), other);
     let e = run(&f, READER, json!({})).unwrap_err();
-    assert_eq!(e["error_id"], "colors.kernel_answer");
-    assert_eq!(e["params"]["function"], "get");
-    // without the settings the call does not depend on them
-    ok(&f, READER, json!({ "person": false }));
+    assert_eq!(e["error_id"], "store.unavailable");
 }
 
 /// A person who may not read the scheme chosen (the profile `colors:reader` lost) has no choice:
@@ -778,42 +794,60 @@ fn person_false_and_the_etag() {
     assert!(out.get("unchanged").is_none());
 }
 
-/// The kernel refuses a person's own settings (`object.*`): the call fails rather than show the
-/// default in place of the choice. Other errors pass through; only a caller who is no person, or code
-/// outside a request, has no settings.
+/// Every state of the field `settings`: `read` with stored settings; `none` before the person stored
+/// any, for a caller who is no person, outside a request and with `person: false`; `refused` when the
+/// kernel refuses a person their own settings (`object.*`): the default applies, never told as `none`,
+/// and the `etag` of one state does not hold in another. Other errors are errors of the call.
 #[test]
-fn refused_settings_do_not_hide_the_choice() {
+fn the_result_tells_whether_the_settings_were_read() {
     let f = tenant();
+    let none = json!({ "state": "none" });
+    let before = ok(&f, READER, json!({}));
+    assert_eq!(before["settings"], none);
     let office = builtin_id(&f, "office-1");
-    settings(
+    let values = json!({ "mode": "dark", "highContrast": true });
+    settings(&f, READER, values, Some(&office));
+    let read = ok(&f, READER, json!({}));
+    assert_eq!(read["settings"], json!({ "state": "read" }));
+    assert_eq!(read["mode"], "dark");
+    let without = ok(&f, READER, json!({ "person": false }));
+    assert_eq!(without["settings"], none);
+    assert_eq!(ok(&f, AGENT, json!({}))["settings"], none);
+
+    let fail = |id: &str, status: u16| {
+        let e = json!({ "error_id": id, "status": status }).to_string();
+        let mut s = f.state.borrow_mut();
+        s.failures.insert("person_settings".into(), e);
+    };
+    fail("object.not_found", 404);
+    let refused = ok(&f, READER, json!({ "etag": read["etag"] }));
+    assert_eq!(
+        refused["settings"],
+        json!({ "state": "refused", "function": "person-settings" })
+    );
+    assert_eq!(refused["mode"], "system");
+    assert_eq!(refused["base"], before["base"]);
+    // the same values as without settings, and still another etag, in both directions
+    assert_ne!(refused["etag"], before["etag"]);
+    let again = ok(&f, READER, json!({ "etag": refused["etag"] }));
+    assert_eq!(again, json!({ "etag": refused["etag"], "unchanged": true }));
+    let out = ok(
         &f,
         READER,
-        json!({ "mode": "dark", "highContrast": true }),
-        Some(&office),
+        json!({ "person": false, "etag": refused["etag"] }),
     );
-    f.state.borrow_mut().failures.insert(
-        "person_settings".into(),
-        json!({ "error_id": "object.not_found", "status": 404 }).to_string(),
-    );
-    let e = run(&f, READER, json!({})).unwrap_err();
-    assert_eq!(e["error_id"], "colors.kernel_answer");
-    assert_eq!(e["params"]["function"], "person-settings");
-    ok(&f, READER, json!({ "person": false }));
-    let out = ok(&f, AGENT, json!({}));
-    assert_eq!(out["mode"], "system");
-    let other = json!({ "error_id": "store.unavailable", "status": 503 }).to_string();
-    f.state
-        .borrow_mut()
-        .failures
-        .insert("person_settings".into(), other);
+    assert_eq!(out["settings"], none);
+    assert_eq!(ok(&f, AGENT, json!({}))["settings"], none);
+
+    fail("store.unavailable", 503);
     let e = run(&f, READER, json!({})).unwrap_err();
     assert_eq!(e["error_id"], "store.unavailable");
     f.state.borrow_mut().failures.clear();
-    let out = ok(&f, READER, json!({}));
-    assert_eq!(out["mode"], "dark");
+    assert_eq!(ok(&f, READER, json!({ "etag": refused["etag"] })), read);
     f.state.borrow_mut().not_requested = true;
     let out = ok(&f, READER, json!({}));
     assert_eq!(out["mode"], "system");
+    assert_eq!(out["settings"], none);
 }
 
 /// The configuration is deleted: the newest `standard` and `signal-standard` apply, and nothing else
@@ -1052,6 +1086,7 @@ fn every_part_of_the_stamp_changes_the_etag() {
         base: ("b".into(), 1),
         signal: ("s".into(), 1),
         config: Some(("c".into(), 1)),
+        state: "read".into(),
         settings: Some(("p".into(), 1)),
         logo: Some(("l".into(), 1)),
     };
@@ -1062,7 +1097,7 @@ fn every_part_of_the_stamp_changes_the_etag() {
             .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
     );
     assert_eq!(stamp.clone().etag(), e);
-    let changes: [fn(&mut Stamp); 13] = [
+    let changes: [fn(&mut Stamp); 15] = [
         |s| s.module = "0.10.1".into(),
         |s| s.calc = 2,
         |s| s.base.0 = "x".into(),
@@ -1072,6 +1107,8 @@ fn every_part_of_the_stamp_changes_the_etag() {
         |s| s.config = None,
         |s| s.config = Some(("c".into(), 2)),
         |s| s.settings = None,
+        |s| s.state = "none".into(),
+        |s| s.state = "refused".into(),
         |s| s.settings = Some(("p".into(), 2)),
         |s| s.logo = None,
         |s| s.logo = Some(("m".into(), 1)),

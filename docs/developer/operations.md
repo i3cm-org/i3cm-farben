@@ -94,9 +94,8 @@ Who reads what, in this order:
    count in the same way when another module's code calls `resolve` in a request of the person
    (`call-data`, a hook): from kernel 0.13.0-alpha.2 on, the kernel gives each module the person's
    settings of that module there too. If it refuses a person their own settings all the same,
-   `resolve` fails with `colors.kernel_answer` (`params.function`: `person-settings` or `get`)
-   and does not answer with the default, which would look like the person's choice. A caller that
-   does not need the settings passes `person: false`.
+   the tenant's default applies, with `mode` `system` and without high contrast, and the result says
+   so ([`settings`](#the-settings-in-the-result)). Any other error of the kernel is the answer of the call.
 2. **Schemes named in `base` and `signal`**, with the caller's access: a scheme the caller may not
    read gives the kernel's `object.not_found`. A named scheme is used as it is, also an older
    edition of a built-in scheme: naming a scheme asks for exactly that one, while the newest
@@ -142,6 +141,7 @@ those of the built-in `standard` scheme, color 0, of the class `ok` and of step 
   "signal": { "id": "…", "version": 1, "key": "signal-standard-2", "title": "Signal Standard" },
   "mode": "system",
   "logo": null,
+  "settings": { "state": "read" },
   "light": {
     "paper": "#ffffff",
     "text": { "text": "#181b20", "inverse": "#f9fafc", "muted": "#646870", "disabled": "#92959a",
@@ -181,9 +181,27 @@ What the result contains:
 - **`logo`:** `{ "id": "…", "version": 1 }` for the [logo that applies](types.md#colorslogo), or `null`. The frame loads the image through the kernel's content path with the person's own read right; for a caller without `colors:reader` the value is therefore `null`.
 - **`clipped`:** lists every value whose chroma was [clipped](color-rules.md#clipping) to sRGB by more than 0.002 (the reduction rounded to five decimals, as in the findings), with its place (`where`), the target C (`cTarget`) and the actual C (`cActual`), in the order of computation: base colors, shades and `rowHover` per number, then per mode the paper and the text colors, then the signal colors per class, light before dark, then the steps of the scale, light before dark, each from step 0 to 4 (both only when a signal scheme is resolved). The places have the mode as second word: `0 light muchLighter`, `3 dark base`, `paper light`, `text dark muted`, `new dark signal`, `scale light 2`. Smaller reductions are not listed. The size of the reduction is not a field here; it is the `value` of the finding `clip.base`, `clip.shade`, `clip.text`, `clip.signal` or `clip.scale` in the [`check`](#check) result.
 - **`calc`:** the version of the color rules ([architecture](../architecture.md#determinism)).
-- **`etag`:** changes whenever one of the two scheme versions, the choice (tenant configuration, the person's settings), the logo, `calc` or the version of the module changes. The module version is part of it because a new version may add fields to the result (such as `scale`) without changing `calc`. It may also change when the answer stays the same, for example after a change of the person's settings or the configuration that does not change the scheme. It is a hash (32 hexadecimal digits) of the version of the module, `calc`, and the id and version of the base scheme, the signal scheme, the configuration, the person's settings and the logo; a choice that leads to another scheme changes the id in it. Compare it only for equality. The `etag` is a cache key, not a security feature: it protects nothing, anyone who knows what it hashes can compute it, and a client must draw no conclusion about rights from it (the answer `unchanged` says only that the result would be the same, never that the caller may read anything). A conditional HTTP request (`If-None-Match`) does not exist for operations; pass the `etag` as a parameter instead: if it still holds, the answer is only `{ "etag": "…", "unchanged": true }` (TypeScript `ResolveUnchanged`), and nothing is computed (the reading above still takes place: the `etag` is compared with what was read).
+- **`etag`:** changes whenever one of the two scheme versions, the choice (tenant configuration, the person's settings and their [state](#the-settings-in-the-result)), the logo, `calc` or the version of the module changes. The module version is part of it because a new version may add fields to the result (such as `scale`) without changing `calc`. It may also change when the answer stays the same, for example after a change of the person's settings or the configuration that does not change the scheme. It is a hash (32 hexadecimal digits) of the version of the module, `calc`, and the id and version of the base scheme, the signal scheme, the configuration, the person's settings and the logo, and the state of the settings; a choice that leads to another scheme changes the id in it. Compare it only for equality. The `etag` is a cache key, not a security feature: it protects nothing, anyone who knows what it hashes can compute it, and a client must draw no conclusion about rights from it (the answer `unchanged` says only that the result would be the same, never that the caller may read anything). A conditional HTTP request (`If-None-Match`) does not exist for operations; pass the `etag` as a parameter instead: if it still holds, the answer is only `{ "etag": "…", "unchanged": true }` (TypeScript `ResolveUnchanged`), and nothing is computed (the reading above still takes place: the `etag` is compared with what was read).
 - **`base`, `signal`:** id and version of the two schemes, with `key`, `title` and, for the base scheme, `length`. `signal` is always there: `resolve` always resolves a signal scheme. A caller without `colors:reader` sees these too for the schemes of its effective choice ([decision 0011](../decisions/0011-rights-and-reading-on-behalf.md)).
 - **`mode`:** the person's setting (`system`, `light` or `dark`), `system` without one; the frame decides the mode that is shown.
+- **`settings`:** whether the person's stored settings count in this result ([below](#the-settings-in-the-result)).
+
+### The settings in the result
+
+The field `settings` is in every whole result, also when `base` and `signal` are named:
+
+| Value | Meaning |
+|---|---|
+| `{ "state": "read" }` | the person's stored settings were read and count. A stored scheme that is no longer allowed or that the person may not read still gives way to the default |
+| `{ "state": "none" }` | there are none: the person never stored any, the caller is no person, the code does not run in a request of a person, or the call said `person: false`. The tenant's default is the right answer |
+| `{ "state": "refused", "function": "person-settings" }` | the kernel refused the person their own settings (an error `object.*`). The tenant's default is shown, and the person may have chosen something else |
+| `{ "state": "refused", "function": "get" }` | the same, when the settings object was read; nothing of what was read before counts |
+
+`refused` is no error: the person can mend none of its [causes](../operator/README.md#if-a-persons-own-colors-do-not-apply),
+and colors are needed all the same. A caller that shows or stores a result as the person's choice looks
+at the field first. The state is part of the `etag`, so a result with refused settings never passes for
+one without settings, and the choice shows as soon as the kernel gives the settings again. The short
+answer `unchanged` does not carry it: it is that of the result the `etag` came with.
 
 ### Long lists of allowed schemes
 
@@ -408,10 +426,12 @@ side. An object that carries both scheme types at the end of the order is refuse
 (`colors.definition`, `field: "type"`, after the checks for `colors.builtin_readonly` and before
 the values), because `check` and `resolve` cannot read it; one stored earlier is put right by
 detaching one of the two types or deleting it (with `builtin: true` only by an update that takes the
-mark off and the detach in one order; a frozen one can only be deleted, and with `builtin: true` not
+mark off and the detach in one order; a frozen one can only be deleted, from kernel 0.13.0-alpha.2 on, and with `builtin: true` not
 even that, [operation](../operator/README.md#an-object-that-is-a-base-scheme-and-a-signal-scheme)). A view
 names only the types its reader may read: where an event names a side the system account's view does not show, the hook's handle is
-asked for it.
+asked for it. The marks of a built-in scheme lie in the part `colors:Scheme`, which a right on
+`colors:BaseScheme` alone does not show: where an event names a scheme and neither view shows that part,
+the order is refused with `colors.kernel_answer` (`function: "get"`, the object in `target`).
 
 | Hook | Phase | What it checks |
 |---|---|---|
@@ -462,6 +482,8 @@ asked for it.
 - **What is stored already.** The hook checks what an order writes. Objects saved before the hook
   existed are checked the next time they are changed; a frozen built-in scheme is never changed.
 - **Not covered by the hook.**
+  - The end of an account deletes the objects in its person's own room without a hook. No scheme is
+    among them: the kernel lets none be moved, placed, created or attached there.
   - Placing, removing and moving an object (`place`, `remove`, `move`) run no hook in the kernel;
     a module cannot hook them. No profile of the module grants `place` or `remove`; the kernel's
     profiles `base:admin` (the guardian role) and `base:person-clerk` hold both on every type at
@@ -495,7 +517,7 @@ asked for it.
     edition](#setup)).
   - An object that got the settings type of another module from a kernel before 0.12.10 keeps it, and
     what was written then went unchecked. The hooks run for it again: it is checked at its next change.
-    The [operator](../operator/README.md#upgrades) can list such objects.
+    The [operator](../operator/README.md#what-an-upgrade-brings-in-detail) can list such objects.
 
 ### The kind of a scheme
 
@@ -581,8 +603,17 @@ see. The hook therefore asks for `read`:
   frozen objects too, so this hook alone keeps built-in schemes from an account that holds `delete`.
 - **Deleting a scheme that neither the writer nor the system account can read** (moved to a room
   outside the module's, for example) is answered the same way: the hook cannot tell whether it is a
-  built-in one, so the right to delete it is not enough; the writer needs `read` as well. An object the
-  same order created is exempt.
+  built-in one, so the right to delete it is not enough; the writer needs `read` as well. What counts is
+  `read` on `colors:Scheme`, the part with the mark: a writer who reads the object through
+  `colors:BaseScheme` or another type alone gets `object.not_found` with a `hint` that says so, for a delete
+  and for a `detach` of a scheme type. An object the same order created is exempt.
+- **Changing such a scheme, or attaching a scheme type there,** is refused at the end of the order with
+  `colors.kernel_answer`. An order that attaches a scheme type to a logo and detaches it again is refused the
+  same way, and so is one that updates a scheme outside the module's rooms and then detaches its scheme type:
+  the hook cannot tell a type that is gone from one nobody here may read.
+- **A gap that stays:** a new object in a room outside the module's that neither its writer nor the system
+  account may read passes unchecked, because for the hook it is the same as an object deleted in the same
+  order. It never counts as an edition, and `colors-builtin` is not affected.
 - A writer who reads the object only through another type it carries gets the module's answer and so
   learns the scheme type. That takes no right of this module: `read` on the other type, which may come
   from another module's profile, is enough.
@@ -851,7 +882,7 @@ The data-source operations reject:
 
 | Error | Operation | When |
 |---|---|---|
-| `colors.format` | `resolve`, `check`, `preview`, `validate`, `checkChoice` (a person's choice) | a scheme whose `format` is newer than the module, or below 1; every format from 1 up to the module's current one is valid (see [upgrades](../operator/README.md#upgrades)). `check` reads `format` before any other attribute of the stored scheme |
+| `colors.format` | `resolve`, `check`, `preview`, `validate`, `checkChoice` (a person's choice) | a scheme whose `format` is newer than the module, or below 1; every format from 1 up to the module's current one is valid (see [upgrades](../operator/README.md#what-an-upgrade-brings-in-detail)). `check` reads `format` before any other attribute of the stored scheme |
 | `colors.definition` | `preview`, `validate` | the definition cannot be read: not a JSON object, a missing `type` or other missing or unknown field, or a value of the wrong kind; `field` names the place ([`preview`](#preview)). From `validate` with `field: "type"`: the stored object is a base scheme and a signal scheme at once |
 | `colors.too_large` | `check`, `preview` | `definition` above 64 KiB (bytes of the UTF-8 text as the module receives it), more than 200 entries in a given `modules`, or a module name in it longer than 64 characters (Unicode characters, not bytes; the field names the entry) |
 | `colors.no_access` | `resolve`, `check`, `preview`, `checkChoice` (a person's choice) | `resolve` and `checkChoice`: the module's own account can read neither a configured scheme nor a built-in edition of `standard` (or `signal-standard`): the built-in schemes were moved out of `colors-builtin` or hidden ([operation](../operator/README.md#if-resolve-answers-colorsno_access)); no `field`. `check` and `preview` of a signal scheme without `base`: the caller can read no base scheme to check it on (neither the tenant's default nor a built-in `standard`); `field` is `base`, and the hint says that naming a readable base scheme there helps |
@@ -863,7 +894,7 @@ The component itself rejects:
 |---|---|
 | `colors.unknown_operation` | an operation name the module does not have (`params.op`; `params.operations` lists the operations a request may call: `resolve`, `check`, `preview` and `clone`). The kernel refuses an operation the manifest does not declare itself, so this error means the manifest and the component disagree |
 | `colors.lifecycle_event` | `setup` called for another event than `activate` or `upgrade` (`field: "on"`); the kernel runs it only as the lifecycle hook |
-| `colors.kernel_answer` | `resolve`, `check`, `preview`, `clone`, `setup`, `validate`, `checkChoice`: an answer of the kernel without the form the module expects (`params.function`: `rooms`, `query`, `get`, `ends`, `modules`, `person-settings` or `order`), in `resolve` also a refusal of the person's own settings, also an object with `builtin: true` in `colors-builtin` without a readable `key`, `family` or `edition`, a stored scheme whose attributes do not read as a scheme (its id in `target`), and a list from `modules()` beyond the limits of a given `modules` |
+| `colors.kernel_answer` | `resolve`, `check`, `preview`, `clone`, `setup`, `validate`, `checkChoice`: an answer of the kernel without the form the module expects (`params.function`: `rooms`, `query`, `get`, `ends`, `modules`, `person-settings` or `order`), in `validate` also a scheme whose part `colors:Scheme` neither the system account nor the writer reads (its id in `target`), also an object with `builtin: true` in `colors-builtin` without a readable `key`, `family` or `edition`, a stored scheme whose attributes do not read as a scheme (its id in `target`), and a list from `modules()` beyond the limits of a given `modules` |
 | `colors.builtin_conflict` | `setup` found built-in editions that contradict each other: two with the same key, two with the same family and edition, or one whose key is not `<family>-<edition>` (`params.key`, `params.id`). It writes nothing rather than create a second object ([`setup`](#setup)) |
 | `colors.builtin_missing` | `setup` would have to create the tenant's configuration, but for one of its references no built-in scheme of the family lives in `colors-builtin` (`field`: `colorScheme`, `allowed`, `signal` or `contrastScheme`; `params.family`), because an object that is no edition holds the key of the edition ([`setup`](#setup)) |
 
