@@ -481,6 +481,55 @@ fn a_default_keeps_its_type() {
     assert_eq!(f.store().objects[&own].types(), ["colors:Logo"]);
 }
 
+/// An order that ends the reference, changes the kind over a state with a logo type only, and names
+/// the same object again: the new reference is checked at the end of the order, whether the object
+/// is a signal scheme then or no scheme at all.
+#[test]
+fn a_default_named_again_after_it_lost_its_kind_is_refused() {
+    let f = tenant();
+    let c = config(&f);
+    let own = copy(&f, "vivid", "own", ROOM_CUSTOM);
+    let std1 = builtin(&f, "standard-1");
+    let choose = json!([
+        unlink(&c, "colorScheme", &std1),
+        link(LINK_COLOR_SCHEME, &c, &own)
+    ]);
+    passes(&f, ADMIN, choose);
+    let host = copy(&f, "office", "host", ROOM_CUSTOM);
+    let png = crate::fake::base64_encode(&colors_logic::rules::PNG_SIGNATURE);
+    let signal = colors_logic::builtin_family("signal-standard").unwrap();
+    let signal =
+        colors_logic::rules::clone_scheme(&signal, "x", "turned", Some("turned"), &[]).unwrap();
+    let (ty, values) = setup::attributes(&signal);
+    let off = [
+        unlink(&c, "colorScheme", &own),
+        json!({ "op": "attach", "id": own, "type": "colors:Logo", "values": {} }),
+        link("colors:Logo.scheme", &own, &host),
+        json!({ "op": "content", "id": own, "mediaType": "image/png", "base64": png }),
+        json!({ "op": "detach", "id": own, "type": "colors:BaseScheme" }),
+    ];
+    let turned = json!({ "op": "attach", "id": own, "type": ty, "values": values });
+    for turn in [vec![], vec![turned]] {
+        let chain = |last: &str| {
+            let mut ops = off.to_vec();
+            ops.extend(turn.clone());
+            ops.push(link(LINK_COLOR_SCHEME, &c, last));
+            json!(ops)
+        };
+        refused(&f, GUARDIAN, chain(&own), "colorScheme", Some(&own));
+        // nothing of the order stays
+        assert_eq!(f.store().objects[&own].types(), ["colors:BaseScheme"]);
+        assert_eq!(
+            f.store().objects[&c].links[LINK_COLOR_SCHEME],
+            [own.as_str()]
+        );
+        // only the last reference is at fault: with a base scheme there the order passes
+        let before = f.store().clone();
+        passes(&f, GUARDIAN, chain(&std1));
+        f.state.borrow_mut().store = before;
+    }
+}
+
 /// A configuration the system account cannot read at all (a park room; here a room outside the
 /// tree) is read with the writer's access, and its schemes still as the system account.
 #[test]
