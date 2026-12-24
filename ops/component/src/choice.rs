@@ -1,6 +1,7 @@
-//! The hook `checkChoice` on configurations (`hookOnly`, `impersonates: ["system"]`): the tenant's
-//! choice names schemes of the right kind. It runs in phase `commit`, once per configuration at the
-//! end of an order, on a read-only handle in the identity of the order, and writes nothing.
+//! The hook `checkChoice` on configurations and on the settings of a person (`hookOnly`,
+//! `impersonates: ["system"]`): the tenant's choice names schemes of the right kind, and a person
+//! chooses only what the tenant allows. It runs in phase `commit`, once per object at the end of an
+//! order, on a read-only handle in the identity of the order, and writes nothing.
 //!
 //! - **The module's own configuration** (`colors:Config`; on `create`, and on `link` and `unlink`
 //!   at `colorScheme`, `allowed`, `signal` and `contrastScheme`): the whole end state counts,
@@ -9,9 +10,12 @@
 //! - **The configuration of any other module** (a subtype of `base:ModuleConfig`; on `link` and
 //!   `unlink` at `colorScheme`): `colorScheme` is empty or a base scheme. Which one has no effect
 //!   on the colors.
+//! - **The settings of a person** (`colors:Settings`; on `link` at `scheme`): a scheme the order chose
+//!   is the default or allowed, by the rule `resolve` applies ([`Tenant::chosen`]).
 //!
-//! Every refusal is `colors.config_scheme`; `field` names the reference and `target` the object it
-//! points to.
+//! A refusal of a configuration is `colors.config_scheme`; `field` names the reference and `target`
+//! the object it points to. A refusal of a person's choice is `colors.not_allowed`; `field` is
+//! `scheme`, and `target` the default scheme, only if the person may read it.
 //!
 //! Configuration and schemes are read as the module's system account, which decides what counts as a
 //! scheme: it reads the schemes in the module's two rooms. Its profile also reads the part
@@ -29,38 +33,50 @@
 //! Not seen here: a scheme that is deleted or loses its type `colors:BaseScheme` while a
 //! configuration names it. Neither is an event of the configuration.
 //!
-//! The choice of a person (`colors:Settings`) is not checked here; `resolve` ignores a scheme that is
-//! not allowed.
+//! The settings are read with the hook's handle, which is the person's own: the system account does
+//! not reach the room of a person. Only a scheme that the order linked and that is still linked at its
+//! end is a new choice. The hook does not run for `mode`, `highContrast` or an `unlink`, so none of
+//! them is ever refused for a choice made earlier, nor while the module waits for its lifecycle hook;
+//! `resolve` ignores a choice that is no longer allowed.
 
 use std::collections::BTreeSet;
 
-use colors_logic::rules::{Kind, check_color_scheme, check_config};
+use colors_logic::rules::{Kind, check_color_scheme, check_config, check_settings};
 use serde_json::{Value, json};
 
 use crate::error::{from_logic, kernel_answer};
 use crate::host::Host;
 use crate::read::{params_error, parse};
-use crate::resolve::{ALLOWED, config_of, find_allowed};
+use crate::resolve::{ALLOWED, Tenant, config_of, find_allowed};
 use crate::setup::{CARRIER, CONFIG, PAGE};
 use crate::validate::{PASSED, carries, get};
 
 /// The kernel's type every module's configuration extends.
 pub const MODULE_CONFIG: &str = "base:ModuleConfig";
 
+/// The type of a person's settings of this module.
+pub const SETTINGS: &str = "colors:Settings";
+
 const BASE_SCHEME: &str = "colors:BaseScheme";
 const SIGNAL_SCHEME: &str = "colors:SignalScheme";
 const COLOR_SCHEME: &str = "colorScheme";
+/// The end of a person's settings that names the chosen scheme.
+const CHOSEN: &str = "scheme";
 
 /// The hook: `params` are the kernel's (`phase`, `on`, `type`, `id`, for a link `end` and `other`, and
 /// `triggers`).
 pub fn check_choice<H: Host>(conn: &H, params: &Value) -> Result<String, String> {
     let text = |name: &str| params.get(name).and_then(Value::as_str);
     let id = text("id").ok_or_else(|| params_error("id"))?;
-    if !matches!(text("type"), Some(CONFIG | MODULE_CONFIG)) {
+    if !matches!(text("type"), Some(CONFIG | MODULE_CONFIG | SETTINGS)) {
         return Err(params_error("type"));
     }
     if text("phase") != Some("commit") {
         return Err(params_error("phase"));
+    }
+    if text("type") == Some(SETTINGS) {
+        person(conn, id, params)?;
+        return Ok(PASSED.into());
     }
     let sys = conn.impersonate(CARRIER)?;
     let (view, reader) = match get(&sys, id)? {
@@ -81,7 +97,45 @@ pub fn check_choice<H: Host>(conn: &H, params: &Value) -> Result<String, String>
     Ok(PASSED.into())
 }
 
-/// The objects the order linked at `end` of the configuration and did not unlink again.
+/// The settings of a person on the end state of the order: a scheme it newly names is one the person
+/// may choose. Settings that are gone, or that the handle cannot read, name none.
+fn person<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
+    let Some(view) = get(conn, id)? else {
+        return Ok(());
+    };
+    // the manifest binds no hook to `unlink` here, so only the end state tells a link taken off again
+    let named = targets(&view, CHOSEN);
+    let mut chosen = linked(params, CHOSEN);
+    chosen.retain(|x| named.contains(x));
+    if chosen.is_empty() {
+        return Ok(());
+    }
+    let sys = conn.impersonate(CARRIER)?;
+    let mut tenant = Tenant::of(&sys)?;
+    for x in &chosen {
+        if tenant.chosen(x)?.is_none() {
+            // named only to who may read it: the error tells nothing the person cannot see
+            let default = tenant.default()?.id;
+            let readable = matches!(get(conn, &default), Ok(Some(_)));
+            return check_settings(false, readable.then_some(default.as_str()))
+                .map_err(|e| from_logic(&e));
+        }
+    }
+    Ok(())
+}
+
+/// The objects a view names at `end`.
+fn targets(view: &Value, end: &str) -> Vec<String> {
+    view.pointer(&format!("/references/{end}"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x.as_str().map(str::to_string))
+        .collect()
+}
+
+/// The objects the order linked at `end` of the object and, as far as its events tell (the hook has
+/// to be bound to `unlink` too), did not unlink again.
 fn linked(params: &Value, end: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let events = params.get("triggers").and_then(Value::as_array);
@@ -149,15 +203,9 @@ fn add(list: &mut Vec<String>, more: Vec<String>) {
 
 /// The configuration of another module on the end state of the order: only `colorScheme`.
 fn other_config<H: Host>(sys: &H, view: &Value, params: &Value) -> Result<(), String> {
-    let mut targets: Vec<String> = view
-        .pointer(&format!("/references/{COLOR_SCHEME}"))
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|x| x.as_str().map(str::to_string))
-        .collect();
-    add(&mut targets, linked(params, COLOR_SCHEME));
-    for t in &targets {
+    let mut named = targets(view, COLOR_SCHEME);
+    add(&mut named, linked(params, COLOR_SCHEME));
+    for t in &named {
         let kind = match get(sys, t)? {
             Some(v) if carries(&v, BASE_SCHEME) => Kind::Base,
             _ => Kind::Other,

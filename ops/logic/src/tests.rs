@@ -1058,11 +1058,11 @@ fn validation_errors() {
         )),
         "colors.config_scheme"
     );
-    let p = PersonChoice {
-        scheme: Some("duet".into()),
-        high_contrast: false,
-    };
-    assert_eq!(errors(rules::check_settings(&p, &t)), "colors.not_allowed");
+    assert_eq!(errors(rules::check_settings(true, Some("std"))), "ok");
+    assert_eq!(
+        errors(rules::check_settings(false, Some("std"))),
+        "colors.not_allowed"
+    );
     // format: newer than the module or below 1 is unknown
     assert_eq!(vb(BaseScheme { format: 2, ..b() }), "colors.format");
     assert_eq!(vb(BaseScheme { format: 0, ..b() }), "colors.format");
@@ -3015,24 +3015,13 @@ fn every_error_names_its_field() {
             wrong("colorScheme", some("s"))
         );
     }
-    let p = PersonChoice {
-        scheme: Some("z".into()),
-        high_contrast: false,
-    };
-    let e = rules::check_settings(&p, &t).unwrap_err();
+    let e = rules::check_settings(false, Some("a")).unwrap_err();
     assert_eq!(
         (e.error, e.field.as_deref(), e.target.as_deref()),
         ("colors.not_allowed", Some("scheme"), Some("a"))
     );
-    // without a default scheme the error has no target, and the texts never show one
-    let e = rules::check_settings(
-        &p,
-        &TenantChoice {
-            color_scheme: None,
-            ..t.clone()
-        },
-    )
-    .unwrap_err();
+    // without a default to name the error has no target, and the texts never show one
+    let e = rules::check_settings(false, None).unwrap_err();
     assert_eq!((e.error, e.target.as_deref()), ("colors.not_allowed", None));
     // the error serializes field and target as fields of their own, target only where set
     let v =

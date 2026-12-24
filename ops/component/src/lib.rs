@@ -11,7 +11,7 @@
 //! and named schemes as the caller and the tenant's choice as the module's carrier; the data sources
 //! [`check`](check::check) and [`preview`](check::preview) and the operation [`clone`](clone::clone),
 //! all three only as the caller; the hook [`validate`](validate::validate) on schemes and logos;
-//! the hook [`checkChoice`](choice::check_choice) on configurations;
+//! the hook [`checkChoice`](choice::check_choice) on configurations and persons' choices;
 //! and the lifecycle hook [`setup`](setup::setup). Parameters that are not JSON count as none; an
 //! unknown operation gives `colors.unknown_operation`.
 

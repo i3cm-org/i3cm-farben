@@ -1,15 +1,18 @@
 //! The hook `checkChoice` against the fake host, which runs the hooks of the manifest as the kernel
 //! does: every event it is bound to, the kinds of the schemes the configuration names on the end
-//! state, targets nobody of the module can read, configurations of other modules, and who reads.
+//! state, targets nobody of the module can read, configurations of other modules, and who reads. Then
+//! the choice of a person: what may be chosen, by the rule `resolve` applies, and that only a new
+//! choice is checked.
 
 use serde_json::{Value, json};
 
 use crate::fake::{
-    ADMIN, CARRIER, Fake, GUARDIAN, HookEntry, MODULE_CONFIG, OTHER_CONFIG, PERSON, READER,
-    ROOM_BUILTIN, ROOM_CUSTOM, ROOM_OTHER, Right, link_id, manifest_hooks, personal_room,
-    profile_rights,
+    ADMIN, CARRIER, Fake, GUARDIAN, HookEntry, MODULE_CONFIG, OTHER_CONFIG, OTHER_SETTINGS,
+    OUTSIDER, PERSON, READER, REFS_PER_END, ROOM_BUILTIN, ROOM_CUSTOM, ROOM_OTHER, Right, link_id,
+    manifest_hooks, personal_room, profile_rights,
 };
 use crate::host::Host;
+use crate::resolve::ALLOWED_PAGES;
 use crate::setup::{self, LINK_ALLOWED, LINK_COLOR_SCHEME, LINK_CONTRAST, LINK_SIGNAL};
 
 /// A tenant after `setup`; orders are no longer lifecycle orders.
@@ -113,6 +116,8 @@ fn the_manifest_declares_the_hooks_of_check_choice() {
             h("colors:Config", "unlink", Some("contrastScheme")),
             h(MODULE_CONFIG, "link", Some("colorScheme")),
             h(MODULE_CONFIG, "unlink", Some("colorScheme")),
+            // of a person's settings only a new choice: no other event of them runs a hook
+            h("colors:Settings", "link", Some("scheme")),
         ]
     );
     let manifest = include_str!("../../../i3cm/module.ts");
@@ -144,11 +149,15 @@ fn parameters_of_another_hook_are_refused() {
     let f = tenant();
     for (params, field) in [
         (
-            json!({ "phase": "commit", "on": "link", "type": "colors:Settings", "id": "x" }),
+            json!({ "phase": "commit", "on": "link", "type": "colors:Scheme", "id": "x" }),
             "type",
         ),
         (
             json!({ "phase": "before", "on": "create", "type": "colors:Config", "id": "x" }),
+            "phase",
+        ),
+        (
+            json!({ "phase": "after", "on": "link", "type": "colors:Settings", "id": "x" }),
             "phase",
         ),
         (
@@ -436,7 +445,14 @@ fn a_default_that_loses_its_type_is_not_noticed_before_the_next_change() {
     // while a typed reference names it, the kernel refuses
     let e = order(&f, PERSON, turn.clone()).unwrap_err();
     assert_eq!(e["error_id"], "integrity.violated");
-    assert_eq!(e["params"]["reason"], "reference.type_lost");
+    // in the form of the kernel: every violation in one list
+    assert_eq!(
+        e["params"],
+        json!({ "violations": [{
+            "error_id": "reference.type_lost", "object": own, "reference": LINK_ALLOWED,
+            "end": "allowedIn", "count": 1, "type": "colors:BaseScheme",
+        }] })
+    );
     passes(&f, ADMIN, json!([unlink(&c, "allowed", &own)]));
     quiet(&f);
     passes(&f, PERSON, turn);
@@ -571,20 +587,564 @@ fn the_color_scheme_of_another_module_is_a_base_scheme() {
 
 // persons
 
-/// The settings of a person run no hook of the module: a scheme that is not allowed can be stored,
-/// and `resolve` does not apply it.
+const LINK_CHOSEN: &str = "colors:Settings.scheme";
+
+/// What PUT /v1/settings/colors does: one order of the person that creates the settings or updates
+/// them. It names attributes only, never the scheme.
+fn put_settings(f: &Fake, who: &str, values: Value) -> Result<Value, Value> {
+    let op = match settings_of(f, who) {
+        Some(id) => json!({ "op": "update", "id": id, "types": { "colors:Settings": values } }),
+        None => json!({
+            "op": "create", "ref": "settings", "room": personal_room(who),
+            "types": { "colors:Settings": values },
+        }),
+    };
+    order(f, who, json!([op]))
+}
+
+fn settings_of(f: &Fake, who: &str) -> Option<String> {
+    let store = f.store();
+    let mut ids = store.ids_of("colors:Settings").into_iter();
+    ids.find(|id| store.objects[id].room == personal_room(who))
+}
+
+/// The settings of `who`, first written without a scheme.
+fn settings(f: &Fake, who: &str) -> String {
+    put_settings(f, who, json!({ "mode": "dark" })).unwrap();
+    quiet(f);
+    settings_of(f, who).unwrap()
+}
+
+/// The operations that make `to` the choice in the settings `s`, whatever it was.
+fn choose(f: &Fake, s: &str, to: &str) -> Value {
+    let mut ops: Vec<Value> = chosen(f, s)
+        .iter()
+        .map(|old| unlink(s, "scheme", old))
+        .collect();
+    ops.push(link(LINK_CHOSEN, s, to));
+    Value::Array(ops)
+}
+
+fn chosen(f: &Fake, s: &str) -> Vec<String> {
+    let store = f.store();
+    let links = store.objects[s].links.get(LINK_CHOSEN);
+    links.cloned().unwrap_or_default()
+}
+
+/// Stores a choice past the hook, as one that was allowed when it was made.
+fn put_choice(f: &Fake, s: &str, to: &str) {
+    let mut st = f.state.borrow_mut();
+    let o = st.store.objects.get_mut(s).unwrap();
+    o.links.insert(LINK_CHOSEN.into(), vec![to.into()]);
+}
+
+fn set_config(f: &Fake, reference: &str, to: &[&str]) {
+    let c = config(f);
+    let mut st = f.state.borrow_mut();
+    let o = st.store.objects.get_mut(&c).unwrap();
+    let to = to.iter().map(|t| t.to_string()).collect();
+    o.links.insert(reference.into(), to);
+}
+
+/// The base scheme `resolve` gives `who`.
+fn resolved(f: &Fake, who: &str) -> String {
+    let out = crate::run(&f.as_(who), "resolve", "{}").unwrap();
+    let out: Value = serde_json::from_str(&out).unwrap();
+    out["base"]["id"].as_str().unwrap().to_string()
+}
+
+/// The choice is refused with `colors.not_allowed`, naming `target`, and nothing is stored.
+#[track_caller]
+fn not_allowed(f: &Fake, who: &str, s: &str, to: &str, target: Option<&str>) {
+    let before = chosen(f, s);
+    let e = order(f, who, choose(f, s, to)).expect_err("refused");
+    let mut params = json!({ "field": "scheme", "hook": "colors:checkChoice" });
+    if let Some(t) = target {
+        params["target"] = json!(t);
+    }
+    assert_eq!(
+        e,
+        json!({
+            "error_id": "colors.not_allowed",
+            "description": crate::error::text("error-not-allowed").unwrap(),
+            "hint": "choose the default scheme or one of the allowed schemes",
+            "params": params,
+            "status": 422,
+        })
+    );
+    assert_eq!(chosen(f, s), before);
+}
+
+/// The default and the allowed schemes, nothing else; a contrast scheme is no choice by itself.
 #[test]
-fn the_settings_of_a_person_are_not_checked() {
-    assert!(manifest_hooks().iter().all(|h| h.ty != "colors:Settings"));
+fn a_person_chooses_the_default_or_an_allowed_scheme() {
     let f = tenant();
-    let s = f.put("colors:Settings", &personal_room(READER), json!({}), false);
+    let s = settings(&f, READER);
+    let std1 = builtin(&f, "standard-1");
+    let (office, contrast) = (builtin(&f, "office-1"), builtin(&f, "contrast-1"));
+    for x in [&office, &std1, &contrast] {
+        quiet(&f);
+        passes(&f, READER, choose(&f, &s, x));
+        assert_eq!(hook_runs(&f), 1);
+        assert_eq!(chosen(&f, &s), [x.as_str()]);
+        assert_eq!(resolved(&f, READER), *x);
+    }
+    for key in ["duet-1", "vivid-1", "rubric-1"] {
+        not_allowed(&f, READER, &s, &builtin(&f, key), Some(&std1));
+    }
+    // a custom scheme, until the tenant allows it
+    let own = copy(&f, "office", "own", ROOM_CUSTOM);
+    not_allowed(&f, READER, &s, &own, Some(&std1));
+    passes(&f, ADMIN, json!([link(LINK_ALLOWED, &config(&f), &own)]));
+    passes(&f, READER, choose(&f, &s, &own));
+    assert_eq!(resolved(&f, READER), own);
+    // high contrast reaches the contrast scheme, the choice does not
+    set_config(&f, LINK_ALLOWED, &[&office]);
+    not_allowed(&f, READER, &s, &contrast, Some(&std1));
+    // the default is a custom scheme and stands in no list
+    set_config(&f, LINK_COLOR_SCHEME, &[&own]);
+    passes(&f, READER, choose(&f, &s, &office));
+    passes(&f, READER, choose(&f, &s, &own));
+    not_allowed(&f, READER, &s, &std1, Some(&own));
+    // a signal scheme never reaches the hook
+    let sig = builtin(&f, "signal-standard-2");
+    let e = order(&f, READER, json!([link(LINK_CHOSEN, &s, &sig)])).unwrap_err();
+    assert_eq!(e["error_id"], "reference.wrong_type");
+}
+
+/// The hook accepts exactly what `resolve` would apply, for every base scheme and several states of
+/// the configuration.
+#[test]
+fn what_can_be_chosen_is_what_resolve_applies() {
+    let f = tenant();
+    let s = settings(&f, READER);
+    let own = copy(&f, "vivid", "own", ROOM_CUSTOM);
+    let far = copy(&f, "vivid", "far", ROOM_OTHER);
+    let sig = builtin(&f, "signal-standard-2");
+    let keys = ["office-1", "contrast-1", "duet-1", "vivid-1", "rubric-1"];
+    let mut schemes = vec![own.clone(), builtin(&f, "standard-1")];
+    schemes.extend(keys.map(|k| builtin(&f, k)));
+    let (office, duet) = (schemes[2].clone(), schemes[4].clone());
+    let states: [(&[&str], &[&str]); 6] = [
+        (&[&own], &[&office, &duet]),
+        (&[&duet], &[]),
+        // a default that ended, is out of reach, or is no base scheme
+        (&[], &[&own, &office]),
+        (&[&far], &[&own]),
+        (&[&sig], &[&own]),
+        // an entry out of reach
+        (&[&office], &[&far, &duet]),
+    ];
+    let mut accepted = 0;
+    for (default, allowed) in states {
+        set_config(&f, LINK_COLOR_SCHEME, default);
+        set_config(&f, LINK_ALLOWED, allowed);
+        for x in &schemes {
+            put_choice(&f, &s, x);
+            let applies = resolved(&f, READER) == *x;
+            f.state
+                .borrow_mut()
+                .store
+                .objects
+                .get_mut(&s)
+                .unwrap()
+                .links
+                .clear();
+            let saved = order(&f, READER, choose(&f, &s, x)).is_ok();
+            assert_eq!(saved, applies, "{x} with {default:?} and {allowed:?}");
+            accepted += usize::from(saved);
+        }
+    }
+    assert_eq!(accepted, 3 + 1 + 3 + 2 + 2 + 2);
+}
+
+/// Built-in schemes are compared by their family, in both directions; a custom scheme that names the
+/// family is none of its editions.
+#[test]
+fn an_edition_stands_for_its_family() {
+    let f = tenant();
+    let s = settings(&f, READER);
+    f.state.borrow_mut().lifecycle = true;
+    let upgrade = json!({ "on": "upgrade", "module": "colors", "from": "0.12.0", "to": "0.13.0" });
+    let package = crate::with_second_standard(colors_logic::builtin());
+    f.end(setup::setup(&f, &upgrade, &package)).unwrap();
+    f.state.borrow_mut().lifecycle = false;
+    let (std1, std2) = (builtin(&f, "standard-1"), builtin(&f, "standard-2"));
+    let office = builtin(&f, "office-1");
+    // the default names the first edition: both can be chosen
+    passes(&f, READER, choose(&f, &s, &std2));
+    passes(&f, READER, choose(&f, &s, &std1));
+    // the target of a refusal is the edition that applies
+    not_allowed(&f, READER, &s, &builtin(&f, "duet-1"), Some(&std2));
+    set_config(&f, LINK_COLOR_SCHEME, &[&office]);
+    for (allowed, choice) in [(&std1, &std2), (&std2, &std1), (&std1, &std1)] {
+        set_config(&f, LINK_ALLOWED, &[allowed]);
+        passes(&f, READER, choose(&f, &s, choice));
+        assert_eq!(resolved(&f, READER), std2);
+    }
+    let own = copy(&f, "standard", "own", ROOM_CUSTOM);
+    not_allowed(&f, READER, &s, &own, Some(&office));
+    // beyond what a view names
+    for i in 0..=REFS_PER_END {
+        let x = copy(&f, "vivid", &format!("own-{i}"), ROOM_CUSTOM);
+        f.put_link(LINK_ALLOWED, &config(&f), &x);
+    }
+    set_config_last(&f, &std1);
+    passes(&f, READER, choose(&f, &s, &std2));
+}
+
+/// Moves `scheme` to the end of the allowed schemes.
+fn set_config_last(f: &Fake, scheme: &str) {
+    let c = config(f);
+    let mut st = f.state.borrow_mut();
+    let links = &mut st.store.objects.get_mut(&c).unwrap().links;
+    let allowed = links.get_mut(LINK_ALLOWED).unwrap();
+    allowed.retain(|t| t != scheme);
+    allowed.push(scheme.into());
+}
+
+/// Without a configuration only the default that then applies, the newest `standard`; with a default
+/// that ended that one and the allowed schemes.
+#[test]
+fn without_a_default_the_newest_standard_can_be_chosen() {
+    let f = tenant();
+    let s = settings(&f, READER);
+    let (std1, office) = (builtin(&f, "standard-1"), builtin(&f, "office-1"));
     let duet = builtin(&f, "duet-1");
+    set_config(&f, LINK_COLOR_SCHEME, &[]);
+    passes(&f, READER, choose(&f, &s, &std1));
+    passes(&f, READER, choose(&f, &s, &office));
+    assert_eq!(resolved(&f, READER), office);
+    not_allowed(&f, READER, &s, &duet, Some(&std1));
+    let c = config(&f);
+    f.state.borrow_mut().store.objects.remove(&c);
+    not_allowed(&f, READER, &s, &duet, Some(&std1));
+    put_choice(&f, &s, &duet);
+    not_allowed(&f, READER, &s, &office, Some(&std1));
+    passes(&f, READER, choose(&f, &s, &std1));
+}
+
+/// Long lists: the last of 603 entries is found, a scheme that is not among them refused after the
+/// pages `resolve` reads too; a withdrawn permission counts at once.
+#[test]
+fn a_long_list_is_read_as_resolve_reads_it() {
+    let f = tenant();
+    let s = settings(&f, READER);
+    let c = config(&f);
+    let std1 = builtin(&f, "standard-1");
+    let all: Vec<String> = (0..601)
+        .map(|i| copy(&f, "vivid", &format!("own-{i}"), ROOM_CUSTOM))
+        .collect();
+    for x in &all {
+        f.put_link(LINK_ALLOWED, &c, x);
+    }
+    let pages = |f: &Fake| -> Vec<String> {
+        let calls = f.state.borrow().hook_calls.clone();
+        let ends = calls.into_iter().filter(|x| x.function == "ends");
+        ends.map(|x| {
+            assert_eq!(x.who, CARRIER);
+            let rest = x.arg.strip_prefix(&format!("{c} allowed "));
+            rest.expect("the configuration").to_string()
+        })
+        .collect()
+    };
+    for (entry, asked) in [
+        (99, vec![]),
+        (100, vec!["100 500"]),
+        (602, vec!["100 500", "600 500"]),
+    ] {
+        quiet(&f);
+        passes(&f, READER, choose(&f, &s, &all[entry - 2]));
+        assert_eq!(pages(&f), asked, "entry {entry}");
+    }
+    let other = copy(&f, "vivid", "other", ROOM_CUSTOM);
+    quiet(&f);
+    not_allowed(&f, READER, &s, &other, Some(&std1));
+    assert_eq!(pages(&f), ["100 500", "600 500", "1100 500"]);
+    let office = builtin(&f, "office-1");
+    passes(&f, READER, choose(&f, &s, &office));
+    passes(&f, READER, choose(&f, &s, &std1));
+    passes(&f, ADMIN, json!([unlink(&c, "allowed", &office)]));
+    not_allowed(&f, READER, &s, &office, Some(&std1));
+}
+
+/// Entries past the search count as not allowed, as in `resolve`: too far back in the list, or
+/// behind a whole page the system account cannot read.
+#[test]
+fn a_scheme_past_the_end_of_the_search_is_refused() {
+    let f = tenant();
+    let s = settings(&f, READER);
+    let std1 = builtin(&f, "standard-1");
+    let filler = copy(&f, "vivid", "filler", ROOM_CUSTOM);
+    let last = copy(&f, "vivid", "last", ROOM_CUSTOM);
+    // the search starts after the entries the view names
+    let most = REFS_PER_END + (ALLOWED_PAGES * setup::PAGE) as usize;
+    let mut links = vec![filler.as_str(); most - 1];
+    links.push(&last);
+    set_config(&f, LINK_ALLOWED, &links);
+    passes(&f, READER, choose(&f, &s, &last));
+    links.insert(0, &filler);
+    set_config(&f, LINK_ALLOWED, &links);
+    assert_eq!(resolved(&f, READER), std1);
+    not_allowed(&f, READER, &s, &last, Some(&std1));
+    let far = copy(&f, "vivid", "far", ROOM_OTHER);
+    for (unreadable, found) in [(499, true), (500, false)] {
+        let mut links = vec![far.as_str(); unreadable];
+        links.push(&last);
+        set_config(&f, LINK_ALLOWED, &links);
+        assert_eq!(resolved(&f, READER) == last, found);
+        if found {
+            passes(&f, READER, choose(&f, &s, &last));
+        } else {
+            not_allowed(&f, READER, &s, &last, Some(&std1));
+        }
+    }
+}
+
+/// Only a new choice is checked: with an old one that is no longer allowed, every other setting can
+/// be changed and the choice ended, without a run of the hook.
+#[test]
+fn an_old_choice_never_stands_in_the_way() {
+    let f = tenant();
+    // the first write of the settings, and one with nothing chosen
+    put_settings(&f, READER, json!({ "highContrast": true })).unwrap();
+    let s = settings_of(&f, READER).unwrap();
+    put_settings(&f, READER, json!({ "highContrast": null })).unwrap();
+    let duet = builtin(&f, "duet-1");
+    put_choice(&f, &s, &duet);
+    for values in [
+        json!({ "mode": "light" }),
+        json!({ "highContrast": true }),
+        json!({ "mode": null, "highContrast": false }),
+        json!({}),
+    ] {
+        put_settings(&f, READER, values).unwrap();
+    }
+    assert_eq!(chosen(&f, &s), [duet.as_str()]);
+    // the same through an order, and the choice ended by its end or by the id of the link
+    let mode =
+        json!({ "op": "update", "id": s, "types": { "colors:Settings": { "mode": "dark" } } });
+    passes(&f, READER, json!([mode, unlink(&s, "scheme", &duet)]));
+    put_choice(&f, &s, &duet);
+    let by_id = json!({ "op": "unlink", "reference": LINK_CHOSEN, "id": link_id(&s, &duet) });
+    passes(&f, READER, json!([by_id]));
+    assert_eq!(chosen(&f, &s), Vec::<String>::new());
+    assert_eq!(hook_runs(&f), 0);
+    assert!(f.state.borrow().hook_calls.is_empty());
+    // from the old choice to an allowed one; the old one again is a new choice
+    put_choice(&f, &s, &duet);
+    let std1 = builtin(&f, "standard-1");
+    not_allowed(&f, READER, &s, &duet, Some(&std1));
+    passes(&f, READER, choose(&f, &s, &builtin(&f, "office-1")));
+}
+
+/// The end state of the order counts: a scheme linked and taken off again, a list the same order
+/// changes, and a change of mode together with a choice.
+#[test]
+fn a_choice_is_checked_on_the_end_state() {
+    let f = tenant();
+    let s = settings(&f, READER);
+    let duet = builtin(&f, "duet-1");
+    let office = builtin(&f, "office-1");
+    let (on, off) = (link(LINK_CHOSEN, &s, &duet), unlink(&s, "scheme", &duet));
+    passes(&f, READER, json!([on, off]));
+    // gone again: the hook read the settings and nothing else
+    let calls = f.state.borrow().hook_calls.clone();
+    let made: Vec<(&str, &str)> = calls.iter().map(|c| (c.who.as_str(), c.function)).collect();
+    assert_eq!(made, [(READER, "get")]);
+    passes(&f, READER, json!([on, off, link(LINK_CHOSEN, &s, &office)]));
+    passes(&f, READER, json!([unlink(&s, "scheme", &office)]));
+    // the whole order is taken back, the mode with it
+    let mode =
+        json!({ "op": "update", "id": s, "types": { "colors:Settings": { "mode": "light" } } });
+    let e = order(&f, READER, json!([mode, on])).unwrap_err();
+    assert_eq!(e["error_id"], "colors.not_allowed");
+    assert_eq!(f.store().objects[&s].attrs["mode"], "dark");
+    // an administrator allows a scheme and chooses it, or withdraws the one chosen
+    let mine = settings(&f, ADMIN);
+    let c = config(&f);
+    let (allow, choice) = (
+        link(LINK_ALLOWED, &c, &duet),
+        link(LINK_CHOSEN, &mine, &duet),
+    );
+    passes(&f, ADMIN, json!([choice, allow]));
+    let withdrawn = json!([
+        unlink(&mine, "scheme", &duet),
+        link(LINK_CHOSEN, &mine, &office),
+        unlink(&c, "allowed", &office),
+    ]);
+    let e = order(&f, ADMIN, withdrawn).unwrap_err();
+    assert_eq!(e["error_id"], "colors.not_allowed");
+    // two choices: both are checked, and the kernel takes one only
+    let two = json!([link(LINK_CHOSEN, &s, &office), link(LINK_CHOSEN, &s, &duet)]);
+    let e = order(&f, READER, two).unwrap_err();
+    assert_eq!(
+        e["params"]["violations"],
+        json!([{
+            "error_id": "cardinality.violated", "object": s, "end": "scheme",
+            "reference": LINK_CHOSEN, "count": 2, "min": 0, "max": 1,
+        }])
+    );
+    // a scheme deleted in the same order is no choice at the end
+    let own = copy(&f, "vivid", "own", ROOM_CUSTOM);
+    let mine = settings(&f, PERSON);
+    let ops = json!([link(LINK_CHOSEN, &mine, &own), { "op": "delete", "id": own }]);
+    passes(&f, PERSON, ops);
+    assert_eq!(chosen(&f, &mine), Vec::<String>::new());
+}
+
+/// The settings are read as the person, whose room the system account does not reach, and the
+/// tenant's choice as the system account.
+#[test]
+fn the_hook_reads_the_settings_as_the_person() {
+    let f = tenant();
+    let s = settings(&f, READER);
+    assert!(f.as_(CARRIER).get(&s).is_err());
+    let office = builtin(&f, "office-1");
+    passes(&f, READER, choose(&f, &s, &office));
+    let calls = f.state.borrow().hook_calls.clone();
+    let of = |who: &str| -> Vec<&str> {
+        let made = calls.iter().filter(|c| c.who == who);
+        made.map(|c| c.function).collect()
+    };
+    assert_eq!(of(READER), ["get", "impersonate"]);
+    assert!(calls.iter().all(|c| c.who == READER || c.who == CARRIER));
+    assert!(!calls.iter().any(|c| c.who == CARRIER && c.arg == s));
+    assert!(!calls.iter().any(|c| c.function == "order"));
+    // what a choice costs: an allowed scheme, the default, a refused one
+    assert_eq!(calls.len(), 10);
+    let mut costs = Vec::new();
+    for key in ["standard-1", "duet-1"] {
+        quiet(&f);
+        let _ = order(&f, READER, choose(&f, &s, &builtin(&f, key)));
+        let calls = f.state.borrow().hook_calls.clone();
+        costs.push(calls.iter().map(|c| c.function).collect::<Vec<_>>());
+    }
+    let common = [
+        "get",
+        "impersonate",
+        "rooms",
+        "me",
+        "query",
+        "get",
+        "may",
+        "query",
+    ];
+    assert_eq!(
+        costs,
+        [common.to_vec(), [&common[..], &["may", "get"]].concat()]
+    );
+    passes(&f, READER, choose(&f, &s, &office));
+    // nobody else writes them
+    for who in [ADMIN, GUARDIAN, CARRIER] {
+        let e = order(&f, who, json!([unlink(&s, "scheme", &office)])).unwrap_err();
+        assert_eq!(e["error_id"], "rights.denied", "{who}");
+    }
+}
+
+/// The error names the default only to a person who may read it.
+#[test]
+fn a_refusal_tells_nothing_the_person_cannot_read() {
+    let f = tenant();
+    let s = settings(&f, OUTSIDER);
+    let own = copy(&f, "vivid", "own", ROOM_CUSTOM);
+    let types = ["colors:Scheme", "colors:BaseScheme"];
+    let right = Right::new(&["read"], &types, ROOM_CUSTOM);
+    f.state.borrow_mut().extra_rights = vec![(OUTSIDER.into(), right)];
+    let std1 = builtin(&f, "standard-1");
+    assert!(f.as_(OUTSIDER).get(&std1).is_err());
+    let e = order(&f, OUTSIDER, choose(&f, &s, &own)).unwrap_err();
+    for id in [&std1, &config(&f), &builtin(&f, "office-1")] {
+        assert!(!e.to_string().contains(id.as_str()), "{e}");
+    }
+    not_allowed(&f, OUTSIDER, &s, &own, None);
+    // the person can read a default in the room of the custom schemes
+    let default = copy(&f, "duet", "default", ROOM_CUSTOM);
+    set_config(&f, LINK_COLOR_SCHEME, &[&default]);
+    not_allowed(&f, OUTSIDER, &s, &own, Some(&default));
+}
+
+/// A person who may not read schemes chooses none, the default included: the kernel refuses the link
+/// before the hook. Mode and high contrast stay open to them.
+#[test]
+fn without_the_right_to_read_schemes_only_the_mode_can_be_set() {
+    let f = tenant();
+    let s = settings(&f, OUTSIDER);
+    for key in ["standard-1", "duet-1"] {
+        let e = order(&f, OUTSIDER, choose(&f, &s, &builtin(&f, key))).unwrap_err();
+        assert_eq!(e["error_id"], "rights.denied");
+        assert_eq!(e["status"], 404);
+    }
+    put_settings(
+        &f,
+        OUTSIDER,
+        json!({ "mode": "light", "highContrast": true }),
+    )
+    .unwrap();
+    assert_eq!(hook_runs(&f), 0);
+}
+
+/// While the module waits for its lifecycle hook, the kernel refuses a new choice; the other settings
+/// can be changed and the choice ended.
+#[test]
+fn a_held_module_refuses_only_a_new_choice() {
+    let f = tenant();
+    let s = settings(&f, READER);
+    let office = builtin(&f, "office-1");
+    put_choice(&f, &s, &builtin(&f, "duet-1"));
+    f.state.borrow_mut().held = true;
+    let e = order(&f, READER, choose(&f, &s, &office)).unwrap_err();
+    assert_eq!(e["error_id"], "module.upgrade_pending");
+    assert_eq!(e["params"]["hook"], "colors:checkChoice");
+    put_settings(&f, READER, json!({ "mode": "light" })).unwrap();
+    put_settings(&f, OUTSIDER, json!({ "mode": "light" })).unwrap();
     passes(
         &f,
         READER,
-        json!([link("colors:Settings.scheme", &s, &duet)]),
+        json!([unlink(&s, "scheme", &builtin(&f, "duet-1"))]),
     );
-    let out = crate::run(&f.as_(READER), "resolve", "{}").unwrap();
-    let out: Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(out["base"]["id"], json!(builtin(&f, "standard-1")));
+    f.state.borrow_mut().held = false;
+    passes(&f, READER, choose(&f, &s, &office));
+}
+
+/// Where `resolve` finds no default at all, no choice can be checked: the same error, and still
+/// nothing in the way of the other settings.
+#[test]
+fn an_error_of_the_tenants_choice_refuses_a_new_choice() {
+    let f = tenant();
+    let s = settings(&f, READER);
+    set_config(&f, LINK_COLOR_SCHEME, &[]);
+    let std1 = builtin(&f, "standard-1");
+    f.state
+        .borrow_mut()
+        .store
+        .objects
+        .get_mut(&std1)
+        .unwrap()
+        .room = ROOM_OTHER.into();
+    let e = order(&f, READER, choose(&f, &s, &builtin(&f, "office-1"))).unwrap_err();
+    assert_eq!(e["error_id"], "colors.no_access");
+    let e = crate::run(&f.as_(READER), "resolve", "{}").unwrap_err();
+    assert!(e.contains("colors.no_access"));
+    put_settings(&f, READER, json!({ "mode": "light" })).unwrap();
+}
+
+/// Known gaps: settings that also carry another module's settings type run no hook of this module, and
+/// a choice may lose its permission later. `resolve` applies neither.
+#[test]
+fn what_the_hook_does_not_see_resolve_does_not_apply() {
+    let f = tenant();
+    let s = settings(&f, READER);
+    let (std1, duet) = (builtin(&f, "standard-1"), builtin(&f, "duet-1"));
+    let attach = json!({ "op": "attach", "id": s, "type": OTHER_SETTINGS, "values": {} });
+    passes(&f, READER, json!([attach, link(LINK_CHOSEN, &s, &duet)]));
+    assert_eq!(hook_runs(&f), 0);
+    assert_eq!(resolved(&f, READER), std1);
+
+    let mine = settings(&f, PERSON);
+    let office = builtin(&f, "office-1");
+    passes(&f, PERSON, choose(&f, &mine, &office));
+    passes(&f, ADMIN, json!([unlink(&config(&f), "allowed", &office)]));
+    assert_eq!(chosen(&f, &mine), [office]);
+    assert_eq!(resolved(&f, PERSON), std1);
 }
