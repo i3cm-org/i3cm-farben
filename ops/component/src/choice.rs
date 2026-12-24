@@ -22,6 +22,13 @@
 //! the object it points to. A refusal of a person's choice is `colors.not_allowed`; `field` is
 //! `scheme`, and `target` the default scheme, only if the person may read it.
 //!
+//! A scheme an order newly names is also one `resolve` can compute with ([`usable`]): what `resolve` would
+//! take for it, the newest edition for a built-in one, is read and validated by the same code, and
+//! refused as `colors.scheme_unusable` otherwise. A reference that was there before is never looked at that
+//! way, so a configuration with a broken scheme can be changed and put right step by step. The orders of
+//! the system account are not checked either: `setup` names built-in schemes only, and a module held for
+//! one of them would help nobody.
+//!
 //! Configuration and schemes are read as the module's system account, which decides what counts as a
 //! scheme: it reads the schemes in the module's two rooms. Its profile also reads the part
 //! `base:ModuleConfig` of every configuration below the root, and with it the types and references of
@@ -44,16 +51,17 @@
 //! them is ever refused for a choice made earlier, nor while the module waits for its lifecycle hook;
 //! `resolve` ignores a choice that is no longer allowed.
 
-use std::collections::BTreeSet;
+use std::cell::OnceCell;
+use std::collections::BTreeMap;
 
 use colors_logic::rules::{Kind, check_color_scheme, check_config, check_settings};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
-use crate::error::{from_logic, kernel_answer};
+use crate::error::{error, from_logic, kernel_answer};
 use crate::host::Host;
-use crate::read::{params_error, parse};
-use crate::resolve::{ALLOWED, Tenant, config_of, find_allowed};
-use crate::setup::{CARRIER, CONFIG, PAGE};
+use crate::read::{Editions, Stored, from_view, frozen, params_error, parse, room};
+use crate::resolve::{ALLOWED, Tenant, config_of, error_id, find_allowed};
+use crate::setup::{CARRIER, CONFIG, PAGE, ROOM_BUILTIN};
 use crate::validate::{PASSED, at_end, carries, changes, get, has_event};
 
 /// The kernel's type every module's configuration extends.
@@ -143,7 +151,7 @@ fn configuration<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), Stri
     // the types at the end of the order decide, not the event; a view names a type as soon as its
     // reader may read one part of it, `base:ModuleConfig` here, and references with it
     if carries(&view, CONFIG) {
-        own_config(&sys, reader, &view, params)
+        own_config(conn, &sys, reader, &view, params)
     } else {
         other_config(&sys, &view, params)
     }
@@ -164,8 +172,13 @@ fn person<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
     }
     let sys = conn.impersonate(CARRIER)?;
     let mut tenant = Tenant::of(&sys)?;
+    // an error of the default is one of the tenant's choice, not of the scheme chosen
+    tenant.default()?;
     for x in &chosen {
-        if tenant.chosen(x)?.is_none() {
+        let applied = tenant.chosen(x).transpose();
+        if let Some(applied) = applied {
+            usable(conn, CHOSEN, x, applied)?;
+        } else {
             // named only to who may read it: the error tells nothing the person cannot see
             let default = tenant.default()?.id;
             let readable = matches!(get(conn, &default), Ok(Some(_)));
@@ -207,9 +220,76 @@ fn linked(params: &Value, end: &str) -> Vec<String> {
     out
 }
 
+/// The objects of [`linked`] that were not there before the order: a link the order ended first and made
+/// again (a form that saves the whole list) is an old one.
+fn added(params: &Value, end: &str) -> Vec<String> {
+    let events = params.get("triggers").and_then(Value::as_array);
+    // what the first event of each object at this end was
+    let mut linked_first: BTreeMap<&str, bool> = BTreeMap::new();
+    for e in events.into_iter().flatten() {
+        let text = |name: &str| e.get(name).and_then(Value::as_str);
+        if let (Some(on), Some(other)) = (text("on"), text("other"))
+            && text("end") == Some(end)
+        {
+            linked_first.entry(other).or_insert(on == "link");
+        }
+    }
+    let mut out = linked(params, end);
+    out.retain(|x| linked_first.get(x.as_str()) == Some(&true));
+    out
+}
+
+/// `Ok` when `resolve` can compute with `applied`, the scheme it takes for `target`: it reads as a
+/// scheme and holds the rules every computation asks for first. Otherwise `colors.scheme_unusable`:
+/// `field` is the reference and `target` the scheme the order names. Only a writer who reads the scheme
+/// is told more, the error (`cause`) and its place in the scheme (`place`), never a value. An error that is
+/// not about the scheme stays as it is.
+pub(crate) fn usable<H: Host>(
+    conn: &H,
+    field: &str,
+    target: &str,
+    applied: Result<Stored, String>,
+) -> Result<(), String> {
+    let (cause, place) = match applied {
+        Ok(s) => match colors_logic::validate(&s.scheme) {
+            Ok(()) => return Ok(()),
+            Err(e) => (e.error.to_string(), e.field),
+        },
+        Err(e) => {
+            let id = error_id(&e);
+            let v: Value = serde_json::from_str(&e).unwrap_or_default();
+            let of_scheme = v.pointer("/params/target").is_some();
+            if id != "colors.format" && !(id == "colors.kernel_answer" && of_scheme) {
+                return Err(e);
+            }
+            let place = v.pointer("/params/field").and_then(Value::as_str);
+            (id, place.map(str::to_string))
+        }
+    };
+    let mut p = Map::new();
+    if matches!(get(conn, target), Ok(Some(_))) {
+        p.insert("cause".into(), json!(cause));
+        if let Some(place) = place {
+            p.insert("place".into(), json!(place));
+        }
+    }
+    Err(error(
+        "colors.scheme_unusable",
+        Some(field),
+        Some(target),
+        p,
+    ))
+}
+
 /// The configuration of this module on the end state of the order; `reader` is the handle that
-/// answered `view`.
-fn own_config<H: Host>(sys: &H, reader: &H, view: &Value, params: &Value) -> Result<(), String> {
+/// answered `view`, `conn` that of the hook.
+fn own_config<H: Host>(
+    conn: &H,
+    sys: &H,
+    reader: &H,
+    view: &Value,
+    params: &Value,
+) -> Result<(), String> {
     let config = config_of(view, "get")?;
     let mut choice = config.choice;
     if config.truncated {
@@ -230,18 +310,57 @@ fn own_config<H: Host>(sys: &H, reader: &H, view: &Value, params: &Value) -> Res
     or_linked(&mut choice.signal, "signal");
     or_linked(&mut choice.contrast_scheme, "contrastScheme");
     // both kinds as lists of ids: `allowed` can be long, and one query answers for many entries
-    let base = ids_of(sys, BASE_SCHEME)?;
-    let signal = ids_of(sys, SIGNAL_SCHEME)?;
+    let ends = [COLOR_SCHEME, ALLOWED, "contrastScheme", "signal"];
+    let new: Vec<(&str, String)> = ends
+        .into_iter()
+        .flat_map(|end| added(params, end).into_iter().map(move |x| (end, x)))
+        .collect();
+    let base = schemes_of(sys, BASE_SCHEME, &new)?;
+    let signal = schemes_of(sys, SIGNAL_SCHEME, &new)?;
     check_config(&choice, |x| {
-        if base.contains(x) {
+        if base.contains_key(x) {
             Kind::Base
-        } else if signal.contains(x) {
+        } else if signal.contains_key(x) {
             Kind::Signal
         } else {
             Kind::Other
         }
     })
-    .map_err(|e| from_logic(&e))
+    .map_err(|e| from_logic(&e))?;
+    if new.is_empty() || conn.me() == sys.me() {
+        return Ok(());
+    }
+    let editions = OnceCell::new();
+    for (end, x) in &new {
+        let view = base.get(x).or_else(|| signal.get(x));
+        let view = view.and_then(Option::as_ref);
+        let view = view.ok_or_else(|| kernel_answer("query"))?;
+        let field = match choice.allowed.iter().position(|a| a == x) {
+            Some(i) if *end == ALLOWED => format!("{ALLOWED}[{i}]"),
+            _ => end.to_string(),
+        };
+        usable(conn, &field, x, applied(sys, &editions, view))?;
+    }
+    Ok(())
+}
+
+/// The scheme `resolve` takes for the scheme of `view`, as the system account reads it. Only a frozen
+/// scheme can be a built-in edition, so only for one the editions are asked for, once per run.
+fn applied<'a, H: Host>(
+    sys: &'a H,
+    editions: &OnceCell<Editions<'a, H>>,
+    view: &Value,
+) -> Result<Stored, String> {
+    let scheme = from_view(view)?.ok_or_else(|| kernel_answer("query"))?;
+    if !frozen(view) {
+        return Ok(scheme);
+    }
+    if editions.get().is_none() {
+        let of = Editions::of_carrier(sys, &room(sys, ROOM_BUILTIN)?);
+        let _ = editions.set(of);
+    }
+    let editions = editions.get().expect("set above");
+    editions.newest_of(view, scheme)
 }
 
 /// Appends the ids `list` lacks.
@@ -267,10 +386,15 @@ fn other_config<H: Host>(sys: &H, view: &Value, params: &Value) -> Result<(), St
     Ok(())
 }
 
-/// The ids of the objects of type `ty` the handle may read, page by page.
-fn ids_of<H: Host>(h: &H, ty: &str) -> Result<BTreeSet<String>, String> {
+/// The objects of type `ty` the handle may read, page by page, by id; with their view those `new` names.
+/// The kernel answers whole views, so a scheme newly named is not read again.
+fn schemes_of<H: Host>(
+    h: &H,
+    ty: &str,
+    new: &[(&str, String)],
+) -> Result<BTreeMap<String, Option<Value>>, String> {
     let bad = || kernel_answer("query");
-    let mut out = BTreeSet::new();
+    let mut out = BTreeMap::new();
     let mut after: Option<String> = None;
     loop {
         let mut filter = json!({ "limit": PAGE });
@@ -284,7 +408,8 @@ fn ids_of<H: Host>(h: &H, ty: &str) -> Result<BTreeSet<String>, String> {
             .ok_or_else(bad)?;
         for v in items {
             let id = v.get("id").and_then(Value::as_str).ok_or_else(bad)?;
-            out.insert(id.to_string());
+            let named = new.iter().any(|(_, x)| x == id);
+            out.insert(id.to_string(), named.then(|| v.clone()));
         }
         match page.get("next") {
             None | Some(Value::Null) => return Ok(out),

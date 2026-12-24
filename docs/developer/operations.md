@@ -618,11 +618,10 @@ see. The hook therefore asks for `read`:
   an object that is a scheme and a logo at once and lies in such a room, by a writer who holds `write` on
   `colors:Scheme` while a block takes `read` away: the system account sees the logo only, as after an order
   that changed the scheme and detached its type.
-  The consequence: such a scheme can hold values that were never checked. Moving it to `colors` runs no
-  hook, and `checkChoice` looks at the kind of a scheme, not at its values. Chosen as the tenant's default it
-  makes `resolve` fail for everyone whose colors come from it, until another default is chosen. Before you
-  choose a scheme moved in from another room, run [`check`](#check) on it, or change it once (its title, say):
-  every change in `colors` is checked.
+  The consequence: such a scheme can hold values that were never checked, and moving it to `colors` runs no
+  hook. [`checkChoice`](#checkchoice) then refuses to choose it (`colors.scheme_unusable`). What stays is a scheme a
+  configuration names already: moved out, changed there in this way and moved back, it makes `resolve`
+  fail for everyone whose colors come from it, until it is repaired or another scheme is chosen.
 - A writer who reads the object only through another type it carries gets the module's answer and so
   learns the scheme type. That takes no right of this module: `read` on the other type, which may come
   from another module's profile, is enough.
@@ -633,7 +632,8 @@ see. The hook therefore asks for `read`:
 only what the tenant allows. It runs in phase `commit`, once per configuration or settings object at
 the end of an order, in the identity of the order, and writes nothing; for `colorScheme` of the module's
 own configuration it runs once more at the end of a transaction. A refusal is
-`colors.config_scheme` for a configuration and `colors.not_allowed` for a person's choice
+`colors.config_scheme` for a configuration, `colors.not_allowed` for a person's choice and
+`colors.scheme_unusable` for a new choice of either that [cannot be computed](#new-choices-and-their-values)
 ([below](#validate-errors)); it takes the whole order back.
 
 | Hook on | Event | Checks |
@@ -649,7 +649,8 @@ own configuration it runs once more at the end of a transaction. A refusal is
   old link and make the new one in the same order.
 - **The configuration of another module** may leave `colorScheme` empty; what it names is a base
   scheme. Which one has no effect on the colors
-  ([decision 0014](../decisions/0014-one-base-scheme-per-frame.md)).
+  ([decision 0014](../decisions/0014-one-base-scheme-per-frame.md)): `resolve` never reads it, so its values are
+  not checked either.
 - **An object that is a configuration and a person's settings.** The kernel refuses to attach
   `colors:Settings` outside a person's own room (`settings.not_personal`), but kernels before 0.12.10
   did not, and an object stored that way stays. The hook runs once for such an object, and the types of all events decide what
@@ -659,6 +660,20 @@ own configuration it runs once more at the end of a transaction. A refusal is
   of the configuration, so this hook does not run. A configuration that lost its default that way
   stays as it is, and [`resolve`](#resolve) takes the newest built-in `standard`. The next change of
   the configuration is refused until the same order also names a default.
+
+<a id="new-choices-and-their-values"></a>**New choices and their values.** A scheme an order newly names, at `colorScheme`, `allowed`,
+`contrastScheme` or `signal` of the module's own configuration or as the choice of a person, has to be one
+`resolve` can compute with. The hook takes the scheme `resolve` would take, for a built-in edition the newest of
+its family, reads it with the same code and applies the rules every computation begins with, the same as
+`validate`. An older edition can therefore always be chosen while the newest holds. Otherwise the order is
+refused with `colors.scheme_unusable`: repair the scheme first ([`check`](#check) names what is wrong) or choose
+another one.
+
+- **What was there before is not checked.** A configuration that names a broken scheme can be changed at
+  every other reference, and each broken scheme can be ended or replaced alone, in any order. A link the order
+  ends first and makes again counts as an old one in a configuration, so a client may save a list as a whole.
+  Naming the same scheme at a second reference is a new choice.
+- **`setup` is not checked.** It names built-in schemes only, and an upgrade never fails for this reason.
 
 **Who reads.** The hook reads the configuration and the schemes as the module's system account (a
 person's settings [as that person](#the-choice-of-a-person)). What counts as a scheme is what that
@@ -677,7 +692,10 @@ the kernel names in the events.
 query each for the ids of the base schemes and the signal schemes, per 500 schemes. The kernel
 builds the full view of every scheme for these queries, so the cost grows with all schemes of the
 tenant, not with the choice: nothing to notice up to some hundred schemes, and a matter of the
-order's time limit with several thousand. With more than 100 entries in `allowed` the rest is read as
+order's time limit with several thousand. The values of newly named schemes cost no further read, however many
+there are: these queries have answered them already. Only if a built-in one is among them, the room, the list of
+built-in schemes and one `may` per edition looked at are added, once per run, and the newest edition where
+another one was named. A refusal reads the scheme once more, as the writer. With more than 100 entries in `allowed` the rest is read as
 in `resolve` ([long lists](#long-lists-of-allowed-schemes)). For another module's configuration
 three: the identity, the configuration and the scheme. An order that adds a link to the module's own
 configuration reads it and its `colorScheme` once more at the end of the transaction: two.
@@ -758,7 +776,7 @@ the same person (`colors.no_access`, `colors.format`, `colors.kernel_answer`).
 refuses a new choice with `module.upgrade_pending`. The other settings can be changed and a choice
 ended, since neither runs a hook.
 
-**Host calls.** With a built-in default eight when the default is chosen and ten for any other scheme,
+**Host calls.** The check of the values adds none: the scheme that applies has been read. With a built-in default eight when the default is chosen and ten for any other scheme,
 allowed or refused; long lists add up to five. One when the order also ended the new link.
 
 **Not covered:**
@@ -877,6 +895,7 @@ Check results never block a save ([decision 0008](../decisions/0008-checks-are-l
 |---|---|
 | `colors.config_scheme` | the tenant's `colorScheme` is empty or not a base scheme; an entry of `allowed` or `contrastScheme` that is not a base scheme; a `signal` that is empty or not a signal scheme. `field` names the reference (`allowed[<i>]` with the index of the entry), `target` the object of the wrong kind where there is one, also one the system account cannot read. For the configuration of another module: a `colorScheme` that is not a base scheme. At the end of a transaction, only for the module's own configuration and also when the system account can no longer read the scheme it names, `field` is `colorScheme` and `object` the configuration, without `target` |
 | `colors.not_allowed` | a person's new `scheme` is neither the default that applies nor allowed. `field` is `scheme`, `target` the default scheme if the person may read it |
+| `colors.scheme_unusable` | a scheme newly named in the module's own configuration, or newly chosen by a person, [breaks a rule or does not read as a scheme](#new-choices-and-their-values), so `resolve` would fail with it. `field` names the reference (`allowed[<i>]`, `scheme`), `target` the scheme the order named. A writer who may read the scheme also gets `cause`, the error `resolve` would give, and `place`, the field in the scheme, where there is one; never a value |
 
 A link of `signal`, `contrastScheme` or `allowed` to a scheme of the wrong kind never reaches the
 hook: the kernel refuses it first with `reference.wrong_type` (400, without `field`). There the hook
@@ -941,7 +960,7 @@ Every error of the module is a JSON object in the kernel's form:
   `colors.builtin_conflict`), 404 when something
   cannot be found or read (`colors.no_access`, `colors.unreadable`, `colors.unknown_operation`, as the kernel answers
   an unknown operation), 422 for values that break a rule (every other validation error,
-  `colors.config_scheme`, `colors.not_allowed`, `colors.format`), and 400, the kernel's default,
+  `colors.config_scheme`, `colors.not_allowed`, `colors.scheme_unusable`, `colors.format`), and 400, the kernel's default,
   for everything else: a definition that cannot be read or is too large (`colors.definition`,
   `colors.too_large`), a parameter of the wrong kind (`colors.params`) and a fault in the
   interplay with the kernel (`colors.lifecycle_event`, `colors.kernel_answer`). A test keeps

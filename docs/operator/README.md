@@ -163,7 +163,8 @@ configuration of any module, since 0.15.0 also for any other new link at the con
 failed, the kernel refuses such orders with `module.upgrade_pending`, also those of other modules;
 their other orders go on. Remedy: put `colors` right first (see above). `colors.config_scheme` from
 such an order means that `colorScheme` names something other than a base scheme in the module's two
-rooms, and `colors.not_allowed` (since 0.13.0) that a person chose a scheme the tenant does not allow.
+rooms, `colors.not_allowed` (since 0.13.0) that a person chose a scheme the tenant does not allow, and
+`colors.scheme_unusable` (since 0.15.0) that a newly chosen scheme has to be repaired first.
 `colors.no_access` and `colors.format` with this `hook` have the causes they have in
 [`resolve`](#if-resolve-answers-colorsno_access); any other error with `hook` `colors:checkChoice` is a
 fault of this module or its interplay with the kernel.
@@ -297,12 +298,17 @@ Remedy for all of it: upgrade the kernel to 0.13.0-alpha.2 or later.
   - Frozen objects can be deleted. The module still refuses to delete its built-in schemes, for every
     account but its own; schemes a tenant froze itself are no longer protected against deleting.
 
-  Two more changes come with the module, on every kernel:
+  Three more changes come with the module, on every kernel:
   - The result of `resolve` has a new field `settings`, which says whether the person's stored settings
     count ([above](#if-a-persons-own-colors-do-not-apply)).
   - An account that holds `delete` but not `read` on `colors:Scheme` can no longer delete a scheme outside the
     module's two rooms, nor change one there or attach a scheme type (`colors.unreadable`)
     without reading it ([what a writer without `read` is told](../developer/operations.md#what-a-writer-without-read-is-told)).
+
+  - A scheme `resolve` cannot compute with can no longer be chosen, for the tenant or by a person
+    (`colors.scheme_unusable`, [new choices](../developer/operations.md#new-choices-and-their-values)). Choices
+    stored earlier stay as they are and hinder no other change; the upgrade does not look at them. If `resolve`
+    fails for a chosen scheme, repair the scheme or choose another one.
 
   Apart from a configuration created that way nothing stored changes, and no rights, types or profiles of the module change.
   Upgrading the kernel alone runs no `setup`; the new module version does, and otherwise finds everything in
