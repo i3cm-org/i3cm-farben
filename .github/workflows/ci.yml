@@ -32,7 +32,8 @@ jobs:
       # i3cm-org/i3cm-base (pre-release of 0.13.0: hooks of phase transaction, attached and detached
       # in their entries, settings only in personal rooms). Before this is merged, the commit of
       # the tag of the kernel pre-release goes here, with the tag in the comment. The job pins checks
-      # that this kernel still runs the module world the component is built against. Move it on
+      # that this kernel still runs the module world the component is built against and, on main and
+      # on a tag, that the commit is the one of a kernel tag. Move it on
       # purpose, never to a moving branch.
       kernel-ref: c69631120520989c6792d18ead2fcf31d9ccd67d        # kern-0.13, no tag yet
       rust-targets: wasm32-wasip2
@@ -57,7 +58,7 @@ jobs:
   # Tag pushes only (the shared workflow checks the tag and that its commit is on main): signs the
   # package built by the job ci, attaches it to the tag's release and uploads it to the registry.
   release:
-    needs: ci
+    needs: [ci, pins]
     if: github.ref_type == 'tag' && github.event_name == 'push'
     uses: i3cm-org/.github/.github/workflows/release.yml@b0868fb7cfd1a143b971e751e7f50104a619c8ca
     permissions:
@@ -126,6 +127,18 @@ jobs:
           done
           echo "::error::kernel $ref does not carry the world $world as in ops/wit/module.wit"
           exit 1
+      # a release, and what leads to it, is checked against a published kernel, not a branch
+      - name: kernel-ref is a kernel tag
+        if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
+        run: |
+          set -eu
+          ref=$(sed -n 's/^ *kernel-ref: \([0-9a-f]\{40\}\) .*/\1/p' .github/workflows/ci.yml)
+          [ -n "$ref" ] || { echo "::error::kernel-ref is not a commit"; exit 1; }
+          git ls-remote --tags "$KERNEL_REPO" 'refs/tags/v*' > "$RUNNER_TEMP/kernel-tags"
+          # an annotated tag is listed twice, the commit in the line that ends with ^{}
+          tag=$(sed -n "s|^$ref[[:space:]]*refs/tags/\([^^]*\).*|\1|p" "$RUNNER_TEMP/kernel-tags" | head -n 1)
+          [ -n "$tag" ] || { echo "::error::kernel-ref $ref is the commit of no kernel tag"; exit 1; }
+          echo "kernel-ref is $tag"
       - name: One version
         run: |
           set -eu
