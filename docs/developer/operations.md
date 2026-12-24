@@ -200,7 +200,9 @@ or with the default as the choice, the list is not read at all.
 A call is not free inside the kernel: it builds a view of the configuration and of every scheme on
 the page. A choice that is not allowed costs about 500 views at 603 entries and up to 2,500 at the
 limit, in every `resolve` of that person, and the kernel ends a call after 10 seconds
-(`module.timeout`). Keep the list to the schemes people are really to choose from.
+(`module.timeout`). Measured on a test host with kernel 0.12.8, for a choice that is not allowed
+(median): 0.4 s at 603 entries, 1.6 s at 2,602. Keep the list to the schemes people are really to
+choose from.
 
 ## `check`
 
@@ -588,6 +590,11 @@ Check results never block a save ([decision 0008](../decisions/0008-checks-are-l
 | Error | When |
 |---|---|
 | `colors.config_scheme` | the tenant's `colorScheme` is empty or not a base scheme; an entry of `allowed` or `contrastScheme` that is not a base scheme; a `signal` that is empty or not a signal scheme. `field` names the reference (`allowed[<i>]` with the index of the entry), `target` the object of the wrong kind where there is one, also one the system account cannot read. For the configuration of another module: a `colorScheme` that is not a base scheme |
+
+A link of `signal`, `contrastScheme` or `allowed` to a scheme of the wrong kind never reaches the
+hook: the kernel refuses it first with `reference.wrong_type` (400, without `field`). There the hook
+answers for schemes of the right kind that do not count, for example one outside the module's rooms,
+and for a missing `signal`. `colorScheme` takes any object, so the hook alone decides on it.
 
 The texts of the module also hold `colors.in_use` (a scheme still chosen in a configuration) and
 `colors.not_allowed` (a person's scheme that is neither the default nor allowed). No operation
