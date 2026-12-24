@@ -4,7 +4,7 @@ import type { ProfileDef, CarrierDef, PageDef, OperationDef, HookDef } from "@i3
  * component is built against the module world 0.12.0, which kernel 0.12.7 introduced. `version` is
  * the version of the package: equal to the version of the Cargo workspace in ops/ and to the tag.
  * `minKernel` is the kernel the hooks (with their link ends) were checked against. */
-export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.13.0", minKernel: "0.12.8" };
+export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.14.0", minKernel: "0.12.8" };
 
 /** The module's place on the color wheel (see docs/developer/color-rules.md, start numbers). */
 export const color = { start: 22 };
@@ -90,7 +90,9 @@ export const operations: OperationDef[] = [
 /** Hooks. `validate` checks every scheme once at the end of an order that created or changed it
  * or linked its `supersedes` (phase commit, on the end state; the hook on `colors:Scheme` holds
  * for both of its subtypes), refuses the deletion of a built-in scheme, and of any scheme in
- * colors-builtin by another account than the module's own, before it happens, and checks a logo
+ * colors-builtin by another account than the module's own, before it happens, refuses in phase
+ * `before` to attach the second scheme type to a scheme (an attach runs the create hooks) and to
+ * take the type `colors:BaseScheme` off one a configuration names as `colorScheme`, and checks a logo
  * at the end of an order that created it, wrote its content or linked it to a scheme. A link is
  * an event at both of its ends; the end `supersedes` is the holder's, so every link of it runs
  * the hook on the scheme that carries it. `checkChoice` checks at the end of an order that a
@@ -105,6 +107,7 @@ export const hooks: HookDef[] = [
   { type: "colors:Scheme", on: "create", phase: "commit", op: "validate" },
   { type: "colors:Scheme", on: "update", phase: "commit", op: "validate" },
   { type: "colors:Scheme", on: "link", end: "supersedes", phase: "commit", op: "validate" },
+  { type: "colors:Scheme", on: "create", phase: "before", op: "validate" },
   { type: "colors:Scheme", on: "delete", phase: "before", op: "validate" },
   { type: "colors:Logo", on: "create", phase: "commit", op: "validate" },
   { type: "colors:Logo", on: "content", phase: "commit", op: "validate" },

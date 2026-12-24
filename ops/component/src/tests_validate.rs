@@ -8,8 +8,8 @@ use colors_logic::{BaseScheme, Scheme, SignalScheme};
 use serde_json::{Value, json};
 
 use crate::fake::{
-    CARRIER, Fake, GUARDIAN, HookEntry, PERSON, READER, ROOM_BUILTIN, ROOM_CUSTOM, ROOM_OTHER,
-    base64_encode, manifest_hooks,
+    CARRIER, Fake, GUARDIAN, HookEntry, OTHER_SETTINGS, PERSON, READER, ROOM_BUILTIN, ROOM_CUSTOM,
+    ROOM_OTHER, base64_encode, manifest_hooks,
 };
 use crate::setup::{self, LINK_SUPERSEDES};
 
@@ -142,6 +142,7 @@ fn the_manifest_declares_the_hooks_of_validate() {
             h("colors:Scheme", "create", "commit", None),
             h("colors:Scheme", "update", "commit", None),
             h("colors:Scheme", "link", "commit", Some("supersedes")),
+            h("colors:Scheme", "create", "before", None),
             h("colors:Scheme", "delete", "before", None),
             h("colors:Logo", "create", "commit", None),
             h("colors:Logo", "content", "commit", None),
@@ -171,6 +172,17 @@ fn validate_refuses_parameters_of_another_hook() {
         (
             json!({ "phase": "commit", "on": "create", "type": "colors:Scheme" }),
             "id",
+        ),
+        (
+            json!({
+                "phase": "before", "on": "create", "type": "colors:Scheme",
+                "op": { "op": "attach", "types": { "colors:BaseScheme": {} } },
+            }),
+            "id",
+        ),
+        (
+            json!({ "phase": "before", "on": "create", "type": "colors:Logo", "id": "x" }),
+            "phase",
         ),
     ] {
         let e: Value =
@@ -624,7 +636,8 @@ fn the_content_of_a_logo_that_is_a_scheme_is_checked() {
         // what is right on both sides passes, in one run
         f.state.borrow_mut().hook_calls.clear();
         order(&f, PERSON, both_ops(&a, "image/svg+xml", &svg(512), attach)).unwrap();
-        assert_eq!(hook_runs(&f), 1);
+        // at the end, and before the attach
+        assert_eq!(hook_runs(&f), 1 + usize::from(attach));
     }
     // later: an update of the scheme before or after the content
     let (f, _, x) = with_both();
@@ -700,28 +713,24 @@ fn an_object_with_both_scheme_types_cannot_be_read() {
 
 #[test]
 fn an_object_with_both_scheme_types_is_refused() {
-    let (f, a) = with_scheme();
-    let e = refused(
-        &f,
-        PERSON,
-        json!([attach_signal(&a)]),
-        "colors.definition",
-        "type",
-    );
-    assert!(e["hint"].as_str().unwrap().contains("detach"), "{e}");
-    // created with both
-    let mut op = create("b", &base("both", |_| {}), ROOM_CUSTOM);
+    // attached: before it happens (`a_scheme_keeps_its_kind`); created with both: at the end
+    let f = tenant();
+    let mut both = create("b", &base("both", |_| {}), ROOM_CUSTOM);
     let (ty, attrs) = setup::attributes(&signal("both", |_| {}));
-    op["types"][ty] = attrs;
-    refused(&f, PERSON, json!([op]), "colors.definition", "type");
+    both["types"][ty] = attrs;
+    let ops = json!([both]);
+    let e = refused(&f, PERSON, ops, "colors.definition", "type");
+    assert!(e["hint"].as_str().unwrap().contains("detach"), "{e}");
     // the marks of a built-in scheme come first, the values after
     for (name, value, error, field) in [
         ("builtin", json!(true), "colors.builtin_readonly", "builtin"),
         ("edition", json!(2), "colors.builtin_readonly", "edition"),
         ("title", json!(""), "colors.definition", "type"),
     ] {
-        let mut op = attach_signal(&a);
-        op["values"][name] = value;
+        let mut op = both.clone();
+        for ty in [BASE, SIGNAL] {
+            op["types"][ty][name] = value.clone();
+        }
         refused(&f, PERSON, json!([op]), error, field);
     }
     // the module's own account as well
@@ -780,6 +789,134 @@ fn a_stored_object_with_both_scheme_types_can_be_cleaned_up() {
         json!({ "op": "update", "id": a, "types": { "colors:Scheme": { "builtin": false } } });
     order(&f, PERSON, json!([unmark, off])).unwrap();
     assert_eq!(f.store().objects[&a].types(), ["colors:BaseScheme"]);
+}
+
+// the kind of a scheme
+
+const BASE: &str = "colors:BaseScheme";
+const SIGNAL: &str = "colors:SignalScheme";
+
+fn attach(id: &str, scheme: &Scheme) -> Value {
+    let (ty, attrs) = setup::attributes(scheme);
+    json!({ "op": "attach", "id": id, "type": ty, "values": attrs })
+}
+
+fn detach(id: &str, ty: &str) -> Value {
+    json!({ "op": "detach", "id": id, "type": ty })
+}
+
+/// The second scheme type is refused before it is attached: in both directions, for every account,
+/// whatever follows in the order, in a room the system account does not read, and on an object the
+/// same order created.
+#[test]
+fn a_scheme_keeps_its_kind() {
+    let f = tenant();
+    let kinds = [
+        (BASE, SIGNAL, base("k", |_| {}), signal("k", |_| {})),
+        (SIGNAL, BASE, signal("k", |_| {}), base("k", |_| {})),
+    ];
+    for (who, room) in [
+        (PERSON, ROOM_CUSTOM),
+        (GUARDIAN, ROOM_CUSTOM),
+        (CARRIER, ROOM_CUSTOM),
+        (GUARDIAN, ROOM_OTHER),
+    ] {
+        for (from, to, first, then) in &kinds {
+            order(&f, who, json!([create("a", first, room)])).unwrap();
+            let a = id(&f, room, "k");
+            let add = attach(&a, then);
+            for ops in [
+                json!([add]),
+                json!([add, detach(&a, from)]),
+                json!([add, detach(&a, to)]),
+            ] {
+                let e = refused(&f, who, ops, "colors.kind_fixed", "type");
+                assert_eq!(e["status"], 409);
+                assert_eq!(e["params"]["target"], json!(a));
+                assert_eq!(e["params"]["hook"], "colors:validate");
+            }
+            // its own type again, and the only type taken off first: the kernel refuses
+            let e = order(&f, who, json!([attach(&a, first)])).unwrap_err();
+            assert_eq!(e["error_id"], "type.already_attached");
+            let e = order(&f, who, json!([detach(&a, from), add])).unwrap_err();
+            assert_eq!(e["error_id"], "type.last");
+            order(&f, who, json!([{ "op": "delete", "id": a }])).unwrap();
+        }
+    }
+    for (from, _, first, then) in &kinds {
+        let ops = json!([
+            create("a", first, ROOM_CUSTOM),
+            attach("a", then),
+            detach("a", from)
+        ]);
+        refused(&f, PERSON, ops, "colors.kind_fixed", "type");
+    }
+}
+
+/// An object stored with both types: the kernel refuses to attach one it has; one taken off does
+/// not come back.
+#[test]
+fn a_type_taken_off_a_stored_object_with_both_does_not_come_back() {
+    let (f, a) = with_both_schemes();
+    let e = order(&f, PERSON, json!([attach_signal(&a)])).unwrap_err();
+    assert_eq!(e["error_id"], "type.already_attached");
+    let ops = json!([detach(&a, SIGNAL), attach_signal(&a)]);
+    refused(&f, PERSON, ops, "colors.kind_fixed", "type");
+}
+
+/// `colorScheme` needs a base scheme: an object stored with both types and named there keeps
+/// `colors:BaseScheme` and can lose `colors:SignalScheme`. Deleting it is not refused.
+#[test]
+fn a_named_object_with_both_scheme_types_stays_a_base_scheme() {
+    let (f, a) = with_both_schemes();
+    let config = f.store().ids_of("colors:Config")[0].clone();
+    let mut s = f.state.borrow_mut();
+    let links = &mut s.store.objects.get_mut(&config).unwrap().links;
+    links.insert(setup::LINK_COLOR_SCHEME.into(), vec![a.clone()]);
+    drop(s);
+    for who in [PERSON, GUARDIAN, CARRIER] {
+        let ops = json!([detach(&a, BASE)]);
+        let e = refused(&f, who, ops, "colors.kind_fixed", "colorScheme");
+        assert_eq!(e["params"]["target"], json!(config));
+    }
+    order(&f, PERSON, json!([detach(&a, SIGNAL)])).unwrap();
+    assert_eq!(f.store().objects[&a].types(), [BASE]);
+    order(&f, PERSON, json!([{ "op": "delete", "id": a }])).unwrap();
+}
+
+/// A known limit: an object with a type of another kind can lose its scheme type and get the other
+/// one afterwards. No configuration names it as `colorScheme` then.
+#[test]
+fn a_kind_can_change_over_a_state_without_a_scheme_type() {
+    let (f, _, x) = with_both();
+    let ops = json!([detach(&x, BASE), attach(&x, &signal("both", |_| {}))]);
+    order(&f, PERSON, ops).unwrap();
+    assert!(!f.store().objects[&x].is(BASE));
+    assert!(f.store().objects[&x].is(SIGNAL));
+}
+
+/// While an object carries another module's settings type, the kernel runs no hook of this module for
+/// its updates, content, links and deletion: a known limit. Attaching and detaching name one type
+/// only, so the kind of the scheme is held all the same.
+#[test]
+fn a_foreign_settings_type_stops_the_checks_but_not_the_kind() {
+    let (f, a) = with_scheme();
+    let foreign = json!({ "op": "attach", "id": a, "type": OTHER_SETTINGS, "values": {} });
+    let ops = json!([foreign, attach_signal(&a), detach(&a, BASE)]);
+    refused(&f, GUARDIAN, ops, "colors.kind_fixed", "type");
+    order(&f, GUARDIAN, json!([foreign])).unwrap();
+    refused(
+        &f,
+        PERSON,
+        json!([attach_signal(&a)]),
+        "colors.kind_fixed",
+        "type",
+    );
+    let bad = json!([{ "op": "update", "id": a, "types": { "colors:Scheme": { "title": "" } } }]);
+    order(&f, PERSON, bad.clone()).unwrap();
+    // checked again once the type is gone
+    order(&f, GUARDIAN, json!([detach(&a, OTHER_SETTINGS)])).unwrap();
+    refused(&f, PERSON, bad, "colors.text_length", "title");
 }
 
 /// The hook before a delete runs for the scheme types: deleting the object and taking the scheme

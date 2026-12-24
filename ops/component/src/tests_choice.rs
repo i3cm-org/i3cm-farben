@@ -418,11 +418,10 @@ fn a_link_ended_by_its_id_is_checked() {
     assert_eq!(f.store().objects[&c].links[LINK_COLOR_SCHEME], [office]);
 }
 
-/// A known gap: a base scheme that becomes a signal scheme (one type attached, the other detached)
-/// stays the default. The kernel checks the typed references only, and no event reaches the
-/// configuration. The default then counts as none, and the next change asks for a new one.
+/// The default stays a base scheme: it neither becomes a signal scheme nor stops being a scheme
+/// while a configuration names it, although the kernel would let `colorScheme` go on naming it.
 #[test]
-fn a_default_that_loses_its_type_is_not_noticed_before_the_next_change() {
+fn a_default_keeps_its_type() {
     let f = tenant();
     let c = config(&f);
     let own = copy(&f, "vivid", "own", ROOM_CUSTOM);
@@ -442,35 +441,44 @@ fn a_default_that_loses_its_type_is_not_noticed_before_the_next_change() {
         { "op": "attach", "id": own, "type": "colors:SignalScheme", "values": values },
         { "op": "detach", "id": own, "type": "colors:BaseScheme" },
     ]);
-    // while a typed reference names it, the kernel refuses
-    let e = order(&f, PERSON, turn.clone()).unwrap_err();
-    assert_eq!(e["error_id"], "integrity.violated");
-    // in the form of the kernel: every violation in one list
-    assert_eq!(
-        e["params"],
-        json!({ "violations": [{
-            "error_id": "reference.type_lost", "object": own, "reference": LINK_ALLOWED,
-            "end": "allowedIn", "count": 1, "type": "colors:BaseScheme",
-        }] })
-    );
+    let fixed = |who: &str, ops: &Value, field: &str, target: &str| {
+        let e = order(&f, who, ops.clone()).unwrap_err();
+        assert_eq!(e["error_id"], "colors.kind_fixed", "{e}");
+        assert_eq!(e["params"]["field"], field, "{e}");
+        assert_eq!(e["params"]["target"], target, "{e}");
+        assert_eq!(e["params"]["hook"], "colors:validate");
+    };
+    // the hook answers before the kernel's check of the typed references, and without them too
+    fixed(PERSON, &turn, "type", &own);
     passes(&f, ADMIN, json!([unlink(&c, "allowed", &own)]));
-    quiet(&f);
-    passes(&f, PERSON, turn);
-    let calls = f.state.borrow().hook_calls.clone();
-    assert!(
-        !calls.iter().any(|x| x.arg == c),
-        "no run on the configuration"
+    fixed(PERSON, &turn, "type", &own);
+
+    // the scheme type off, another type left: a configuration of any module holds it
+    let other = f.put(OTHER_CONFIG, ROOM_OTHER, json!({}), false);
+    f.put_link(LINK_COLOR_SCHEME, &other, &own);
+    let foreign = json!({ "op": "attach", "id": own, "type": "colors:Logo", "values": {} });
+    let host = copy(&f, "office", "host", ROOM_CUSTOM);
+    let logo_of = link("colors:Logo.scheme", &own, &host);
+    let off = json!({ "op": "detach", "id": own, "type": "colors:BaseScheme" });
+    let away = |config: &str| unlink(config, "colorScheme", &own);
+    let new = |config: &str| link(LINK_COLOR_SCHEME, config, &std1);
+    let e = order(&f, GUARDIAN, json!([foreign, logo_of, off])).unwrap_err();
+    assert_eq!(e["error_id"], "colors.kind_fixed", "{e}");
+    assert_eq!(e["params"]["field"], "colorScheme");
+    let named = [&c, &other].map(|x| json!(x));
+    assert!(named.contains(&e["params"]["target"]), "{e}");
+    // one configuration left, then none; the change of the configurations comes first
+    let ops = json!([away(&c), new(&c), foreign, off]);
+    fixed(GUARDIAN, &ops, "colorScheme", &other);
+    passes(
+        &f,
+        GUARDIAN,
+        json!([away(&c), new(&c), away(&other), new(&other)]),
     );
-    assert_eq!(
-        f.store().objects[&c].links[LINK_COLOR_SCHEME],
-        [own.as_str()]
-    );
-    let out = crate::run(&f.as_(READER), "resolve", "{}").unwrap();
-    let out: Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(out["base"]["id"], json!(std1));
-    let contrast = builtin(&f, "contrast-1");
-    let ops = json!([unlink(&c, "contrastScheme", &contrast)]);
-    refused(&f, ADMIN, ops, "colorScheme", Some(&own));
+    let png = crate::fake::base64_encode(&colors_logic::rules::PNG_SIGNATURE);
+    let content = json!({ "op": "content", "id": own, "mediaType": "image/png", "base64": png });
+    passes(&f, GUARDIAN, json!([foreign, logo_of, content, off]));
+    assert_eq!(f.store().objects[&own].types(), ["colors:Logo"]);
 }
 
 /// A configuration the system account cannot read at all (a park room; here a room outside the

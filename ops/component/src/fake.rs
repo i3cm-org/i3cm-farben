@@ -87,7 +87,8 @@
 //!   [`Obj::also`] for the others with the attributes they declare): `create` with several types,
 //!   `attach` and `detach`, as the kernel's order. `attach` needs `create` on the type, refuses one
 //!   the object has (`type.already_attached`), the abstract `colors:Scheme` (`type.abstract`) and a
-//!   frozen object, and is an event `create` of the attached type alone. `detach` needs `delete` on
+//!   frozen object, and is an event `create` of the attached type alone, in phase `before` with the
+//!   id of the object and `op` as `{"op": "attach", "id", "types": {type: values}}`. `detach` needs `delete` on
 //!   the type, refuses one the object does not have (`type.not_attached`) and the last one
 //!   (`type.last`), and is an event `delete` of that type alone; a link that needs the type gone is
 //!   `integrity.violated` at the end of the order (`reference.type_lost`), but for
@@ -1718,26 +1719,28 @@ impl Fake {
         self.state.borrow().answers.get(key).cloned()
     }
 
-    /// The hooks of phase `before` on `delete` for `types` of object `id` (all of them for `delete`,
-    /// the one taken off for `detach`), before the operation, before its rights and frozen checks,
-    /// on the state `s` the call has reached.
-    fn before_delete(
+    /// The hooks of phase `before` on `on` for `types` of object `id` (all of them for `create`, which
+    /// has no id yet, and `delete`, the one named for `attach` and `detach`), before the operation,
+    /// before its rights and frozen checks, on the state `s` the call has reached. `op` is the
+    /// operation as hooks see it.
+    fn before(
         &self,
         s: &Store,
+        on: &str,
         types: &[String],
-        id: &str,
+        id: Option<&str>,
         op: &Value,
     ) -> Result<(), String> {
         if !self.state.borrow().hooks {
             return Ok(());
         }
-        let hooks = hooks_for("delete", "before", types, None);
+        let hooks = hooks_for(on, "before", types, None);
         if !hooks.is_empty() {
             self.state.borrow_mut().open = Some(s.clone());
         }
         for h in hooks {
             let params = json!({
-                "phase": "before", "on": "delete", "type": h.ty, "id": id,
+                "phase": "before", "on": on, "type": h.ty, "id": id,
                 "textType": null, "deleted": false, "op": op,
             });
             self.run_hook(&self.me, &h.op, params)?;
@@ -1779,6 +1782,8 @@ impl Fake {
                     let Some(first) = types.keys().next().cloned() else {
                         return Err(kernel_error("order.no_types", 400, json!({})));
                     };
+                    let named: Vec<String> = types.keys().cloned().collect();
+                    self.before(&s, "create", &named, None, op)?;
                     if types.keys().any(|ty| !may(&rights, "create", ty, &room)) {
                         return Err(denied("create", &room));
                     }
@@ -1812,7 +1817,14 @@ impl Fake {
                 "attach" => {
                     let id = resolve(&local, &op["id"]);
                     let ty = op["type"].as_str().unwrap_or_default().to_string();
-                    let o = s.objects.get(&id).ok_or_else(|| not_found(&id))?;
+                    if !s.objects.contains_key(&id) {
+                        return Err(not_found(&id));
+                    }
+                    // hooks see an attach in the form of a create (the kernel's `hook_op_json`)
+                    let seen =
+                        json!({ "op": "attach", "id": op["id"], "types": { &ty: op["values"] } });
+                    self.before(&s, "create", std::slice::from_ref(&ty), Some(&id), &seen)?;
+                    let o = &s.objects[&id];
                     let refuse = |error: &str, status: u16| {
                         Err(kernel_error(error, status, json!({ "type": ty, "id": id })))
                     };
@@ -1850,7 +1862,7 @@ impl Fake {
                     if !s.objects.contains_key(&id) {
                         return Err(not_found(&id));
                     }
-                    self.before_delete(&s, std::slice::from_ref(&ty), &id, op)?;
+                    self.before(&s, "delete", std::slice::from_ref(&ty), Some(&id), op)?;
                     let types = s.objects[&id].types();
                     if !types.contains(&ty) {
                         let params = json!({ "type": ty, "id": id });
@@ -2034,7 +2046,7 @@ impl Fake {
                     let id = resolve(&local, &op["id"]);
                     let o = s.objects.get(&id).ok_or_else(|| not_found(&id))?;
                     let types = o.types();
-                    self.before_delete(&s, &types, &id, op)?;
+                    self.before(&s, "delete", &types, Some(&id), op)?;
                     // on each explicit type
                     if types.iter().any(|t| !s.can_as(&rights, "delete", &id, t)) {
                         return Err(denied("delete", &id));

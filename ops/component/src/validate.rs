@@ -34,7 +34,15 @@
 //!   update) is no scheme and passes.
 //! - **Schemes, phase `before`, on `delete`** (also a `detach` of a scheme type): an object with
 //!   `builtin: true`, or any scheme in `colors-builtin`, deleted by any account other than the
-//!   system account (`colors.builtin_readonly`, `field: "builtin"`).
+//!   system account (`colors.builtin_readonly`, `field: "builtin"`). A `detach` of
+//!   `colors:BaseScheme` is also refused for every account while the `colorScheme` of a
+//!   configuration names the object, whatever type is left (`colors.kind_fixed`,
+//!   `field: "colorScheme"`, the configuration in `target` if the writer may read it): that reference
+//!   takes any object, so the kernel would leave it in place. Configurations the reader of the view
+//!   cannot read (the system account, for a scheme it reads) are not seen.
+//! - **Schemes, phase `before`, on `create`**: only an `attach` is looked at. An object that carries
+//!   one scheme type does not get the other one, for every account (`colors.kind_fixed`,
+//!   `field: "type"`, the object in `target`; [`attach`]).
 //! - **Logos, phase `commit`, on `create`, `content` and `link` at the end `scheme`.** A logo
 //!   whose scheme lies in `colors-builtin` is refused for every account but the system account
 //!   (`colors.builtin_readonly`, `field: "builtin"`; built-in schemes carry no logo). Media type
@@ -79,19 +87,59 @@ pub const LOGO: &str = "colors:Logo";
 /// The answer of a hook when the object passes.
 pub(crate) const PASSED: &str = "{}";
 
-/// The hook: `params` are the kernel's (`phase`, `on`, `type`, `id`, and `triggers` in phase
-/// `commit`). `type` is the type the manifest names in the hook.
+/// The hook: `params` are the kernel's (`phase`, `on`, `type`, `id`, `op` in phase `before` and
+/// `triggers` in phase `commit`). `type` is the type the manifest names in the hook.
 pub fn validate<H: Host>(conn: &H, params: &Value) -> Result<String, String> {
     let text = |name: &str| params.get(name).and_then(Value::as_str);
+    let before_create = text("phase") == Some("before") && text("on") == Some("create");
+    if before_create && text("type") == Some(SCHEME) && op_text(params, "op") != Some("attach") {
+        // a new object: it has no id and no kind yet
+        return Ok(PASSED.into());
+    }
     let id = text("id").ok_or_else(|| params_error("id"))?;
     match (text("type"), text("phase"), text("on")) {
         (Some(SCHEME | LOGO), Some("commit"), _) => commit(conn, id, params)?,
-        (Some(SCHEME), Some("before"), Some("delete")) => delete(conn, id)?,
+        (Some(SCHEME), Some("before"), Some("delete")) => delete(conn, id, params)?,
+        (Some(SCHEME), Some("before"), Some("create")) => attach(conn, id, params)?,
         (Some(SCHEME), Some("before"), _) => return Err(params_error("on")),
         (Some(SCHEME | LOGO), ..) => return Err(params_error("phase")),
         _ => return Err(params_error("type")),
     }
     Ok(PASSED.into())
+}
+
+/// Text `name` of the operation a hook of phase `before` runs for.
+fn op_text<'a>(params: &'a Value, name: &str) -> Option<&'a str> {
+    params.get("op")?.get(name)?.as_str()
+}
+
+/// `colors.kind_fixed` naming `field` and, where given, `target`.
+fn kind_fixed(field: &str, target: Option<&str>) -> String {
+    error("colors.kind_fixed", Some(field), target, Map::new())
+}
+
+/// Attaching a scheme type to object `id`, on the state before it: an object that carries the other
+/// scheme type keeps it. The kernel gives an `attach` in the form of a create, the type as the key
+/// of `op.types`. A type the object has already is left to the kernel (`type.already_attached`), and
+/// so is an object nobody here can read.
+fn attach<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
+    let [base, signal] = TYPES;
+    let types = params.pointer("/op/types").and_then(Value::as_object);
+    let attached = |ty: &str| types.is_some_and(|t| t.contains_key(ty));
+    let other = match (attached(base), attached(signal)) {
+        (true, _) => signal,
+        (_, true) => base,
+        // a type another module derived from a scheme type
+        _ => return Ok(()),
+    };
+    let sys = conn.impersonate(CARRIER)?;
+    let Some(view) = view_of(&sys, conn, id)? else {
+        return Ok(());
+    };
+    match showing(conn, id, &view, true, |v| carries(v, other))? {
+        Some(v) if scheme_types(&v).len() == 1 => Err(kind_fixed("type", Some(id))),
+        _ => Ok(()),
+    }
 }
 
 /// Whether an event of the order carries `value` under `name` (`type` or `on`): at the top level or
@@ -310,8 +358,9 @@ fn scheme<H: Host>(writer: &Writer<H>, view: &Value) -> Result<(), String> {
     colors_logic::validate(&scheme).map_err(|e| from_logic(&e))
 }
 
-/// Delete of a scheme, on the state before it.
-fn delete<H: Host>(conn: &H, id: &str) -> Result<(), String> {
+/// Delete of a scheme or `detach` of a scheme type (`op` of `params` tells which), on the state
+/// before it.
+fn delete<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
     let sys = conn.impersonate(CARRIER)?;
     let Some(view) = view_of(&sys, conn, id)? else {
         return Ok(());
@@ -326,6 +375,15 @@ fn delete<H: Host>(conn: &H, id: &str) -> Result<(), String> {
     let builtin_room = room(&sys, ROOM_BUILTIN)?;
     if lies_in(&sys, &view, &builtin_room)? && !writer.is_carrier() {
         return Err(readonly("builtin"));
+    }
+    if op_text(params, "op") == Some("detach")
+        && op_text(params, "type") == Some(TYPES[0])
+        && let Some(config) = reference(&view, "colorSchemeOf")
+    {
+        // `colorScheme` would go on naming what is no base scheme
+        let config = config.as_str().ok_or_else(|| kernel_answer("get"))?;
+        let readable = matches!(get(conn, config), Ok(Some(_)));
+        return Err(kind_fixed("colorScheme", readable.then_some(config)));
     }
     Ok(())
 }
