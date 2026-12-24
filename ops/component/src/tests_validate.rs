@@ -855,7 +855,7 @@ fn a_scheme_keeps_its_kind() {
     }
 }
 
-/// Rights of [`OUTSIDER`] on schemes and logos in `room`, never `read`.
+/// Rights of [`OUTSIDER`] on schemes and logos in `room`, never `read` (nor `write`, which covers it).
 fn blind(f: &Fake, arts: &[&str], room: &str) {
     let types = ["colors:Scheme", BASE, SIGNAL, "colors:Logo"];
     let right = Right::new(arts, &types, room);
@@ -892,7 +892,7 @@ fn an_attach_or_detach_tells_nothing_about_an_unreadable_object() {
         id(&f, ROOM_BUILTIN, "standard-1"),
         id(&f, ROOM_BUILTIN, "signal-standard-2"),
     ];
-    for arts in [&["place"][..], &["create", "write", "delete"]] {
+    for arts in [&["place"][..], &["create", "delete"]] {
         blind(&f, arts, "root");
         for op in [
             |a: &str| json!([attach(a, &base("k", |_| {}))]),
@@ -914,7 +914,7 @@ fn an_attach_or_detach_tells_nothing_about_an_unreadable_object() {
 #[test]
 fn rights_to_attach_without_read_do_not_change_the_kind() {
     let (f, a) = with_scheme();
-    blind(&f, &["create", "write", "delete"], ROOM_CUSTOM);
+    blind(&f, &["create", "delete"], ROOM_CUSTOM);
     let turn = json!([attach_signal(&a), detach(&a, BASE)]);
     f.state.borrow_mut().hooks = false;
     let before = f.store().clone();
@@ -991,7 +991,7 @@ fn a_local_name_in_the_form_of_an_id_is_the_new_object() {
         assert_eq!(f.store().objects[&other].types(), [BASE]);
         f.state.borrow_mut().store = kept.clone();
     }
-    blind(&f, &["create", "write", "delete"], ROOM_CUSTOM);
+    blind(&f, &["create", "delete"], ROOM_CUSTOM);
     let turn = [
         attach(&other, &signal("turned", |_| {})),
         detach(&other, BASE),
@@ -1145,7 +1145,7 @@ fn a_view_without_the_marks_does_not_open_a_built_in_scheme() {
         rights(&[(&["read"], &[seen])]);
         let e = order(&f, OUTSIDER, delete(&std1)).unwrap_err();
         assert!(!e.to_string().contains("colors:validate"), "{e}");
-        rights(&[(&["read"], &[seen]), (&["write", "delete"], every)]);
+        rights(&[(&["read"], &[seen]), (&["delete"], every)]);
         for ops in [delete(&std1), json!([detach(&std1, BASE)])] {
             let e = refused(&f, OUTSIDER, ops, "object.not_found", "");
             assert_eq!(e["params"]["id"], json!(std1), "{e}");
@@ -1153,16 +1153,17 @@ fn a_view_without_the_marks_does_not_open_a_built_in_scheme() {
             assert!(e["hint"].as_str().unwrap().contains("colors:Scheme"), "{e}");
         }
     }
-    rights(&[(&["read"], &[BASE]), (&["write", "delete"], every)]);
+    rights(&[(&["write"], &[BASE]), (&["delete"], every)]);
     // a custom scheme there looks the same
     refused(&f, OUTSIDER, delete(&a), "object.not_found", "");
-    let title =
-        json!([{ "op": "update", "id": a, "types": { "colors:Scheme": { "title": "T" } } }]);
-    let e = refused(&f, OUTSIDER, title.clone(), "colors.kernel_answer", "");
-    assert_eq!(e["params"]["function"], "get");
+    let paper = json!([{ "op": "update", "id": a, "types": { BASE: { "paperLight": { "l": 1, "c": 0, "h": 0 } } } }]);
+    let e = refused(&f, OUTSIDER, paper, "colors.unreadable", "");
     assert_eq!(e["params"]["target"], json!(a));
 
-    rights(&[(&["read", "write", "delete"], every)]);
+    // `write` covers `read`
+    rights(&[(&["write", "delete"], every)]);
+    let title =
+        json!([{ "op": "update", "id": a, "types": { "colors:Scheme": { "title": "T" } } }]);
     refused(
         &f,
         OUTSIDER,
@@ -1199,8 +1200,12 @@ fn a_scheme_type_attached_out_of_sight_is_refused() {
     }
     for x in [&logo, &other] {
         let ops = json!([attach_forged(x)]);
-        let e = refused(&f, OUTSIDER, ops, "colors.kernel_answer", "");
-        assert_eq!(e["params"]["target"], json!(x));
+        let e = refused(&f, OUTSIDER, ops, "colors.unreadable", "");
+        // the id the writer named, and nothing about the object
+        assert_eq!(
+            e["params"],
+            json!({ "target": x, "hook": "colors:validate" })
+        );
     }
 }
 

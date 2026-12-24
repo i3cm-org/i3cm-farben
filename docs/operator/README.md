@@ -301,8 +301,8 @@ Remedy for all of it: upgrade the kernel to 0.13.0-alpha.2 or later.
   - The result of `resolve` has a new field `settings`, which says whether the person's stored settings
     count ([above](#if-a-persons-own-colors-do-not-apply)).
   - An account that holds `delete` but not `read` on `colors:Scheme` can no longer delete a scheme outside the
-    module's two rooms, nor change one there or attach a scheme type
-    ([what a writer without `read` is told](../developer/operations.md#what-a-writer-without-read-is-told)).
+    module's two rooms, nor change one there or attach a scheme type (`colors.unreadable`)
+    without reading it ([what a writer without `read` is told](../developer/operations.md#what-a-writer-without-read-is-told)).
 
   Apart from a configuration created that way nothing stored changes, and no rights, types or profiles of the module change.
   Upgrading the kernel alone runs no `setup`; the new module version does, and otherwise finds everything in

@@ -509,7 +509,7 @@ fn every_error_has_an_english_text_hint_and_status() {
         | "colors.kind_fixed"
         | "colors.builtin_missing"
         | "colors.builtin_conflict" => 409,
-        "colors.no_access" | "colors.unknown_operation" => 404,
+        "colors.no_access" | "colors.unreadable" | "colors.unknown_operation" => 404,
         "colors.definition"
         | "colors.too_large"
         | "colors.lifecycle_event"

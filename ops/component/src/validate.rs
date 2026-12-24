@@ -58,7 +58,7 @@
 //!   in the part `colors:Scheme`. The system account reads that part of every scheme in the module's
 //!   rooms; elsewhere the writer's view counts, and one without the part tells nothing about the
 //!   marks: phase `before` then refuses the delete ([`untold`]), phase `commit` the change
-//!   (`colors.kernel_answer`, [`cannot_tell`]).
+//!   (`colors.unreadable`, [`cannot_tell`]).
 //! - **Logos, phase `commit`, on `create`, `content` and `link` at the end `scheme`.** A logo
 //!   whose scheme lies in `colors-builtin` is refused for every account but the system account
 //!   (`colors.builtin_readonly`, `field: "builtin"`; built-in schemes carry no logo). Media type
@@ -230,7 +230,8 @@ fn commit<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
     // module's configuration where it reads one of them. Two parts say nothing about the others: the
     // kernel's part of a configuration, which it reads in every room, and a logo, which it reads with
     // the scheme of the logo wherever the logo lies. A logo that got a scheme type in this order is
-    // therefore no proof that the type is gone again.
+    // therefore no proof that the type is gone again. One that was changed as a scheme passes: a
+    // writer of the part `colors:Scheme` reads it, unless a block takes `read` away.
     let got_scheme = has(params, |e| {
         e.get("type").and_then(Value::as_str) == Some(SCHEME)
             && e.get("on").and_then(Value::as_str) == Some("create")
@@ -290,9 +291,7 @@ fn shows_scheme(view: &Value) -> bool {
 
 /// The refusal at the end of an order when no view shows what object `id` holds.
 fn cannot_tell(id: &str) -> String {
-    let mut p = Map::new();
-    p.insert("function".into(), json!("get"));
-    error("colors.kernel_answer", None, Some(id), p)
+    error("colors.unreadable", None, Some(id), Map::new())
 }
 
 /// The scheme types a view names (an object can carry both).
@@ -635,7 +634,11 @@ fn logo<H: Host>(
             // content written, none in the system account's view: the writer's view, else what
             // was stored cannot be told
             let theirs = get(conn, id)?.and_then(|v| shown(&v));
-            theirs.ok_or_else(|| cannot_tell(id))?
+            theirs.ok_or_else(|| {
+                let mut p = Map::new();
+                p.insert("function".into(), json!("get"));
+                error("colors.kernel_answer", None, Some(id), p)
+            })?
         }
     };
     let media_type = content

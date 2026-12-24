@@ -434,6 +434,39 @@ fn a_link_ended_by_its_id_is_checked() {
     assert_eq!(f.store().objects[&c].links[LINK_COLOR_SCHEME], [office]);
 }
 
+/// A known limit: only the kind of a chosen scheme is checked, and moving runs no hook. An object stored
+/// with values nobody checked can be moved to `colors` and become the default; `resolve` then fails for
+/// everyone, until another default is chosen. The next change of the scheme itself is refused.
+#[test]
+fn a_broken_scheme_moved_to_colors_can_become_the_default() {
+    let f = tenant();
+    let own = copy(&f, "office", "own", ROOM_OTHER);
+    {
+        let mut s = f.state.borrow_mut();
+        let o = s.store.objects.get_mut(&own).unwrap();
+        o.attrs.insert("length".into(), json!(3));
+        // the move
+        o.room = ROOM_CUSTOM.into();
+    }
+    let (c, std1) = (config(&f), builtin(&f, "standard-1"));
+    let choose = |from: &str, to: &str| {
+        json!([
+            unlink(&c, "colorScheme", from),
+            link(LINK_COLOR_SCHEME, &c, to)
+        ])
+    };
+    let resolve = || crate::run(&f.as_(READER), "resolve", "{}");
+    passes(&f, ADMIN, choose(&std1, &own));
+    let e = resolve().unwrap_err();
+    assert!(e.contains("colors."), "{e}");
+    let title =
+        json!([{ "op": "update", "id": own, "types": { "colors:Scheme": { "title": "T" } } }]);
+    let e = order(&f, PERSON, title).unwrap_err();
+    assert_eq!(e["params"]["hook"], "colors:validate", "{e}");
+    passes(&f, ADMIN, choose(&own, &std1));
+    resolve().unwrap();
+}
+
 /// The default stays a base scheme: it neither becomes a signal scheme nor stops being a scheme
 /// while a configuration names it, although the kernel would let `colorScheme` go on naming it.
 #[test]

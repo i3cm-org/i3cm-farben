@@ -12,7 +12,7 @@ concerns another object, `target` carries its id, which a page turns into a link
 of their own, not only part of the hint; the module's texts use them as the variables `$field` and
 `$target` (a text shows `$field`; `$target` is the link). Only `colors.logo_type` and
 `colors.logo_size`, which concern the file as a whole, `colors.no_access` of `resolve`, and the
-component's own errors `colors.unknown_operation` and `colors.kernel_answer` have no `field`.
+component's own errors `colors.unreadable`, `colors.unknown_operation` and `colors.kernel_answer` have no `field`.
 
 `field` names a place in two notations. Reading a [`preview`](#preview) definition names entries
 of a list by their index (`colors[3].l`, `classes[0].darkLock`, `shadeRules[1].chroma`), because
@@ -431,7 +431,7 @@ even that, [operation](../operator/README.md#an-object-that-is-a-base-scheme-and
 names only the types its reader may read: where an event names a side the system account's view does not show, the hook's handle is
 asked for it. The marks of a built-in scheme lie in the part `colors:Scheme`, which a right on
 `colors:BaseScheme` alone does not show: where an event names a scheme and neither view shows that part,
-the order is refused with `colors.kernel_answer` (`function: "get"`, the object in `target`).
+the order is refused with [`colors.unreadable`](#validate-errors) (the object in `target`).
 
 | Hook | Phase | What it checks |
 |---|---|---|
@@ -483,7 +483,7 @@ the order is refused with `colors.kernel_answer` (`function: "get"`, the object 
   existed are checked the next time they are changed; a frozen built-in scheme is never changed.
 - **Not covered by the hook.**
   - The end of an account deletes the objects in its person's own room without a hook. No scheme is
-    among them: the kernel lets none be moved, placed, created or attached there.
+    among them: from kernel 0.12.10 on, the kernel lets none be moved, placed, created or attached there.
   - Placing, removing and moving an object (`place`, `remove`, `move`) run no hook in the kernel;
     a module cannot hook them. No profile of the module grants `place` or `remove`; the kernel's
     profiles `base:admin` (the guardian role) and `base:person-clerk` hold both on every type at
@@ -608,12 +608,21 @@ see. The hook therefore asks for `read`:
   `colors:BaseScheme` or another type alone gets `object.not_found` with a `hint` that says so, for a delete
   and for a `detach` of a scheme type. An object the same order created is exempt.
 - **Changing such a scheme, or attaching a scheme type there,** is refused at the end of the order with
-  `colors.kernel_answer`. An order that attaches a scheme type to a logo and detaches it again is refused the
+  `colors.unreadable`, which names only the id the writer sent. A `write` covers `read`: a change is refused
+  to a writer who holds `write` on a subtype alone, or whose `read` on `colors:Scheme` a block takes away. An order that attaches a scheme type to a logo and detaches it again is refused the
   same way, and so is one that updates a scheme outside the module's rooms and then detaches its scheme type:
   the hook cannot tell a type that is gone from one nobody here may read.
 - **A gap that stays:** a new object in a room outside the module's that neither its writer nor the system
   account may read passes unchecked, because for the hook it is the same as an object deleted in the same
-  order. It never counts as an edition, and `colors-builtin` is not affected.
+  order. It never counts as an edition, and `colors-builtin` is not affected. The same holds for a change of
+  an object that is a scheme and a logo at once and lies in such a room, by a writer who holds `write` on
+  `colors:Scheme` while a block takes `read` away: the system account sees the logo only, as after an order
+  that changed the scheme and detached its type.
+  The consequence: such a scheme can hold values that were never checked. Moving it to `colors` runs no
+  hook, and `checkChoice` looks at the kind of a scheme, not at its values. Chosen as the tenant's default it
+  makes `resolve` fail for everyone whose colors come from it, until another default is chosen. Before you
+  choose a scheme moved in from another room, run [`check`](#check) on it, or change it once (its title, say):
+  every change in `colors` is checked.
 - A writer who reads the object only through another type it carries gets the module's answer and so
   learns the scheme type. That takes no right of this module: `read` on the other type, which may come
   from another module's profile, is enough.
@@ -892,9 +901,10 @@ The component itself rejects:
 
 | Error | When |
 |---|---|
+| `colors.unreadable` | `validate`: an order changed a scheme or attached a scheme type, and neither the system account nor the writer reads the part `colors:Scheme` of the object at the end (`target`: the object; no `field`), so the change cannot be checked. Remedy: `read` on `colors:Scheme` in the room of the object, or move it to `colors` first ([what a writer without `read` is told](#what-a-writer-without-read-is-told)) |
 | `colors.unknown_operation` | an operation name the module does not have (`params.op`; `params.operations` lists the operations a request may call: `resolve`, `check`, `preview` and `clone`). The kernel refuses an operation the manifest does not declare itself, so this error means the manifest and the component disagree |
 | `colors.lifecycle_event` | `setup` called for another event than `activate` or `upgrade` (`field: "on"`); the kernel runs it only as the lifecycle hook |
-| `colors.kernel_answer` | `resolve`, `check`, `preview`, `clone`, `setup`, `validate`, `checkChoice`: an answer of the kernel without the form the module expects (`params.function`: `rooms`, `query`, `get`, `ends`, `modules`, `person-settings` or `order`), in `validate` also a scheme whose part `colors:Scheme` neither the system account nor the writer reads (its id in `target`), also an object with `builtin: true` in `colors-builtin` without a readable `key`, `family` or `edition`, a stored scheme whose attributes do not read as a scheme (its id in `target`), and a list from `modules()` beyond the limits of a given `modules` |
+| `colors.kernel_answer` | `resolve`, `check`, `preview`, `clone`, `setup`, `validate`, `checkChoice`: an answer of the kernel without the form the module expects (`params.function`: `rooms`, `query`, `get`, `ends`, `modules`, `person-settings` or `order`), also an object with `builtin: true` in `colors-builtin` without a readable `key`, `family` or `edition`, a stored scheme whose attributes do not read as a scheme (its id in `target`), and a list from `modules()` beyond the limits of a given `modules` |
 | `colors.builtin_conflict` | `setup` found built-in editions that contradict each other: two with the same key, two with the same family and edition, or one whose key is not `<family>-<edition>` (`params.key`, `params.id`). It writes nothing rather than create a second object ([`setup`](#setup)) |
 | `colors.builtin_missing` | `setup` would have to create the tenant's configuration, but for one of its references no built-in scheme of the family lives in `colors-builtin` (`field`: `colorScheme`, `allowed`, `signal` or `contrastScheme`; `params.family`), because an object that is no edition holds the key of the edition ([`setup`](#setup)) |
 
@@ -929,7 +939,7 @@ Every error of the module is a JSON object in the kernel's form:
 - `status` is the HTTP status the request answers with: 409 when other objects stand in the way
   (`colors.builtin_readonly`, `colors.in_use`, `colors.builtin_missing`,
   `colors.builtin_conflict`), 404 when something
-  cannot be found or read (`colors.no_access`, `colors.unknown_operation`, as the kernel answers
+  cannot be found or read (`colors.no_access`, `colors.unreadable`, `colors.unknown_operation`, as the kernel answers
   an unknown operation), 422 for values that break a rule (every other validation error,
   `colors.config_scheme`, `colors.not_allowed`, `colors.format`), and 400, the kernel's default,
   for everything else: a definition that cannot be read or is too large (`colors.definition`,

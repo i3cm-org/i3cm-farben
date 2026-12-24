@@ -52,7 +52,7 @@
 //! - **`may`** answers `read` and `history` from the same rights, at the object's room; an
 //!   object the identity cannot read gives `false`. `delete` asks for the right on each explicit type
 //!   and not for `read`, as the kernel's. A right names an art or `*` (every art but
-//!   `backup`) and a type or `*`; a right on a supertype does not reach its subtypes here, so a
+//!   `backup`) and a type or `*`; `write` covers `read`; blocks are not modelled; a right on a supertype does not reach its subtypes here, so a
 //!   test names the explicit type. An object has one room: a second place, which the kernel
 //!   allows, is not modelled; a test that needs one writes the view's `rooms` itself.
 //! - **Modules.** `modules()` answers [`State::modules`] in the kernel's form
@@ -788,14 +788,14 @@ fn room_id(room: &str) -> String {
 }
 
 /// Whether `rights` grant `art` on the explicit type `ty` in `room`; the art `*` grants every art
-/// but `backup`, as in the kernel. A right acts at the root (not in a person's own room, which
+/// but `backup`, and `write` covers `read`, as in the kernel. A right acts at the root (not in a person's own room, which
 /// lies outside the tree), at the path of a room of the module, or at the room it names.
 fn may(rights: &[Right], art: &str, ty: &str, room: &str) -> bool {
     let personal = room.starts_with(PERSONAL);
     rights.iter().any(|r| {
         r.arts
             .iter()
-            .any(|a| a == art || (a == "*" && art != "backup"))
+            .any(|a| a == art || (a == "*" && art != "backup") || (a == "write" && art == "read"))
             && r.types.iter().any(|t| t == ty || t == "*")
             && ((r.room == "root" && !personal) || r.room == path_of(room) || r.room == room)
     })
