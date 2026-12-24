@@ -506,6 +506,7 @@ fn every_error_has_an_english_text_hint_and_status() {
     let expected = |id: &str| match id {
         "colors.builtin_readonly"
         | "colors.in_use"
+        | "colors.kind_fixed"
         | "colors.builtin_missing"
         | "colors.builtin_conflict" => 409,
         "colors.no_access" | "colors.unknown_operation" => 404,

@@ -35,6 +35,14 @@
 //! - **Schemes, phase `before`, on `delete`** (also a `detach` of a scheme type): an object with
 //!   `builtin: true`, or any scheme in `colors-builtin`, deleted by any account other than the
 //!   system account (`colors.builtin_readonly`, `field: "builtin"`).
+//!   A `detach` that leaves an object without a scheme type is also refused for every account while
+//!   the `colorScheme` of a configuration the system account reads names the object
+//!   (`colors.kind_fixed`, `field: "colorScheme"`, the configuration in `target` if the writer may
+//!   read it): the reference takes any object, so the kernel would leave it in place.
+//! - **Schemes, phase `transaction`, on `detach`.** The kernel runs it once per order, as the
+//!   system account, with the list of the schemes a type was taken off (in pages). A scheme that
+//!   changes its kind, one scheme type attached and the other detached, is refused for every account
+//!   (`colors.kind_fixed`, `field: "type"`, the scheme in `target`; [`kinds`]).
 //! - **Logos, phase `commit`, on `create`, `content` and `link` at the end `scheme`.** A logo
 //!   whose scheme lies in `colors-builtin` is refused for every account but the system account
 //!   (`colors.builtin_readonly`, `field: "builtin"`; built-in schemes carry no logo). Media type
@@ -63,6 +71,12 @@
 //! the kernel is the hook's answer. The errors are derived from the system account's view of the
 //! whole object: their places can name parts the writer's profile does not read (a place and a
 //! kind, never a value of them).
+//!
+//! The checks of phase `commit` stay there, although the kernel calls it deprecated. A hook of phase
+//! `transaction` would check less: it reads as the system account only, which reaches neither a
+//! scheme outside the module's rooms nor a logo without a scheme; its list names neither the end nor
+//! the target of a link; and it leaves out an object that carried another module's settings type at
+//! any time in the order.
 
 use colors_logic::definition::read_stored;
 use colors_logic::rules::{MAX_LOGO, validate_logo, validate_room};
@@ -79,19 +93,68 @@ pub const LOGO: &str = "colors:Logo";
 /// The answer of a hook when the object passes.
 pub(crate) const PASSED: &str = "{}";
 
-/// The hook: `params` are the kernel's (`phase`, `on`, `type`, `id`, and `triggers` in phase
-/// `commit`). `type` is the type the manifest names in the hook.
+/// The hook: `params` are the kernel's (`phase`, `on`, `type`, `id`, `op` in phase `before` and
+/// `triggers` in phase `commit`; in phase `transaction` `type` and `changed`). `type` is the type the
+/// manifest names in the hook.
 pub fn validate<H: Host>(conn: &H, params: &Value) -> Result<String, String> {
     let text = |name: &str| params.get(name).and_then(Value::as_str);
+    if text("phase") == Some("transaction") {
+        if text("type") != Some(SCHEME) {
+            return Err(params_error("type"));
+        }
+        kinds(conn, params)?;
+        return Ok(PASSED.into());
+    }
     let id = text("id").ok_or_else(|| params_error("id"))?;
     match (text("type"), text("phase"), text("on")) {
         (Some(SCHEME | LOGO), Some("commit"), _) => commit(conn, id, params)?,
-        (Some(SCHEME), Some("before"), Some("delete")) => delete(conn, id)?,
+        (Some(SCHEME), Some("before"), Some("delete")) => delete(conn, id, params)?,
         (Some(SCHEME), Some("before"), _) => return Err(params_error("on")),
         (Some(SCHEME | LOGO), ..) => return Err(params_error("phase")),
         _ => return Err(params_error("type")),
     }
     Ok(PASSED.into())
+}
+
+/// `colors.kind_fixed` naming `field` and, where given, `target`.
+fn kind_fixed(field: &str, target: Option<&str>) -> String {
+    error("colors.kind_fixed", Some(field), target, Map::new())
+}
+
+/// One page of the schemes an order took a type off, on its end state: none of them changed its
+/// kind. `conn` is the system account's handle, as the kernel gives it to a hook of this phase.
+///
+/// The entry of an object names the types the order attached and detached, each once and without
+/// their sequence. A change of kind attaches one scheme type and detaches the other. The end state
+/// tells it from an order that attached a second scheme type and took it off again: there the first
+/// type is still shown. Where the system account sees neither type, the entry alone decides. An object
+/// that carried both types from before loses one without attaching the other. A scheme made in the
+/// same transaction is no exception: in a transaction of several orders a configuration can name it
+/// before it changes.
+fn kinds<H: Host>(conn: &H, params: &Value) -> Result<(), String> {
+    let bad = || params_error("changed");
+    let changed = params.get("changed").and_then(Value::as_array);
+    for entry in changed.ok_or_else(bad)? {
+        let id = entry.get("id").and_then(Value::as_str).ok_or_else(bad)?;
+        let has = |list: &str, value: &str| {
+            let items = entry.get(list).and_then(Value::as_array);
+            items.is_some_and(|l| l.iter().any(|x| x.as_str() == Some(value)))
+        };
+        let deleted = entry.get("deleted").and_then(Value::as_bool) == Some(true);
+        if deleted {
+            continue;
+        }
+        let [base, signal] = TYPES;
+        for (from, to) in [(base, signal), (signal, base)] {
+            if has("detached", from)
+                && has("attached", to)
+                && !get(conn, id)?.is_some_and(|v| carries(&v, from))
+            {
+                return Err(kind_fixed("type", Some(id)));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Whether an event of the order carries `value` under `name` (`type` or `on`): at the top level or
@@ -310,8 +373,9 @@ fn scheme<H: Host>(writer: &Writer<H>, view: &Value) -> Result<(), String> {
     colors_logic::validate(&scheme).map_err(|e| from_logic(&e))
 }
 
-/// Delete of a scheme, on the state before it.
-fn delete<H: Host>(conn: &H, id: &str) -> Result<(), String> {
+/// Delete of a scheme or `detach` of a scheme type (`op` of `params` tells which), on the state
+/// before it.
+fn delete<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
     let sys = conn.impersonate(CARRIER)?;
     let Some(view) = view_of(&sys, conn, id)? else {
         return Ok(());
@@ -326,6 +390,20 @@ fn delete<H: Host>(conn: &H, id: &str) -> Result<(), String> {
     let builtin_room = room(&sys, ROOM_BUILTIN)?;
     if lies_in(&sys, &view, &builtin_room)? && !writer.is_carrier() {
         return Err(readonly("builtin"));
+    }
+    let op = |name: &str| {
+        params
+            .pointer(&format!("/op/{name}"))
+            .and_then(Value::as_str)
+    };
+    if op("op") == Some("detach")
+        && scheme_types(&view).iter().all(|ty| op("type") == Some(ty))
+        && let Some(config) = reference(&view, "colorSchemeOf")
+    {
+        // the last scheme type of a default: `colorScheme` would go on naming what is no scheme
+        let config = config.as_str().ok_or_else(|| kernel_answer("get"))?;
+        let readable = matches!(get(conn, config), Ok(Some(_)));
+        return Err(kind_fixed("colorScheme", readable.then_some(config)));
     }
     Ok(())
 }

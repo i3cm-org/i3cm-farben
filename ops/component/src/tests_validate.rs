@@ -8,8 +8,8 @@ use colors_logic::{BaseScheme, Scheme, SignalScheme};
 use serde_json::{Value, json};
 
 use crate::fake::{
-    CARRIER, Fake, GUARDIAN, HookEntry, PERSON, READER, ROOM_BUILTIN, ROOM_CUSTOM, ROOM_OTHER,
-    base64_encode, manifest_hooks,
+    CARRIER, CHANGED_PAGE, Changed, Fake, GUARDIAN, HookEntry, OTHER_SETTINGS, PERSON, READER,
+    ROOM_BUILTIN, ROOM_CUSTOM, ROOM_OTHER, base64_encode, manifest_hooks, transaction_calls,
 };
 use crate::setup::{self, LINK_SUPERSEDES};
 
@@ -143,6 +143,7 @@ fn the_manifest_declares_the_hooks_of_validate() {
             h("colors:Scheme", "update", "commit", None),
             h("colors:Scheme", "link", "commit", Some("supersedes")),
             h("colors:Scheme", "delete", "before", None),
+            h("colors:Scheme", "detach", "transaction", None),
             h("colors:Logo", "create", "commit", None),
             h("colors:Logo", "content", "commit", None),
             h("colors:Logo", "link", "commit", Some("scheme")),
@@ -171,6 +172,18 @@ fn validate_refuses_parameters_of_another_hook() {
         (
             json!({ "phase": "commit", "on": "create", "type": "colors:Scheme" }),
             "id",
+        ),
+        (
+            json!({ "phase": "transaction", "type": "colors:Logo", "changed": [] }),
+            "type",
+        ),
+        (
+            json!({ "phase": "transaction", "type": "colors:Scheme", "id": "x" }),
+            "changed",
+        ),
+        (
+            json!({ "phase": "transaction", "type": "colors:Scheme", "changed": [{}] }),
+            "changed",
         ),
     ] {
         let e: Value =
@@ -780,6 +793,229 @@ fn a_stored_object_with_both_scheme_types_can_be_cleaned_up() {
         json!({ "op": "update", "id": a, "types": { "colors:Scheme": { "builtin": false } } });
     order(&f, PERSON, json!([unmark, off])).unwrap();
     assert_eq!(f.store().objects[&a].types(), ["colors:BaseScheme"]);
+}
+
+// the kind of a scheme
+
+const BASE: &str = "colors:BaseScheme";
+const SIGNAL: &str = "colors:SignalScheme";
+
+fn attach_values(id: &str, scheme: &Scheme) -> Value {
+    let (ty, attrs) = setup::attributes(scheme);
+    json!({ "op": "attach", "id": id, "type": ty, "values": attrs })
+}
+
+fn detach(id: &str, ty: &str) -> Value {
+    json!({ "op": "detach", "id": id, "type": ty })
+}
+
+/// One scheme type attached and the other detached: refused in both directions, for every account,
+/// in every room, the scheme in `target`.
+#[test]
+fn a_scheme_keeps_its_kind() {
+    let f = tenant();
+    for who in [PERSON, GUARDIAN, CARRIER] {
+        for (from, to, first, then) in [
+            (BASE, SIGNAL, base("k", |_| {}), signal("k", |_| {})),
+            (SIGNAL, BASE, signal("k", |_| {}), base("k", |_| {})),
+        ] {
+            let made = order(&f, CARRIER, json!([create("a", &first, ROOM_CUSTOM)]));
+            made.unwrap();
+            let a = id(&f, ROOM_CUSTOM, "k");
+            let ops = json!([attach_values(&a, &then), detach(&a, from)]);
+            let e = refused(&f, who, ops, "colors.kind_fixed", "type");
+            assert_eq!(e["status"], 409);
+            assert_eq!(e["params"]["target"], json!(a));
+            assert_eq!(e["params"]["hook"], "colors:validate");
+            // attached and taken off again: the kind is the one it had
+            let ops = json!([attach_values(&a, &then), detach(&a, to)]);
+            order(&f, who, ops).unwrap();
+            assert_eq!(f.store().objects[&a].types(), [from]);
+            // changed and deleted in one order: nothing is left to check
+            let gone = json!({ "op": "delete", "id": a });
+            let ops = json!([attach_values(&a, &then), detach(&a, from), gone]);
+            order(&f, who, ops).unwrap();
+        }
+    }
+    // a scheme made in the same order as well: over the orders of an explicit transaction the kernel
+    // gives one list, and a configuration can name the new scheme in between
+    let ops = json!([
+        create("a", &base("new", |_| {}), ROOM_CUSTOM),
+        attach_values("a", &signal("new", |_| {})),
+        detach("a", BASE),
+    ]);
+    refused(&f, PERSON, ops, "colors.kind_fixed", "type");
+}
+
+/// The hook of phase `transaction` reads as the system account. Where that sees no scheme (a room
+/// outside the module's), the list alone decides, and refuses.
+#[test]
+fn the_kind_is_kept_where_the_system_account_cannot_read() {
+    let f = tenant();
+    let ops = json!([create("a", &base("far", |_| {}), ROOM_OTHER)]);
+    order(&f, GUARDIAN, ops).unwrap();
+    let a = id(&f, ROOM_OTHER, "far");
+    let ops = json!([attach_values(&a, &signal("far", |_| {})), detach(&a, BASE)]);
+    refused(&f, GUARDIAN, ops, "colors.kind_fixed", "type");
+}
+
+/// A known limit: an object that carried another module's settings type at any time in the order is
+/// missing in the kernel's list. Only an account that may write such a type on a scheme gets there.
+#[test]
+fn a_foreign_settings_type_takes_a_scheme_off_the_list() {
+    let (f, a) = with_scheme();
+    let foreign = json!({ "op": "attach", "id": a, "type": OTHER_SETTINGS, "values": {} });
+    let ops = json!([
+        foreign,
+        attach_signal(&a),
+        detach(&a, BASE),
+        detach(&a, OTHER_SETTINGS)
+    ]);
+    order(&f, PERSON, ops.clone()).unwrap_err();
+    order(&f, GUARDIAN, ops).unwrap();
+    assert_eq!(f.store().objects[&a].types(), [SIGNAL]);
+}
+
+/// More than one page of schemes in an order: the last one, on the second page, is checked too.
+#[test]
+fn every_page_of_the_list_is_checked() {
+    let f = tenant();
+    let n = CHANGED_PAGE + 1;
+    let ops: Vec<Value> = (0..n)
+        .map(|i| {
+            let mut op = create(&format!("s{i}"), &base("k", |_| {}), ROOM_CUSTOM);
+            for name in ["key", "family"] {
+                op["types"][BASE][name] = json!(format!("k-{i}"));
+            }
+            op
+        })
+        .collect();
+    order(&f, PERSON, json!(ops)).unwrap();
+    let mut ids: Vec<String> = (0..n)
+        .map(|i| id(&f, ROOM_CUSTOM, &format!("k-{i}")))
+        .collect();
+    ids.sort();
+    let turn = |last: &str| {
+        let mut ops = Vec::new();
+        for x in &ids {
+            let mut attach = attach_signal(x);
+            for name in ["key", "family"] {
+                attach["values"][name] = f.store().objects[x].attrs[name].clone();
+            }
+            ops.push(attach);
+            let gone = if *x == ids[n - 1] { last } else { SIGNAL };
+            ops.push(detach(x, gone));
+        }
+        json!(ops)
+    };
+    order(&f, PERSON, turn(SIGNAL)).unwrap();
+    let e = refused(&f, PERSON, turn(BASE), "colors.kind_fixed", "type");
+    assert_eq!(e["params"]["target"], json!(ids[n - 1]));
+}
+
+/// The list as the kernel gives it: which objects a hook gets, and what an entry says.
+#[test]
+fn the_fake_lists_changes_as_the_kernel() {
+    let hook = |ty: &str, on: &str| HookEntry {
+        ty: ty.into(),
+        on: on.into(),
+        phase: "transaction".into(),
+        op: "x".into(),
+        end: None,
+    };
+    let set = |l: &[&str]| l.iter().map(|x| x.to_string()).collect();
+    let mut changes = std::collections::BTreeMap::new();
+    let one = Changed {
+        types: set(&[BASE, SIGNAL]),
+        kinds: ["attach", "detach"].into(),
+        attached: set(&[SIGNAL]),
+        detached: set(&[BASE]),
+        by: set(&[PERSON]),
+        deleted: false,
+    };
+    let two = Changed {
+        types: set(&["colors:Logo"]),
+        kinds: ["create", "delete"].into(),
+        by: set(&[CARRIER, PERSON]),
+        deleted: true,
+        ..Changed::default()
+    };
+    let mut three = one.clone();
+    three.types.insert(OTHER_SETTINGS.into());
+    changes.insert("1".to_string(), one);
+    changes.insert("2".to_string(), two);
+    changes.insert("3".to_string(), three);
+    let first = json!({
+        "id": "1", "kinds": ["attach", "detach"], "deleted": false, "by": PERSON,
+        "attached": [SIGNAL], "detached": [BASE],
+    });
+    let second = json!({
+        "id": "2", "kinds": ["create", "delete"], "deleted": true, "by": [CARRIER, PERSON],
+    });
+    let page = |ty: &str, changed: Value| json!({ "phase": "transaction", "type": ty, "changed": changed, "page": 0, "pages": 1 });
+    // by type name; an object with two types is in the list of each
+    for (ty, on, want) in [
+        ("colors:Scheme", "", Some(&first)),
+        ("colors:Scheme", "detach", Some(&first)),
+        ("colors:Scheme", "create,attach", Some(&first)),
+        ("colors:Scheme", "create", None),
+        (BASE, "", Some(&first)),
+        (SIGNAL, "", Some(&first)),
+        ("colors:Logo", "delete", Some(&second)),
+    ] {
+        let calls = transaction_calls(&[hook(ty, on)], &changes);
+        let want: Vec<(String, Value)> = want
+            .map(|e| ("x".to_string(), page(ty, json!([e]))))
+            .into_iter()
+            .collect();
+        assert_eq!(calls, want, "{ty} {on}");
+    }
+    // nothing of the order remains for the next one
+    let (f, a) = with_scheme();
+    order(&f, PERSON, json!([attach_signal(&a), detach(&a, SIGNAL)])).unwrap();
+    assert!(f.store().changes.is_empty());
+}
+
+/// A change of a logo is a change of its scheme: a new version of the scheme, and no run of the
+/// scheme's own checks. The scheme a logo leaves and the one it goes to both get one.
+#[test]
+fn a_change_of_a_logo_gives_its_scheme_a_version() {
+    let (f, a) = with_scheme();
+    order(
+        &f,
+        PERSON,
+        json!([create("b", &base("other", |_| {}), ROOM_CUSTOM)]),
+    )
+    .unwrap();
+    let b = id(&f, ROOM_CUSTOM, "other");
+    let version = |x: &str| f.store().objects[x].version;
+    // an invalid value stored earlier does not stop a change of the logo
+    let mut s = f.state.borrow_mut();
+    let o = s.store.objects.get_mut(&a).unwrap();
+    o.attrs.insert("title".into(), json!(""));
+    drop(s);
+    let mut before = version(&a);
+    let mut rises = |what: &str, ops: Value| {
+        order(&f, GUARDIAN, ops).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let now = version(&a);
+        assert!(now > before, "{what}");
+        before = now;
+    };
+    rises("new logo", logo_ops(&a, "image/png", &png(64)));
+    let l = logos(&f)[0].clone();
+    let content = json!({
+        "op": "content", "id": l, "mediaType": "image/png", "base64": base64_encode(&png(65)),
+    });
+    rises("content", json!([content]));
+    let b_before = version(&b);
+    let away = json!({ "op": "unlink", "id": l, "end": "scheme", "target": a });
+    let to = json!({ "op": "link", "reference": LINK_LOGO, "from": l, "to": b });
+    rises("moved", json!([away, to]));
+    assert!(version(&b) > b_before);
+    let (a_before, b_before) = (version(&a), version(&b));
+    order(&f, PERSON, json!([{ "op": "delete", "id": l }])).unwrap();
+    assert_eq!(version(&a), a_before, "no longer its logo");
+    assert!(version(&b) > b_before);
 }
 
 /// The hook before a delete runs for the scheme types: deleting the object and taking the scheme

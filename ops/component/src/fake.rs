@@ -65,6 +65,10 @@
 //!   `reference.unknown_end` for an end its type does not have, and `offset` and `limit` (1 to 500)
 //!   count the links before the unreadable ones are left out, so a page can be short or empty
 //!   with more to come. The links of an end come in the order they were made.
+//! - **A change of a part is a change of its whole** (kernel 0.13): creating a logo's link, changing,
+//!   deleting or unlinking the logo gives its scheme a new version, unless it is frozen, and the kind
+//!   `part`. Hooks of other phases do not run on the scheme for it. Write locks are not modelled.
+//! - **Deleting an object** ends the links to it, and the objects that held them get a version.
 //! - **Parts inherit rights.** A `colors:Logo` (`@partOf @inheritsRights`) may be read by whoever
 //!   may read the scheme it belongs to, as the kernel lets a part take the rights of its whole.
 //! - **Personal rooms and settings.** Each person ([`is_person`]) has a room of their own
@@ -118,8 +122,13 @@
 //!   refused with `module.read_only`, reason `hook`); its calls are logged in
 //!   [`State::hook_calls`], apart from the operation's own. A refusing hook aborts the order, with
 //!   `params.hook` added as the kernel adds it. A write left out at a frozen object in a lifecycle
-//!   order runs no hook. With [`State::held`] an order that would run a hook is refused with
-//!   `module.upgrade_pending`, every other order goes on. A view names `created_by`: the identity of the order that created the
+//!   order runs no hook. Phase `transaction` runs after phase `commit`, once per hook with the list of
+//!   the objects the order changed ([`transaction_calls`]), as the module's first carrier, on the end
+//!   state with what the order froze: the kinds of change, the types attached and detached, and in
+//!   `by` the identities that wrote, a carrier's handle as the carrier. An object that carried another
+//!   module's settings type at any time in the order is left out, as in the kernel. With
+//!   [`State::held`] an order that would run a hook is refused with `module.upgrade_pending`, every
+//!   other order goes on. A view names `created_by`: the identity of the order that created the
 //!   object, the system account for objects put in directly.
 //! - **Content.** An order writes content with `{"op": "content", "id", "mediaType", "filename"?,
 //!   "base64"}` (the kernel's inline form; tickets are not modelled), with `write` on the object
@@ -347,6 +356,22 @@ pub type Event = (
     Option<(String, String, String)>,
 );
 
+/// What the open order did to one object, as the kernel records it for hooks of phase `transaction`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Changed {
+    /// the types it carried before or after a change
+    pub types: BTreeSet<String>,
+    pub kinds: BTreeSet<&'static str>,
+    pub deleted: bool,
+    pub attached: BTreeSet<String>,
+    pub detached: BTreeSet<String>,
+    /// the identities that wrote
+    pub by: BTreeSet<String>,
+}
+
+/// Objects per call of a hook of phase `transaction` (the kernel's `PAGE`).
+pub const CHANGED_PAGE: usize = 100;
+
 /// What the order calls change; copied for each call and kept only on success.
 #[derive(Clone, Default)]
 pub struct Store {
@@ -362,6 +387,8 @@ pub struct Store {
     detached: BTreeSet<String>,
     /// events of the open order for hooks of phase `commit`
     pub events: Vec<Event>,
+    /// what the open order changed, for hooks of phase `transaction`
+    pub changes: BTreeMap<String, Changed>,
 }
 
 #[derive(Default)]
@@ -405,8 +432,8 @@ pub struct State {
     pub hook_calls: Vec<Call>,
 }
 
-/// A hook of the manifest on a type: type, event, phase, operation, and for `link` and `unlink` the
-/// end.
+/// A hook of the manifest on a type: type, event (in phase `transaction` its kinds of change,
+/// separated by commas, `""` for all), phase, operation, and for `link` and `unlink` the end.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HookEntry {
     pub ty: String,
@@ -437,10 +464,16 @@ pub fn manifest_hooks() -> Vec<HookEntry> {
     section
         .lines()
         .filter_map(|l| {
+            let phase = string_in(l, "phase").unwrap_or_else(|| "after".into());
+            let on = match string_in(l, "on") {
+                Some(on) => on,
+                None if phase == "transaction" => list_in(l, "on").join(","),
+                None => return None,
+            };
             Some(HookEntry {
                 ty: string_in(l, "type")?,
-                on: string_in(l, "on")?,
-                phase: string_in(l, "phase").unwrap_or_else(|| "after".into()),
+                on,
+                phase,
                 op: string_in(l, "op")?,
                 end: string_in(l, "end"),
             })
@@ -456,6 +489,51 @@ pub fn hooks_for(on: &str, phase: &str, types: &[String], end: Option<&str>) -> 
         .filter(|h| h.on == on && h.phase == phase && h.end.as_deref() == end)
         .filter(|h| types.iter().any(|t| is_a(t, &h.ty)) && !foreign_settings(types))
         .collect()
+}
+
+/// The calls of the hooks `hooks` of phase `transaction` for the changes of an order: operation and
+/// parameters. As the kernel's `run_transaction_hooks`: by type name, one call per page of
+/// [`CHANGED_PAGE`] objects; an object counts by every type it carried in the order.
+pub fn transaction_calls(
+    hooks: &[HookEntry],
+    changes: &BTreeMap<String, Changed>,
+) -> Vec<(String, Value)> {
+    let mut hooks: Vec<&HookEntry> = hooks.iter().filter(|h| h.phase == "transaction").collect();
+    hooks.sort_by(|a, b| a.ty.cmp(&b.ty));
+    let mut out = Vec::new();
+    for h in hooks {
+        let list: Vec<Value> = changes
+            .iter()
+            .filter(|(_, c)| {
+                let types: Vec<String> = c.types.iter().cloned().collect();
+                let wanted = h.on.is_empty() || h.on.split(',').any(|k| c.kinds.contains(k));
+                types.iter().any(|t| is_a(t, &h.ty)) && !foreign_settings(&types) && wanted
+            })
+            .map(|(id, c)| {
+                let mut v = json!({ "id": id, "kinds": c.kinds, "deleted": c.deleted });
+                if !c.attached.is_empty() {
+                    v["attached"] = json!(c.attached);
+                }
+                if !c.detached.is_empty() {
+                    v["detached"] = json!(c.detached);
+                }
+                v["by"] = match c.by.len() {
+                    1 => json!(c.by.first()),
+                    _ => json!(c.by),
+                };
+                v
+            })
+            .collect();
+        let pages = list.len().div_ceil(CHANGED_PAGE);
+        for (page, changed) in list.chunks(CHANGED_PAGE).enumerate() {
+            let params = json!({
+                "phase": "transaction", "type": h.ty, "changed": changed,
+                "page": page, "pages": pages,
+            });
+            out.push((h.op.clone(), params));
+        }
+    }
+    out
 }
 
 /// Whether an object of `types` holds settings of another module: hooks of this module do not run on
@@ -1404,6 +1482,39 @@ impl Store {
         Ok(())
     }
 
+    /// Records what an operation of `who` did to object `id`, which carries `types` before or after.
+    fn note(&mut self, id: &str, types: Vec<String>, kind: &'static str, who: &str) {
+        let c = self.changes.entry(id.into()).or_default();
+        c.types.extend(types);
+        c.kinds.insert(kind);
+        c.by.insert(who.into());
+        c.deleted |= kind == "delete";
+    }
+
+    /// The wholes of object `id`: the scheme a logo is linked to (one level, no scheme is a part).
+    fn wholes(&self, id: &str) -> Vec<String> {
+        let links = self.objects.get(id).map(|o| &o.links);
+        links
+            .and_then(|l| l.get("colors:Logo.scheme"))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// A part of `wholes` changed: each gets the kind `part` and, unless frozen, a new version.
+    fn part_changed(&mut self, wholes: &[String], who: &str) {
+        let txn = self.txn;
+        for w in wholes {
+            let Some(o) = self.objects.get_mut(w) else {
+                continue;
+            };
+            if !o.frozen {
+                o.version = txn;
+            }
+            let types = o.types();
+            self.note(w, types, "part", who);
+        }
+    }
+
     /// The checks the kernel runs at the end of an order, over the objects the order wrote
     /// (`txn`): unique keys per room, required references and cardinalities.
     fn check_end(&self, txn: u64) -> Result<(), String> {
@@ -1584,6 +1695,14 @@ impl Fake {
         Ok(())
     }
 
+    /// The hooks of phase `transaction`, after those of phase `commit`, as the module's first carrier.
+    fn transaction_hooks(&self, store: &Store) -> Result<(), String> {
+        for (op, params) in transaction_calls(&manifest_hooks(), &store.changes) {
+            self.run_hook(CARRIER, &op, params)?;
+        }
+        Ok(())
+    }
+
     /// Puts an object into the tenant directly, without hooks or checks.
     pub fn put(&self, ty: &str, room: &str, attrs: Value, frozen: bool) -> String {
         let mut s = self.state.borrow_mut();
@@ -1672,11 +1791,14 @@ impl Fake {
             if self.state.borrow().hooks {
                 // the hooks read the end state of the open order
                 self.state.borrow_mut().open = Some(store.clone());
-                let r = self.commit_hooks(&self.me, &store);
+                let r = self
+                    .commit_hooks(&self.me, &store)
+                    .and_then(|()| self.transaction_hooks(&store));
                 self.state.borrow_mut().open = None;
                 r?;
             }
             store.events.clear();
+            store.changes.clear();
             store.check_end(store.txn)?;
             store.created.clear();
             store.detached.clear();
@@ -1803,6 +1925,7 @@ impl Fake {
                     let id = s.new_id();
                     s.events
                         .push((id.clone(), "create".into(), o.types(), None));
+                    s.note(&id, o.types(), "create", &self.me);
                     s.objects.insert(id.clone(), o);
                     s.created.insert(id.clone());
                     s.one_config()?;
@@ -1840,6 +1963,11 @@ impl Fake {
                     o.set(&ty, values);
                     o.version = txn;
                     s.one_config()?;
+                    let types = s.objects[&id].types();
+                    s.note(&id, types, "attach", &self.me);
+                    let c = s.changes.get_mut(&id).expect("noted");
+                    c.attached.insert(ty.clone());
+                    s.part_changed(&s.wholes(&id), &self.me);
                     // the attached type alone, as the kernel's create event of an attach
                     s.events.push((id.clone(), "create".into(), vec![ty], None));
                     written.push(id);
@@ -1868,6 +1996,11 @@ impl Fake {
                     let o = s.objects.get_mut(&id).expect("object");
                     o.drop_type(&ty);
                     o.version = txn;
+                    // with the type taken off
+                    s.note(&id, types, "detach", &self.me);
+                    let c = s.changes.get_mut(&id).expect("noted");
+                    c.detached.insert(ty);
+                    s.part_changed(&s.wholes(&id), &self.me);
                     s.detached.insert(id);
                 }
                 "link" => {
@@ -1932,6 +2065,9 @@ impl Fake {
                     let other_end = target_end(name).unwrap_or_default().to_string();
                     let at_from = Some((holder_end, to.clone(), name.into()));
                     let at_to = Some((other_end, from.clone(), name.into()));
+                    s.note(&from, from_types.clone(), "link", &self.me);
+                    s.note(&to, to_types.clone(), "link", &self.me);
+                    s.part_changed(&s.wholes(&from), &self.me);
                     s.events.push((from, "link".into(), from_types, at_from));
                     s.events.push((to, "link".into(), to_types, at_to));
                 }
@@ -1973,11 +2109,16 @@ impl Fake {
                         continue;
                     }
                     let to_types = s.objects[&to].types();
+                    // the whole a logo leaves counts too
+                    let wholes = s.wholes(&id);
                     let o = s.objects.get_mut(&id).expect("object");
                     o.links.get_mut(name).expect("links").remove(at);
                     o.version = txn;
                     let at_from = Some((end.to_string(), to.clone(), name.into()));
                     let at_to = Some((target_end.to_string(), id.clone(), name.into()));
+                    s.note(&id, from_types.clone(), "unlink", &self.me);
+                    s.note(&to, to_types.clone(), "unlink", &self.me);
+                    s.part_changed(&wholes, &self.me);
                     s.events.push((id, "unlink".into(), from_types, at_from));
                     s.events.push((to, "unlink".into(), to_types, at_to));
                 }
@@ -2027,6 +2168,8 @@ impl Fake {
                         o.set(ty, v);
                     }
                     o.version = txn;
+                    s.note(&id, types.clone(), "update", &self.me);
+                    s.part_changed(&s.wholes(&id), &self.me);
                     s.events.push((id.clone(), "update".into(), types, None));
                     written.push(id);
                 }
@@ -2043,10 +2186,17 @@ impl Fake {
                         continue;
                     }
                     s.config_deleted |= types.iter().any(|t| t == "colors:Config");
+                    s.note(&id, types, "delete", &self.me);
+                    s.part_changed(&s.wholes(&id), &self.me);
                     s.objects.remove(&id);
+                    // the objects that pointed to it get a version
                     for o in s.objects.values_mut() {
                         for ts in o.links.values_mut() {
+                            let n = ts.len();
                             ts.retain(|t| *t != id);
+                            if ts.len() < n && !o.frozen {
+                                o.version = txn;
+                            }
                         }
                     }
                 }
@@ -2076,6 +2226,8 @@ impl Fake {
                     o.content = Some((stored_media_type(mt), data));
                     o.version = txn;
                     let types = o.types();
+                    s.note(&id, types.clone(), "content", &self.me);
+                    s.part_changed(&s.wholes(&id), &self.me);
                     s.events.push((id.clone(), "content".into(), types, None));
                 }
                 "freeze" => {
@@ -2097,6 +2249,8 @@ impl Fake {
             {
                 o.frozen = true;
                 o.version = txn;
+                let types = o.types();
+                s.note(&id, types, "freeze", &self.me);
             }
         }
         let conflicts = s.conflicts(&written, &rights);

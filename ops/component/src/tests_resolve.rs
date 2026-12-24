@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use crate::fake::{
     AGENT, CARRIER, Fake, GUARDIAN, OUTSIDER, PERSON, READER, REFS_PER_END, ROOM_BUILTIN,
-    ROOM_CUSTOM, ROOM_OTHER, Right, personal_room,
+    ROOM_CUSTOM, ROOM_OTHER, Right, base64_encode, personal_room,
 };
 use crate::host::Host;
 use crate::read;
@@ -974,6 +974,44 @@ fn the_etag_changes_exactly_with_what_the_result_depends_on() {
     let signal = builtin_id(&f, "signal-standard-2");
     touch(&f, &signal, |_| {});
     changed("signal scheme");
+}
+
+/// Changing and deleting a logo through orders changes the `etag`: that of the scheme's own logo, which
+/// also gives the scheme a new version, and that of the default's logo shown with a scheme without
+/// one, where neither resolved scheme changes and the logo's own entry in the stamp counts.
+#[test]
+fn a_changed_or_deleted_logo_changes_the_etag() {
+    for of_default in [false, true] {
+        let f = tenant();
+        let chosen = custom(&f, "office", "chosen");
+        allow(&f, &chosen);
+        settings(&f, READER, json!({}), Some(&chosen));
+        let default = custom(&f, "standard", "default");
+        set_links(&f, &config(&f), LINK_COLOR_SCHEME, &[&default]);
+        let whole = if of_default { &default } else { &chosen };
+        let l = logo(&f, whole);
+        let write = |op: Value| {
+            let h = f.as_(PERSON);
+            h.end(h.order(&json!([op]).to_string())).unwrap();
+        };
+        let mut last = ok(&f, READER, json!({}));
+        assert_eq!(last["base"]["id"], json!(chosen));
+        assert_eq!(last["logo"]["id"], json!(l));
+        let png = base64_encode(&colors_logic::rules::PNG_SIGNATURE);
+        let content = json!({ "op": "content", "id": l, "mediaType": "image/png", "base64": png });
+        for op in [content, json!({ "op": "delete", "id": l })] {
+            let version = f.store().objects[whole].version;
+            write(op.clone());
+            assert!(f.store().objects[whole].version > version, "{op}");
+            let out = ok(&f, READER, json!({ "etag": last["etag"] }));
+            assert!(out.get("unchanged").is_none(), "{op}");
+            assert_ne!(out["etag"], last["etag"], "{op}");
+            assert_eq!(out["base"] == last["base"], of_default, "{op}");
+            assert_eq!(out["signal"], last["signal"]);
+            last = out;
+        }
+        assert_eq!(last["logo"], Value::Null);
+    }
 }
 
 /// Every part of the stamp changes the `etag`, the module's version and `calc` included.
