@@ -419,6 +419,34 @@ fn an_attached_configuration_is_checked_as_a_new_one() {
     refused(&f, GUARDIAN, json!([off]), "colorScheme", None);
 }
 
+/// The configuration of another module that becomes the module's own brings a `colorScheme` no event of
+/// the order names: it counts as new, like every other reference.
+#[test]
+fn an_attached_configuration_brings_no_broken_scheme() {
+    let f = tenant();
+    let old = config(&f);
+    f.state.borrow_mut().store.objects.remove(&old);
+    let other = f.put(OTHER_CONFIG, ROOM_OTHER, json!({}), false);
+    let own = copy(&f, "office", "own", ROOM_CUSTOM);
+    passes(&f, GUARDIAN, json!([link(LINK_COLOR_SCHEME, &other, &own)]));
+    let length = f.store().objects[&own].attrs["length"].clone();
+    break_scheme(&f, &own, "length", json!(3));
+    let sig = builtin(&f, "signal-standard-2");
+    let attach = json!({ "op": "attach", "id": other, "type": "colors:Config", "values": {} });
+    let ops = json!([attach, link(LINK_SIGNAL, &other, &sig)]);
+    let e = unusable(
+        &f,
+        GUARDIAN,
+        ops.clone(),
+        "colorScheme",
+        &own,
+        "colors.length",
+    );
+    assert_eq!(e["params"]["applied"], Value::Null);
+    break_scheme(&f, &own, "length", length);
+    passes(&f, GUARDIAN, ops);
+}
+
 /// `unlink` by the id of the link runs the hook like `unlink` by the end.
 #[test]
 fn a_link_ended_by_its_id_is_checked() {
@@ -618,7 +646,8 @@ fn a_built_in_scheme_is_checked_as_its_newest_edition() {
     break_scheme(&f, &std1, "length", length);
     break_scheme(&f, &std2, "length", json!(3));
     assert!(crate::run(&f.as_(READER), "resolve", "{}").is_err());
-    unusable(
+    // the answer names the edition at fault beside the one chosen
+    let e = unusable(
         &f,
         READER,
         choose(&f, &s, &std1),
@@ -626,8 +655,21 @@ fn a_built_in_scheme_is_checked_as_its_newest_edition() {
         &std1,
         "colors.length",
     );
+    assert_eq!(e["params"]["applied"], std2);
     set_config(&f, LINK_ALLOWED, &[]);
-    unusable(&f, ADMIN, allow, "allowed[0]", &std1, "colors.length");
+    let e = unusable(
+        &f,
+        ADMIN,
+        allow.clone(),
+        "allowed[0]",
+        &std1,
+        "colors.length",
+    );
+    assert_eq!(e["params"]["applied"], std2);
+    // also one that does not read as a scheme of this version
+    break_scheme(&f, &std2, "format", json!(99));
+    let e = unusable(&f, ADMIN, allow, "allowed[0]", &std1, "colors.format");
+    assert_eq!(e["params"]["applied"], std2);
 }
 
 /// `setup` never fails for a built-in scheme `resolve` cannot use: a tenant without a configuration gets
@@ -690,8 +732,8 @@ fn a_person_chooses_no_broken_scheme() {
     assert_eq!(resolved(&f, READER), duet);
 }
 
-/// Who may not read the scheme is told the reference and the id the order named, nothing about what is
-/// stored. An error that is not about the scheme stays as it is.
+/// Who may not read the values of the scheme, or only a part of them, is told the reference and the id the
+/// order named, nothing about what is stored. An error that is not about the scheme stays as it is.
 #[test]
 fn a_refusal_names_the_cause_only_to_who_reads_the_scheme() {
     use crate::{choice::usable, read::stored};
@@ -705,10 +747,21 @@ fn a_refusal_names_the_cause_only_to_who_reads_the_scheme() {
     };
     let told = json!({ "field": "scheme", "target": own });
     assert_eq!(refusal(OUTSIDER), told);
+    let reads = |types: &[&str]| {
+        let right = Right::new(&["read"], types, ROOM_OTHER);
+        f.state.borrow_mut().extra_rights = vec![(OUTSIDER.into(), right)];
+    };
+    for part in ["colors:Scheme", "colors:BaseScheme"] {
+        reads(&[part]);
+        assert!(f.as_(OUTSIDER).get(&own).is_ok());
+        assert_eq!(refusal(OUTSIDER), told, "{part}");
+    }
     let mut all = told;
     all["cause"] = json!("colors.length");
     all["place"] = json!("length");
     assert_eq!(refusal(GUARDIAN), all);
+    reads(&["colors:Scheme", "colors:BaseScheme"]);
+    assert_eq!(refusal(OUTSIDER), all);
     let down = json!({ "error_id": "store.unavailable" }).to_string();
     let e = usable(&f.as_(GUARDIAN), "scheme", &own, Err(down.clone()));
     assert_eq!(e, Err(down));

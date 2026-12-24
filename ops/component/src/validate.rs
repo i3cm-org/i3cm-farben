@@ -212,7 +212,7 @@ pub(crate) fn has_event(params: &Value, name: &str, value: &str) -> bool {
 }
 
 /// Whether `is` holds for an event of the order.
-fn has(params: &Value, is: impl Fn(&Value) -> bool) -> bool {
+pub(crate) fn has(params: &Value, is: impl Fn(&Value) -> bool) -> bool {
     is(params)
         || params
             .get("triggers")
@@ -277,7 +277,7 @@ pub(crate) fn carries(view: &Value, ty: &str) -> bool {
 }
 
 /// The types of the parts a view shows.
-fn part_types(view: &Value) -> impl Iterator<Item = &str> {
+pub(crate) fn part_types(view: &Value) -> impl Iterator<Item = &str> {
     let parts = view.get("parts").and_then(Value::as_array);
     let parts = parts.into_iter().flatten();
     parts.filter_map(|p| p.get("type").and_then(Value::as_str))
@@ -285,7 +285,7 @@ fn part_types(view: &Value) -> impl Iterator<Item = &str> {
 
 /// Whether a view shows the part `colors:Scheme`, which holds the marks of a built-in scheme. Its
 /// reader sees every scheme type of the object as well.
-fn shows_scheme(view: &Value) -> bool {
+pub(crate) fn shows_scheme(view: &Value) -> bool {
     part_types(view).any(|t| t == SCHEME)
 }
 

@@ -25,7 +25,9 @@
 //! A scheme an order newly names is also one `resolve` can compute with ([`usable`]): what `resolve` would
 //! take for it, the newest edition for a built-in one, is read and validated by the same code, and
 //! refused as `colors.scheme_unusable` otherwise. A reference that was there before is never looked at that
-//! way, so a configuration with a broken scheme can be changed and put right step by step. The orders of
+//! way, so a configuration with a broken scheme can be changed and put right step by step. An object that
+//! becomes the module's configuration in the order brings only new ones, also a `colorScheme` it had as the
+//! configuration of another module. The orders of
 //! the system account are not checked either: `setup` names built-in schemes only, and a module held for
 //! one of them would help nobody.
 //!
@@ -59,10 +61,12 @@ use serde_json::{Map, Value, json};
 
 use crate::error::{error, from_logic, kernel_answer};
 use crate::host::Host;
-use crate::read::{Editions, Stored, from_view, frozen, params_error, parse, room};
+use crate::read::{Editions, Stored, from_view, frozen, params_error, parse, room, scheme_type};
 use crate::resolve::{ALLOWED, Tenant, config_of, error_id, find_allowed};
 use crate::setup::{CARRIER, CONFIG, PAGE, ROOM_BUILTIN};
-use crate::validate::{PASSED, at_end, carries, changes, get, has_event};
+use crate::validate::{
+    PASSED, at_end, carries, changes, get, has, has_event, part_types, shows_scheme,
+};
 
 /// The kernel's type every module's configuration extends.
 pub const MODULE_CONFIG: &str = "base:ModuleConfig";
@@ -241,33 +245,38 @@ fn added(params: &Value, end: &str) -> Vec<String> {
 
 /// `Ok` when `resolve` can compute with `applied`, the scheme it takes for `target`: it reads as a
 /// scheme and holds the rules every computation asks for first. Otherwise `colors.scheme_unusable`:
-/// `field` is the reference and `target` the scheme the order names. Only a writer who reads the scheme
-/// is told more, the error (`cause`) and its place in the scheme (`place`), never a value. An error that is
-/// not about the scheme stays as it is.
+/// `field` is the reference and `target` the scheme the order names. Only a writer who reads the values
+/// of the scheme at fault is told more: the error (`cause`), its place in the scheme (`place`), never a
+/// value, and in `applied` that scheme where it is not `target` but the newest edition of its family. An
+/// error that is not about the scheme stays as it is.
 pub(crate) fn usable<H: Host>(
     conn: &H,
     field: &str,
     target: &str,
     applied: Result<Stored, String>,
 ) -> Result<(), String> {
-    let (cause, place) = match applied {
+    let (at_fault, cause, place) = match applied {
         Ok(s) => match colors_logic::validate(&s.scheme) {
             Ok(()) => return Ok(()),
-            Err(e) => (e.error.to_string(), e.field),
+            Err(e) => (s.id, e.error.to_string(), e.field),
         },
         Err(e) => {
             let id = error_id(&e);
             let v: Value = serde_json::from_str(&e).unwrap_or_default();
-            let of_scheme = v.pointer("/params/target").is_some();
-            if id != "colors.format" && !(id == "colors.kernel_answer" && of_scheme) {
+            let text = |p: &str| v.pointer(p).and_then(Value::as_str).map(str::to_string);
+            // both name the scheme they are about; without one the error is not about a scheme
+            let of_scheme = matches!(id.as_str(), "colors.format" | "colors.kernel_answer");
+            let Some(at_fault) = text("/params/target").filter(|_| of_scheme) else {
                 return Err(e);
-            }
-            let place = v.pointer("/params/field").and_then(Value::as_str);
-            (id, place.map(str::to_string))
+            };
+            (at_fault, id, text("/params/field"))
         }
     };
     let mut p = Map::new();
-    if matches!(get(conn, target), Ok(Some(_))) {
+    if matches!(get(conn, &at_fault), Ok(Some(v)) if shows_values(&v)) {
+        if at_fault != target {
+            p.insert("applied".into(), json!(at_fault));
+        }
         p.insert("cause".into(), json!(cause));
         if let Some(place) = place {
             p.insert("place".into(), json!(place));
@@ -279,6 +288,11 @@ pub(crate) fn usable<H: Host>(
         Some(target),
         p,
     ))
+}
+
+/// Whether a view shows every value of a scheme: the part all schemes share and that of its kind.
+fn shows_values(view: &Value) -> bool {
+    shows_scheme(view) && scheme_type(view).is_some_and(|ty| part_types(view).any(|t| t == ty))
 }
 
 /// The configuration of this module on the end state of the order; `reader` is the handle that
@@ -311,9 +325,22 @@ fn own_config<H: Host>(
     or_linked(&mut choice.contrast_scheme, "contrastScheme");
     // both kinds as lists of ids: `allowed` can be long, and one query answers for many entries
     let ends = [COLOR_SCHEME, ALLOWED, "contrastScheme", "signal"];
+    // an object that became the configuration in this order (`create`, also for an attached type) may
+    // have had a `colorScheme` before, which no event names: all it names is new
+    let created = has(params, |e| {
+        let is = |name: &str, value: &str| e.get(name).and_then(Value::as_str) == Some(value);
+        is("type", CONFIG) && is("on", "create")
+    });
+    let newly = |end: &str| match end {
+        _ if !created => added(params, end),
+        COLOR_SCHEME => choice.color_scheme.iter().cloned().collect(),
+        ALLOWED => choice.allowed.clone(),
+        "contrastScheme" => choice.contrast_scheme.iter().cloned().collect(),
+        _ => choice.signal.iter().cloned().collect(),
+    };
     let new: Vec<(&str, String)> = ends
         .into_iter()
-        .flat_map(|end| added(params, end).into_iter().map(move |x| (end, x)))
+        .flat_map(|end| newly(end).into_iter().map(move |x| (end, x)))
         .collect();
     let base = schemes_of(sys, BASE_SCHEME, &new)?;
     let signal = schemes_of(sys, SIGNAL_SCHEME, &new)?;

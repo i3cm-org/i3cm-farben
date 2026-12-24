@@ -77,7 +77,7 @@ export const pages: PageDef[] = [
  * account first (with the order's handle where that account cannot read), and compares both
  * identities to tell who writes. `checkChoice` runs only as a hook too, and reads the
  * configurations and the schemes they name as the module's own account, and the settings of a person
- * as that person. `setup` runs
+ * as that person; it also checks the values of a scheme newly named or chosen. `setup` runs
  * only as the lifecycle hook, as the module's own account. */
 export const operations: OperationDef[] = [
   { name: "resolve", dataSource: true, impersonates: ["system"] },
@@ -101,8 +101,9 @@ export const operations: OperationDef[] = [
  * configuration it created, or linked or unlinked, names schemes of the right kind; the hook on
  * `base:ModuleConfig` holds for the configurations of all modules, so also for `colorScheme` of
  * `colors:Config`. At the end of an order that linked a scheme in a person's settings it checks that
- * the person may choose it; changing the other settings or ending the link runs no hook, so nothing
- * stands in the way of either. Both run once more in phase `transaction`, as the module's own account
+ * the person may choose it. A scheme an order newly names in the module's own configuration or in a
+ * person's settings also has to be one `resolve` can compute with; `setup` is exempt. Changing the
+ * other settings or ending the link runs no hook, so nothing stands in the way of either. Both run once more in phase `transaction`, as the module's own account
  * on the state a transaction ends with, because an explicit transaction spans several requests and
  * other orders end between them: `validate` for a scheme that lost a type, `checkChoice` for a link at
  * the module's own configuration only (the kernel names no end in this phase, so on

@@ -667,12 +667,20 @@ own configuration it runs once more at the end of a transaction. A refusal is
 its family, reads it with the same code and applies the rules every computation begins with, the same as
 `validate`. An older edition can therefore always be chosen while the newest holds. Otherwise the order is
 refused with `colors.scheme_unusable`: repair the scheme first ([`check`](#check) names what is wrong) or choose
-another one.
+another one. `target` is always the scheme the order named. If the fault lies in the newest edition of its
+family instead, `applied` names that one: run `check` on it. `applied`, `cause` and `place` are given only to a
+writer who may read all values of the scheme at fault, the part `colors:Scheme` and the part of its kind
+(`colors:BaseScheme` or `colors:SignalScheme`).
 
 - **What was there before is not checked.** A configuration that names a broken scheme can be changed at
   every other reference, and each broken scheme can be ended or replaced alone, in any order. A link the order
   ends first and makes again counts as an old one in a configuration, so a client may save a list as a whole.
-  Naming the same scheme at a second reference is a new choice.
+  Naming the same scheme at a second reference is a new choice. In a person's settings a link ended and made
+  again in one order is a new choice too, so a broken scheme chosen earlier is refused then
+  ([below](#the-choice-of-a-person)).
+- **A configuration that is new is checked at every reference.** This includes an object that was the
+  configuration of another module and gets `colors:Config` attached: the `colorScheme` it already had counts as
+  newly named.
 - **`setup` is not checked.** It names built-in schemes only, and an upgrade never fails for this reason.
 
 **Who reads.** The hook reads the configuration and the schemes as the module's system account (a
@@ -693,9 +701,10 @@ query each for the ids of the base schemes and the signal schemes, per 500 schem
 builds the full view of every scheme for these queries, so the cost grows with all schemes of the
 tenant, not with the choice: nothing to notice up to some hundred schemes, and a matter of the
 order's time limit with several thousand. The values of newly named schemes cost no further read, however many
-there are: these queries have answered them already. Only if a built-in one is among them, the room, the list of
-built-in schemes and one `may` per edition looked at are added, once per run, and the newest edition where
-another one was named. A refusal reads the scheme once more, as the writer. With more than 100 entries in `allowed` the rest is read as
+there are: these queries have answered them already. A frozen one among them, also one
+the tenant froze, adds the room, once per run; a built-in one also the list of built-in schemes, one `may` per
+edition looked at, and the newest edition where another one was named. A refusal reads the scheme at fault once
+more, as the writer. With more than 100 entries in `allowed` the rest is read as
 in `resolve` ([long lists](#long-lists-of-allowed-schemes)). For another module's configuration
 three: the identity, the configuration and the scheme. An order that adds a link to the module's own
 configuration reads it and its `colorScheme` once more at the end of the transaction: two.
@@ -895,7 +904,7 @@ Check results never block a save ([decision 0008](../decisions/0008-checks-are-l
 |---|---|
 | `colors.config_scheme` | the tenant's `colorScheme` is empty or not a base scheme; an entry of `allowed` or `contrastScheme` that is not a base scheme; a `signal` that is empty or not a signal scheme. `field` names the reference (`allowed[<i>]` with the index of the entry), `target` the object of the wrong kind where there is one, also one the system account cannot read. For the configuration of another module: a `colorScheme` that is not a base scheme. At the end of a transaction, only for the module's own configuration and also when the system account can no longer read the scheme it names, `field` is `colorScheme` and `object` the configuration, without `target` |
 | `colors.not_allowed` | a person's new `scheme` is neither the default that applies nor allowed. `field` is `scheme`, `target` the default scheme if the person may read it |
-| `colors.scheme_unusable` | a scheme newly named in the module's own configuration, or newly chosen by a person, [breaks a rule or does not read as a scheme](#new-choices-and-their-values), so `resolve` would fail with it. `field` names the reference (`allowed[<i>]`, `scheme`), `target` the scheme the order named. A writer who may read the scheme also gets `cause`, the error `resolve` would give, and `place`, the field in the scheme, where there is one; never a value |
+| `colors.scheme_unusable` | a scheme newly named in the module's own configuration, or newly chosen by a person, [breaks a rule or does not read as a scheme](#new-choices-and-their-values), so `resolve` would fail with it. `field` names the reference (`allowed[<i>]`, `scheme`), `target` the scheme the order named. A writer who may read all values of the scheme at fault also gets `cause`, the error `resolve` would give, `place`, the field in the scheme, where there is one, and `applied`, the scheme at fault, where that is the newest edition of the family and not `target`; never a value |
 
 A link of `signal`, `contrastScheme` or `allowed` to a scheme of the wrong kind never reaches the
 hook: the kernel refuses it first with `reference.wrong_type` (400, without `field`). There the hook
@@ -910,7 +919,7 @@ The data-source operations reject:
 
 | Error | Operation | When |
 |---|---|---|
-| `colors.format` | `resolve`, `check`, `preview`, `validate`, `checkChoice` (a person's choice) | a scheme whose `format` is newer than the module, or below 1; every format from 1 up to the module's current one is valid (see [upgrades](../operator/README.md#what-an-upgrade-brings-in-detail)). `check` reads `format` before any other attribute of the stored scheme |
+| `colors.format` | `resolve`, `check`, `preview`, `validate`, `checkChoice` (a person's choice) | a scheme whose `format` is newer than the module, or below 1; `target` names the scheme when it is a stored one read by the module; every format from 1 up to the module's current one is valid (see [upgrades](../operator/README.md#what-an-upgrade-brings-in-detail)). `check` reads `format` before any other attribute of the stored scheme |
 | `colors.definition` | `preview`, `validate` | the definition cannot be read: not a JSON object, a missing `type` or other missing or unknown field, or a value of the wrong kind; `field` names the place ([`preview`](#preview)). From `validate` with `field: "type"`: the stored object is a base scheme and a signal scheme at once |
 | `colors.too_large` | `check`, `preview` | `definition` above 64 KiB (bytes of the UTF-8 text as the module receives it), more than 200 entries in a given `modules`, or a module name in it longer than 64 characters (Unicode characters, not bytes; the field names the entry) |
 | `colors.no_access` | `resolve`, `check`, `preview`, `checkChoice` (a person's choice) | `resolve` and `checkChoice`: the module's own account can read neither a configured scheme nor a built-in edition of `standard` (or `signal-standard`): the built-in schemes were moved out of `colors-builtin` or hidden ([operation](../operator/README.md#if-resolve-answers-colorsno_access)); no `field`. `check` and `preview` of a signal scheme without `base`: the caller can read no base scheme to check it on (neither the tenant's default nor a built-in `standard`); `field` is `base`, and the hint says that naming a readable base scheme there helps |

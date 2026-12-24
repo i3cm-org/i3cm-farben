@@ -304,7 +304,6 @@ Remedy for all of it: upgrade the kernel to 0.13.0-alpha.2 or later.
   - An account that holds `delete` but not `read` on `colors:Scheme` can no longer delete a scheme outside the
     module's two rooms, nor change one there or attach a scheme type (`colors.unreadable`)
     without reading it ([what a writer without `read` is told](../developer/operations.md#what-a-writer-without-read-is-told)).
-
   - A scheme `resolve` cannot compute with can no longer be chosen, for the tenant or by a person
     (`colors.scheme_unusable`, [new choices](../developer/operations.md#new-choices-and-their-values)). Choices
     stored earlier stay as they are and hinder no other change; the upgrade does not look at them. If `resolve`
