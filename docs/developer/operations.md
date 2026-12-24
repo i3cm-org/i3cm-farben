@@ -551,7 +551,10 @@ first.
   not told from an empty one: `colorScheme` and `signal` are then refused as missing, an entry of
   `allowed` or `contrastScheme` passes. `resolve` ignores such a scheme.
 - A hidden scheme (`hide`) is one the system account cannot read, in the module's own configuration
-  and in any other: linking it is refused, a reference from before counts as above.
+  and in any other: linking it is refused. A reference from before counts as above in the
+  module's own configuration; in another module's it looks empty and passes.
+- A configuration that neither the system account nor the writer can read passes unchecked, for
+  example one in a park room, created by an account that holds `create` there but not `read`.
 - An order that links a scheme and deletes the same scheme is refused, although the link is gone at
   its end: end the link in the order, or leave it out.
 - Moving a scheme or a configuration (`move`, `place`, `remove`) runs no hook.
