@@ -1042,7 +1042,8 @@ fn a_writer_who_reads_the_scheme_is_told_its_kind() {
 
 /// Deleting a built-in scheme: who reads it gets `colors.builtin_readonly`; who can neither read nor
 /// delete it gets the kernel's answer, the same as for an id that names nothing, and the hook none.
-/// Neither the right to delete nor a scheme that is not frozen opens a way around the hook.
+/// Neither the right to delete nor a scheme that is not frozen opens a way around the hook. The kernel
+/// deletes frozen objects too: the hook alone protects them.
 #[test]
 fn deleting_an_unreadable_built_in_scheme_is_refused_and_told_nothing() {
     let f = tenant();
@@ -1082,6 +1083,79 @@ fn deleting_an_unreadable_built_in_scheme_is_refused_and_told_nothing() {
     unseen(&f, &a, delete(&a));
     blind(&f, &["delete"], ROOM_CUSTOM);
     order(&f, OUTSIDER, delete(&a)).unwrap();
+    // without the hook a frozen edition is gone
+    f.state.borrow_mut().hooks = false;
+    order(&f, GUARDIAN, delete(&std1)).unwrap();
+    assert!(f.store().by_key(ROOM_BUILTIN, "standard-1").is_none());
+}
+
+/// A scheme moved to a room where neither the system account nor the writer reads it: the hook cannot
+/// tell a built-in one, so the right to delete there is not enough. What the same order created is
+/// its writer's own.
+#[test]
+fn a_scheme_out_of_reach_for_both_is_not_deleted() {
+    let f = tenant();
+    let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+    {
+        let mut s = f.state.borrow_mut();
+        s.store.objects.get_mut(&std1).unwrap().room = ROOM_OTHER.into();
+    }
+    let delete = json!([{ "op": "delete", "id": std1 }]);
+    // without the right the kernel answers, as for an unknown id
+    let theirs = unseen(&f, &std1, delete.clone());
+    assert!(!theirs.contains("hook"), "{theirs}");
+    blind(&f, &["create", "delete"], ROOM_OTHER);
+    let ours = unseen(&f, &std1, delete.clone());
+    assert!(ours.contains("colors:validate"), "{ours}");
+    // who reads it is told why
+    refused(&f, GUARDIAN, delete, "colors.builtin_readonly", "builtin");
+    let ops = json!([create("b", &base("own", |_| {}), ROOM_OTHER), { "op": "delete", "id": "b" }]);
+    order(&f, OUTSIDER, ops).unwrap();
+}
+
+/// The key of a deleted scheme is free: for a new scheme, also in the order that deletes the old one,
+/// and for a scheme that was frozen.
+#[test]
+fn the_key_of_a_deleted_scheme_is_free() {
+    let f = tenant();
+    let new = |name: &str| create(name, &base("ours", |_| {}), ROOM_CUSTOM);
+    order(&f, PERSON, json!([new("a")])).unwrap();
+    let first = id(&f, ROOM_CUSTOM, "ours");
+    let e = order(&f, PERSON, json!([new("b")])).unwrap_err();
+    assert_eq!(e["error_id"], "integrity.not_unique");
+    order(&f, PERSON, json!([{ "op": "delete", "id": first }])).unwrap();
+    order(&f, PERSON, json!([new("b")])).unwrap();
+    let second = id(&f, ROOM_CUSTOM, "ours");
+    assert_ne!(second, first);
+    f.state
+        .borrow_mut()
+        .store
+        .objects
+        .get_mut(&second)
+        .unwrap()
+        .frozen = true;
+    let swap = json!([{ "op": "delete", "id": second }, new("c")]);
+    order(&f, PERSON, swap).unwrap();
+    assert_ne!(id(&f, ROOM_CUSTOM, "ours"), second);
+}
+
+/// A logo of a frozen scheme goes only with the scheme.
+#[test]
+fn a_logo_of_a_frozen_scheme_is_not_deleted_alone() {
+    let (f, a) = with_scheme();
+    order(&f, PERSON, logo_ops(&a, "image/png", &png(64))).unwrap();
+    let logo = logos(&f)[0].clone();
+    let freeze = |on: bool| {
+        let mut s = f.state.borrow_mut();
+        s.store.objects.get_mut(&a).unwrap().frozen = on;
+    };
+    freeze(true);
+    let delete = json!([{ "op": "delete", "id": logo }]);
+    let e = order(&f, PERSON, delete.clone()).unwrap_err();
+    assert_eq!(e["error_id"], "object.frozen");
+    assert_eq!(e["params"]["id"], json!(a));
+    freeze(false);
+    order(&f, PERSON, delete).unwrap();
 }
 
 /// An object stored with both types: the kernel refuses to attach one it has; one taken off does

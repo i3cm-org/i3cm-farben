@@ -366,21 +366,32 @@ fn an_ended_default_is_asked_for_with_the_next_change() {
 }
 
 #[test]
-fn a_configuration_deleted_in_the_same_order_passes() {
+fn a_deleted_configuration_makes_room_for_a_new_one() {
     let f = tenant();
     let c = config(&f);
     let std1 = builtin(&f, "standard-1");
     let ops = json!([unlink(&c, "colorScheme", &std1), { "op": "delete", "id": c }]);
     passes(&f, GUARDIAN, ops);
-    // the kernel keeps its place taken: no new one, whatever it names
+    // a new one is checked as any other
     let sig = builtin(&f, "signal-standard-2");
     let ops = json!([
         { "op": "create", "ref": "c", "room": ROOM_CUSTOM, "types": { "colors:Config": {} } },
         link(LINK_COLOR_SCHEME, "c", &std1),
         link(LINK_SIGNAL, "c", &sig),
     ]);
-    let e = order(&f, GUARDIAN, ops).unwrap_err();
+    let bare = json!([ops[0], ops[2]]);
+    refused(&f, GUARDIAN, bare, "colorScheme", None);
+    passes(&f, GUARDIAN, ops.clone());
+    let new = config(&f);
+    assert_ne!(new, c);
+    // a second live one is still refused, unless the same order deletes the first
+    let e = order(&f, GUARDIAN, ops.clone()).unwrap_err();
     assert_eq!(e["error_id"], "config.exists");
+    let mut swap = ops.as_array().unwrap().clone();
+    swap.insert(0, json!({ "op": "delete", "id": new }));
+    passes(&f, GUARDIAN, json!(swap));
+    assert_eq!(f.store().ids_of("colors:Config").len(), 1);
+    assert_ne!(config(&f), new);
 }
 
 /// `colors:Config` attached to an object that has another type already: an event `create` of that

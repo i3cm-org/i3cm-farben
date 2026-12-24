@@ -17,7 +17,8 @@
 //!   objects the operation wrote, `@uniqueIn("room")` of `key` (`integrity.not_unique`), required
 //!   references and cardinalities (`integrity.violated`, every one of them in `params.violations` as
 //!   the kernel lists them), and only then is the order kept. A second
-//!   live `colors:Config` is refused at once (`config.exists`). Each `order` call answers
+//!   live `colors:Config` is refused at once (`config.exists`); a deleted one leaves its place to a
+//!   new one, and a deleted scheme its `key`, also in the order that deletes it. Each `order` call answers
 //!   `conflicts`: keys its objects share with another object in their room now.
 //! - **Data sources only read.** With [`State::read_only`] (an operation marked `dataSource`)
 //!   `order` is refused with `module.read_only`, which aborts the order.
@@ -42,7 +43,8 @@
 //!   `object.not_found` for both.
 //! - **Frozen objects.** A write to one is left out and counted (`frozen_skipped`) in a lifecycle
 //!   order, as the kernel does for `activate` and `upgrade`, and refused with `object.frozen`
-//!   otherwise.
+//!   otherwise. Deleting is no such write (kernel 0.13.0-alpha.2): a frozen object is deleted like any
+//!   other, and only a part of a frozen whole (a logo) is not deleted on its own.
 //! - **Queries** take `{"equals": {…}}` (an array) and `{"where": "<attr> = <value>", "after",
 //!   "limit"}` (a page `{"items", "next"}`, `next` set when the page is full, as the kernel
 //!   pages by key).
@@ -79,7 +81,9 @@
 //!   `settings_for_code`: `{"module", "type", "id", "version", "values"}` with `id` null, `version` 0
 //!   and `values` `{}` before the person first wrote them, else the attributes of the settings as
 //!   stored (`mode` a string, `highContrast` a boolean; the reference `scheme` is no attribute and
-//!   not among them), read in the open order; `settings.not_person` (409) for an identity that is
+//!   not among them), read in the open order, and the same when another module's code made the call
+//!   (kernel 0.13.0-alpha.2: every module's code reads the settings of its own module, however it was
+//!   reached), so a nested call needs no model of its own; `settings.not_person` (409) for an identity that is
 //!   no person (the carrier after `impersonate`, the [`AGENT`]), `settings.not_requested` (409) with
 //!   [`State::not_requested`] (code outside a request of the person). `PUT /v1/settings/colors` is an
 //!   order of the person with one `create` or `update` of the settings; the link to the person it
@@ -119,7 +123,6 @@
 //!   attributes known here). A right on `base:ModuleConfig` reaches that part of every configuration:
 //!   who holds only it reads a view with that part alone, which still names the types of the object
 //!   and its references, as the kernel's; `query` finds an object only by a type its reader may read.
-//!   The place of a deleted `colors:Config` stays taken, as in kernel 0.12.8 (`config.exists`).
 //! - **Not modelled: `move`, `place` and `remove`** (no hook runs for them; a test sets the room of an
 //!   object itself), hiding (a test puts an object where the identity cannot read it), and the park
 //!   rooms of modules.
@@ -392,8 +395,6 @@ pub struct Store {
     pub frozen_skipped: u32,
     next: u64,
     txn: u64,
-    /// a `colors:Config` was deleted: the kernel (0.12.8) keeps its place taken
-    config_deleted: bool,
     /// objects the open order created: a link at one of them needs only `create`
     created: BTreeSet<String>,
     /// objects the open order took a type off
@@ -1482,11 +1483,10 @@ impl Store {
         Ok(false)
     }
 
-    /// One configuration per tenant, a deleted one counted: a unique index of the kernel's, so the operation that
+    /// One live configuration per tenant: a unique index of the kernel's, so the operation that
     /// writes a second one fails, before any hook of phase `commit`.
     fn one_config(&self) -> Result<(), String> {
-        let taken = usize::from(self.config_deleted);
-        if self.ids_of("colors:Config").len() + taken > 1 {
+        if self.ids_of("colors:Config").len() > 1 {
             return Err(kernel_error(
                 "config.exists",
                 409,
@@ -2333,10 +2333,14 @@ impl Fake {
                     if types.iter().any(|t| !s.can_as(&rights, "delete", &id, t)) {
                         return Err(hidden(&s, "delete", &id));
                     }
-                    if s.frozen(&id, lifecycle)? {
+                    // a frozen object may go, a part of a frozen whole only with its whole
+                    let mut kept = false;
+                    for whole in s.wholes(&id) {
+                        kept = kept || s.frozen(&whole, lifecycle)?;
+                    }
+                    if kept {
                         continue;
                     }
-                    s.config_deleted |= types.iter().any(|t| t == "colors:Config");
                     s.note(&id, types, "delete", &self.me);
                     s.part_changed(&s.wholes(&id), &self.me);
                     s.objects.remove(&id);
@@ -2652,8 +2656,8 @@ impl Host for Fake {
         if s.not_requested {
             return Err(kernel_error("settings.not_requested", 409, json!({})));
         }
-        // the kernel reads the entry with the handle's rights, which nested calls may have
-        // narrowed so far that it refuses the person's own object
+        // the kernel reads the entry with the handle's rights, which always reach the person's own
+        // settings of this module; a failure stands for a fault
         if let Some(e) = s.failures.get("person_settings") {
             return Err(e.clone());
         }

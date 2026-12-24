@@ -90,10 +90,13 @@ Who reads what, in this order:
    `settings.not_requested`): for them the tenant's default applies, and `mode` is `system`.
    `person: false` skips this step. The chosen `scheme` is a reference, which the settings view
    names only when the person may read the scheme: a person who may not (or no longer) read it,
-   for example after losing `colors:reader`, has no choice, and the default applies. A settings
-   object the kernel refuses to show holds no choice either; `mode` and `highContrast` still count.
-   If the kernel refuses the caller's own settings altogether, `resolve` answers as for a caller
-   without settings.
+   for example after losing `colors:reader`, has no choice, and the default applies. The settings
+   count in the same way when another module's code calls `resolve` in a request of the person
+   (`call-data`, a hook): from kernel 0.13.0-alpha.2 on, the kernel gives each module the person's
+   settings of that module there too. If it refuses a person their own settings all the same,
+   `resolve` fails with `colors.kernel_answer` (`params.function`: `person-settings` or `get`)
+   and does not answer with the default, which would look like the person's choice. A caller that
+   does not need the settings passes `person: false`.
 2. **Schemes named in `base` and `signal`**, with the caller's access: a scheme the caller may not
    read gives the kernel's `object.not_found`. A named scheme is used as it is, also an older
    edition of a built-in scheme: naming a scheme asks for exactly that one, while the newest
@@ -405,8 +408,8 @@ side. An object that carries both scheme types at the end of the order is refuse
 (`colors.definition`, `field: "type"`, after the checks for `colors.builtin_readonly` and before
 the values), because `check` and `resolve` cannot read it; one stored earlier is put right by
 detaching one of the two types or deleting it (with `builtin: true` only by an update that takes the
-mark off and the detach in one order; a frozen one cannot be put right,
-[operation](../operator/README.md#an-object-that-is-a-base-scheme-and-a-signal-scheme)). A view
+mark off and the detach in one order; a frozen one can only be deleted, and with `builtin: true` not
+even that, [operation](../operator/README.md#an-object-that-is-a-base-scheme-and-a-signal-scheme)). A view
 names only the types its reader may read: where an event names a side the system account's view does not show, the hook's handle is
 asked for it.
 
@@ -574,7 +577,12 @@ see. The hook therefore asks for `read`:
 - **Deleting a built-in scheme** gives `colors.builtin_readonly` to a writer who reads it. A writer
   who may neither read nor delete it gets the kernel's own `object.not_found`, as for an unknown id.
   A writer who may delete but not read it gets `object.not_found` from the hook, which its
-  `params.hook` shows; so does any writer who cannot read it if the scheme is not frozen.
+  `params.hook` shows. Freezing is no second protection here: from 0.13.0-alpha.2 on the kernel deletes
+  frozen objects too, so this hook alone keeps built-in schemes from an account that holds `delete`.
+- **Deleting a scheme that neither the writer nor the system account can read** (moved to a room
+  outside the module's, for example) is answered the same way: the hook cannot tell whether it is a
+  built-in one, so the right to delete it is not enough; the writer needs `read` as well. An object the
+  same order created is exempt.
 - A writer who reads the object only through another type it carries gets the module's answer and so
   learns the scheme type. That takes no right of this module: `read` on the other type, which may come
   from another module's profile, is enough.
@@ -855,7 +863,7 @@ The component itself rejects:
 |---|---|
 | `colors.unknown_operation` | an operation name the module does not have (`params.op`; `params.operations` lists the operations a request may call: `resolve`, `check`, `preview` and `clone`). The kernel refuses an operation the manifest does not declare itself, so this error means the manifest and the component disagree |
 | `colors.lifecycle_event` | `setup` called for another event than `activate` or `upgrade` (`field: "on"`); the kernel runs it only as the lifecycle hook |
-| `colors.kernel_answer` | `resolve`, `check`, `preview`, `clone`, `setup`, `validate`, `checkChoice`: an answer of the kernel without the form the module expects (`params.function`: `rooms`, `query`, `get`, `ends`, `modules`, `person-settings` or `order`), also an object with `builtin: true` in `colors-builtin` without a readable `key`, `family` or `edition`, a stored scheme whose attributes do not read as a scheme (its id in `target`), and a list from `modules()` beyond the limits of a given `modules` |
+| `colors.kernel_answer` | `resolve`, `check`, `preview`, `clone`, `setup`, `validate`, `checkChoice`: an answer of the kernel without the form the module expects (`params.function`: `rooms`, `query`, `get`, `ends`, `modules`, `person-settings` or `order`), in `resolve` also a refusal of the person's own settings, also an object with `builtin: true` in `colors-builtin` without a readable `key`, `family` or `edition`, a stored scheme whose attributes do not read as a scheme (its id in `target`), and a list from `modules()` beyond the limits of a given `modules` |
 | `colors.builtin_conflict` | `setup` found built-in editions that contradict each other: two with the same key, two with the same family and edition, or one whose key is not `<family>-<edition>` (`params.key`, `params.id`). It writes nothing rather than create a second object ([`setup`](#setup)) |
 | `colors.builtin_missing` | `setup` would have to create the tenant's configuration, but for one of its references no built-in scheme of the family lives in `colors-builtin` (`field`: `colorScheme`, `allowed`, `signal` or `contrastScheme`; `params.family`), because an object that is no edition holds the key of the edition ([`setup`](#setup)) |
 
@@ -979,7 +987,7 @@ It does the following:
 
 - **Fresh tenant:** for each [built-in family](types.md#built-in-schemes) it creates only the newest edition the package carries, with an empty `supersedes`, and freezes it. Earlier editions are not created there. A fresh tenant thus holds seven built-in objects.
 - **New edition of a built-in scheme in an existing tenant:** creates the newest edition of the package as a new object. Its `key` names the new edition, it shares the `family`, and `supersedes` points to the newest edition the tenant had. The previous edition stays; editions in between are not created ([decision 0018](../decisions/0018-families-and-editions.md)).
-- **Tenant configuration:** if none exists, it creates one with these defaults:
+- **Tenant configuration:** if none exists, also because it was deleted (from kernel 0.13.0-alpha.2 on; earlier kernels kept the place of a deleted one taken), it creates one with these defaults:
   - default scheme: the newest edition of `standard` in the tenant,
   - allowed alternatives: the newest editions of `office` and `contrast`,
   - signal scheme: the newest edition of `signal-standard`,

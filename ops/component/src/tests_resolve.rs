@@ -726,10 +726,10 @@ fn the_default_for_the_logo_never_fails_the_call() {
     );
 }
 
-/// A settings object `get` refuses holds no choice: the default applies, mode and high contrast
-/// still count.
+/// A settings object `person_settings` names and `get` refuses: the choice cannot be told, and the
+/// call fails rather than show the default.
 #[test]
-fn a_refused_settings_object_holds_no_choice() {
+fn a_refused_settings_object_fails_the_call() {
     let f = tenant();
     let office = builtin_id(&f, "office-1");
     let s = settings(&f, READER, json!({ "mode": "dark" }), Some(&office));
@@ -737,14 +737,11 @@ fn a_refused_settings_object_holds_no_choice() {
         format!("get {s}"),
         json!({ "error_id": "object.not_found", "status": 404 }).to_string(),
     );
-    let out = ok(&f, READER, json!({}));
-    names(
-        &f,
-        &out,
-        &builtin_id(&f, "standard-1"),
-        &builtin_id(&f, "signal-standard-2"),
-    );
-    assert_eq!(out["mode"], "dark");
+    let e = run(&f, READER, json!({})).unwrap_err();
+    assert_eq!(e["error_id"], "colors.kernel_answer");
+    assert_eq!(e["params"]["function"], "get");
+    // without the settings the call does not depend on them
+    ok(&f, READER, json!({ "person": false }));
 }
 
 /// A person who may not read the scheme chosen (the profile `colors:reader` lost) has no choice:
@@ -781,10 +778,11 @@ fn person_false_and_the_etag() {
     assert!(out.get("unchanged").is_none());
 }
 
-/// The kernel refuses the caller's own settings (`object.*`, as in some nested calls): the call
-/// answers as for a caller without settings. Other errors stay errors.
+/// The kernel refuses a person's own settings (`object.*`): the call fails rather than show the
+/// default in place of the choice. Other errors pass through; only a caller who is no person, or code
+/// outside a request, has no settings.
 #[test]
-fn refused_settings_count_as_none() {
+fn refused_settings_do_not_hide_the_choice() {
     let f = tenant();
     let office = builtin_id(&f, "office-1");
     settings(
@@ -797,13 +795,11 @@ fn refused_settings_count_as_none() {
         "person_settings".into(),
         json!({ "error_id": "object.not_found", "status": 404 }).to_string(),
     );
-    let out = ok(&f, READER, json!({}));
-    names(
-        &f,
-        &out,
-        &builtin_id(&f, "standard-1"),
-        &builtin_id(&f, "signal-standard-2"),
-    );
+    let e = run(&f, READER, json!({})).unwrap_err();
+    assert_eq!(e["error_id"], "colors.kernel_answer");
+    assert_eq!(e["params"]["function"], "person-settings");
+    ok(&f, READER, json!({ "person": false }));
+    let out = ok(&f, AGENT, json!({}));
     assert_eq!(out["mode"], "system");
     let other = json!({ "error_id": "store.unavailable", "status": 503 }).to_string();
     f.state
@@ -812,6 +808,39 @@ fn refused_settings_count_as_none() {
         .insert("person_settings".into(), other);
     let e = run(&f, READER, json!({})).unwrap_err();
     assert_eq!(e["error_id"], "store.unavailable");
+    f.state.borrow_mut().failures.clear();
+    let out = ok(&f, READER, json!({}));
+    assert_eq!(out["mode"], "dark");
+    f.state.borrow_mut().not_requested = true;
+    let out = ok(&f, READER, json!({}));
+    assert_eq!(out["mode"], "system");
+}
+
+/// The configuration is deleted: the newest `standard` and `signal-standard` apply, and nothing else
+/// can be chosen, until there is a configuration again.
+#[test]
+fn without_the_deleted_configuration_the_built_in_defaults_apply() {
+    let f = tenant();
+    let office = builtin_id(&f, "office-1");
+    settings(&f, READER, json!({ "mode": "dark" }), Some(&office));
+    assert_eq!(ok(&f, READER, json!({}))["base"]["id"], json!(office));
+    let h = f.as_(GUARDIAN);
+    let delete = json!([{ "op": "delete", "id": config(&f) }]);
+    h.end(h.order(&delete.to_string())).unwrap();
+    let out = ok(&f, READER, json!({}));
+    names(
+        &f,
+        &out,
+        &builtin_id(&f, "standard-1"),
+        &builtin_id(&f, "signal-standard-2"),
+    );
+    // `setup` of the next version makes one with the defaults, and the choice counts again
+    f.state.borrow_mut().lifecycle = true;
+    let upgrade = json!({ "on": "upgrade", "module": "colors", "from": "0.14.1", "to": "0.15.0" });
+    f.end(setup::setup(&f, &upgrade, colors_logic::builtin()))
+        .unwrap();
+    quiet(&f);
+    assert_eq!(ok(&f, READER, json!({}))["base"]["id"], json!(office));
 }
 
 /// The path for an `allowed` longer than a view: each scheme is read once there too.

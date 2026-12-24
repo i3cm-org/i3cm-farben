@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 
 use crate::error;
 use crate::fake::{
-    CARRIER, Call, Fake, Obj, PERSON, REFERENCES, ROOM_BUILTIN, ROOM_CUSTOM, ROOM_OTHER, Right,
-    names_rooms, profile_rights,
+    CARRIER, Call, Fake, GUARDIAN, Obj, PERSON, REFERENCES, ROOM_BUILTIN, ROOM_CUSTOM, ROOM_OTHER,
+    Right, names_rooms, profile_rights,
 };
 use crate::host::Host;
 use crate::setup::{
@@ -762,6 +762,40 @@ fn a_missing_configuration_is_created_with_the_existing_schemes() {
     for (id, v) in &before {
         assert_eq!(obj(&f, id).version, *v, "{id} changed");
     }
+}
+
+/// The configuration is deleted by an order: a run for a new version makes one with the defaults and
+/// leaves the schemes alone; the next run writes nothing.
+#[test]
+fn a_deleted_configuration_is_created_again_by_the_next_run() {
+    let f = Fake::tenant(CARRIER);
+    run_setup(&f, "activate", &package()).unwrap();
+    let old = configs(&f)[0].clone();
+    f.state.borrow_mut().lifecycle = false;
+    let h = f.as_(GUARDIAN);
+    h.end(h.order(&json!([{ "op": "delete", "id": old }]).to_string()))
+        .unwrap();
+    assert!(configs(&f).is_empty());
+    f.state.borrow_mut().lifecycle = true;
+    let before = versions(&f);
+    assert_eq!(
+        run_setup(&f, "upgrade", &package()).unwrap(),
+        answer(&[], true)
+    );
+    let new = configs(&f);
+    assert_eq!(new.len(), 1);
+    assert_ne!(new[0], old);
+    assert_eq!(
+        links(&f, &new[0], LINK_COLOR_SCHEME),
+        [id(&f, ROOM_BUILTIN, "standard-1")]
+    );
+    for (id, v) in &before {
+        assert_eq!(obj(&f, id).version, *v, "{id} changed");
+    }
+    assert_eq!(
+        run_setup(&f, "upgrade", &package()).unwrap(),
+        answer(&[], false)
+    );
 }
 
 #[test]

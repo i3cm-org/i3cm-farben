@@ -84,16 +84,15 @@ succeeds. The error of a failed run is reported by the sync, in the log of the s
 of a successful run is not: the kernel (0.12.8) discards it. To see whether an edition was left out,
 look at the room `colors-builtin`: a scheme there with `builtin: false`, or created by another
 account than `colors:system`, is not the module's. Built-in schemes
-are frozen: they can be neither renamed nor deleted, by anyone, so no remedy below asks for that.
+can be neither renamed nor deleted by any account but the module's own, so no remedy below asks for
+that: the kernel keeps the data of a frozen object, and the module's hook refuses the delete.
 The usual causes:
 
 - **`config.exists`:** the tenant has a configuration of the module that the module's system
   account cannot see, because it was moved out of the room `colors` or hidden. `setup` then finds
   none, creates one, and the kernel refuses the second. Remedy: move the configuration back into
   the room `colors`, or make it visible to the module again; the next start completes the run.
-  Do not delete the configuration: the kernel 0.12.8 keeps the place of a deleted configuration
-  taken, so no new one can be created and the next upgrade of the module fails with this error,
-  without a remedy in the tenant. Change it instead.
+  Deleting it is the last resort: see [Deleting the configuration](#deleting-the-configuration).
 - **`colors.builtin_missing`:** the tenant has no configuration yet, and an object in
   `colors-builtin` that is no edition (not created by the module, or not frozen) holds the key of
   the only edition of a family the configuration needs (`params.family`). Only an account with
@@ -119,6 +118,24 @@ The usual causes:
 - **`colors.kernel_answer`:** a kernel older than the module requires, or a built-in scheme
   without its key, family or edition. Remedy: check the kernel version against `minKernel`,
   otherwise report it to the maintainers of the module with both versions.
+
+### Deleting the configuration
+
+From kernel 0.13.0-alpha.2 on, a deleted configuration makes room for a new one. **With an earlier
+kernel do not delete it:** its place stays taken, no new one can be created, and the next upgrade of the
+module fails with `config.exists`, without a remedy in the tenant. The kernel upgrade frees the
+places of configurations deleted before.
+
+Changing the configuration is still the better way, because deleting it loses the tenant's choice:
+
+- Until there is a new one, everyone gets the newest `standard` and `signal-standard`, and nobody can
+  choose another scheme. Choices people stored stay stored.
+- `setup` creates a new one with the factory defaults, not with the tenant's earlier choice, and only
+  when it runs again: at the next higher version of the module, not at the next start (unless the
+  module is held in the tenant because its last run failed).
+- To have one sooner, an account with `create` on `colors:Config` in the room `colors` (a tenant
+  administrator with `base:admin`) creates it in one order that also links `colorScheme` and
+  `signal`. The same order can delete the old one.
 
 ### If `colors` holds up other modules
 
@@ -148,7 +165,7 @@ there. If it carries `builtin: true`, the module still refuses that. First take 
 `edition` to 0 and `family` to the value of `key` in one update. That update is checked like any
 other, so wrong values in a hand-made object have to be put right in the same order; otherwise it is
 refused with the error of the first wrong value. A frozen object with `builtin: true` can be neither
-changed nor deleted; it stays in the other room, where it counts as no edition. Move only objects named under `foreign` or holding a key
+changed (the kernel refuses it) nor deleted (the module does); it stays in the other room, where it counts as no edition. Move only objects named under `foreign` or holding a key
 as described above, never an edition of the module.
 
 ### An object that is a base scheme and a signal scheme
@@ -158,8 +175,9 @@ save one since. `check` cannot read it and answers `colors.kernel_answer` with i
 and as the tenant's default it stops `resolve` the same way for everyone. Remedy: detach the type
 that is wrong (`{"op": "detach", "id": "<id>", "type": "colors:SignalScheme"}`), or choose another
 scheme in the configuration and delete the object. With `builtin: true` the module refuses both
-alone; set `builtin` to `false` and detach the type in one order. A frozen object can be neither
-changed nor deleted: choose another scheme in the configuration. While a configuration names the object
+alone; set `builtin` to `false` and detach the type in one order. A frozen object cannot be changed:
+choose another scheme in the configuration, then delete the object (from kernel 0.13.0-alpha.2 on; not
+with `builtin: true`, which the module refuses). While a configuration names the object
 as `colorScheme`, `colors:BaseScheme` cannot be detached (`colors.kind_fixed`): choose another scheme
 there first, or detach `colors:SignalScheme`. In a room other than `colors` and `colors-builtin` it
 cannot be detached either ([what has to stay readable](../developer/operations.md#what-has-to-stay-readable)):
@@ -169,7 +187,7 @@ move the object to `colors` first, in the same order if you like.
 
 `resolve` gives every account the colors of its scheme; it answers `colors.no_access` only when
 the module's own account can read neither a scheme the configuration names nor any built-in
-edition of `standard` or `signal-standard`. Built-in schemes cannot be deleted, so they were moved
+edition of `standard` or `signal-standard`. The module lets nobody delete built-in schemes, so they were moved
 out of the room `colors-builtin` or hidden, by an account with rights beyond the module's
 profiles. Remedy: move them back into `colors-builtin`, or make them visible to the module again;
 the next call of `resolve` works. Running `setup` again does not help: it runs only for a higher
@@ -223,8 +241,20 @@ What an upgrade brings in detail:
   `transaction`. As long as an active module does, the kernel keeps a list of the changed objects for
   every order of the tenant, of all modules; `colors` is active in every tenant. Before the upgrade, look at the
   `colorScheme` of the configuration of `colors`: if it is empty or names no base scheme in the module's two rooms, that configuration takes no new
-  link until it is put right. Nothing stored changes, no rights, types or profiles of the module change.
-  Upgrading the kernel alone runs no `setup`; the new module version does, and finds everything in
+  link until it is put right. Three things come with kernel 0.13.0-alpha.2 itself:
+  - A person's choice of colors also counts when another module calls `resolve` for them. Until then such a
+    call answered with the tenant's default. If the kernel refuses a person their own settings,
+    `resolve` now fails with `colors.kernel_answer` instead; check the kernel version first.
+  - A deleted configuration no longer blocks its place. If a tenant has none because it was deleted under an
+    earlier kernel, this upgrade creates one with the factory defaults; look at it afterwards
+    ([deleting the configuration](#deleting-the-configuration)). The `key` of a deleted scheme is free for a
+    new one, as before.
+  - Frozen objects can be deleted. The module still refuses to delete its built-in schemes, for every
+    account but its own; schemes a tenant froze itself are no longer protected against deleting. An
+    account that holds `delete` but not `read` can no longer delete a scheme outside the module's two rooms.
+
+  Apart from a configuration created that way nothing stored changes, and no rights, types or profiles of the module change.
+  Upgrading the kernel alone runs no `setup`; the new module version does, and otherwise finds everything in
   place. Back up before you go to kernel 0.13: the way back to 0.12 is the backup.
 - **Higher data format:** the hook lifts custom schemes to the new format (`format`). Frozen built-in schemes are skipped and stay in the format they were created in. The module therefore reads every format from 1 up to its current one, permanently. Only a scheme whose format is newer than the module (for example after going back to an older module release) or below 1 is rejected, with `colors.format`. A format change alone needs no new edition of the built-in schemes.
 - **Changed color rule:** the result field `calc` goes up ([architecture](../architecture.md#determinism)). The release notes name the roles whose visible values change.

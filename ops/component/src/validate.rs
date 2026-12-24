@@ -50,8 +50,9 @@
 //! - **What phase `before` tells.** It runs before the kernel checks any right. An `attach` or
 //!   `detach` of a scheme type on an object the writer cannot read gets the kernel's
 //!   `object.not_found`, whatever the object is; an object the same order created is exempt
-//!   ([`known`]). On a delete the hook leaves a frozen built-in scheme
-//!   the writer may neither read nor delete to the kernel ([`keep_builtin`]).
+//!   ([`known`]). On a delete the hook leaves an object the writer
+//!   may neither read nor delete to the kernel ([`unseen`]). Freezing does not stop a delete: this
+//!   hook alone keeps built-in schemes from a writer who holds `delete`.
 //! - **Logos, phase `commit`, on `create`, `content` and `link` at the end `scheme`.** A logo
 //!   whose scheme lies in `colors-builtin` is refused for every account but the system account
 //!   (`colors.builtin_readonly`, `field: "builtin"`; built-in schemes carry no logo). Media type
@@ -87,7 +88,7 @@ use serde_json::{Map, Value, json};
 
 use crate::error::{error, from_logic, kernel_answer};
 use crate::host::Host;
-use crate::read::{TYPES, frozen, params_error, parse, room};
+use crate::read::{TYPES, params_error, parse, room};
 use crate::setup::{CARRIER, ROOM_BUILTIN, SCHEME, created_by, lies_in};
 
 /// The logo type.
@@ -415,18 +416,23 @@ fn delete<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
     }
     let sys = conn.impersonate(CARRIER)?;
     let Some(view) = view_of(&sys, conn, id)? else {
-        return Ok(());
+        // the kernel runs the hook for schemes that exist only: this one is out of reach for both,
+        // and whether it is a built-in one cannot be told
+        return match known(conn, id, params) {
+            Ok(()) => Ok(()),
+            Err(e) => unseen(conn, id, e),
+        };
     };
     // the hook runs for the scheme types only: the view that shows them, where one does
     let is_scheme = |v: &Value| !scheme_types(v).is_empty();
     let view = showing(conn, id, &view, true, is_scheme)?.unwrap_or(view);
     let writer = Writer::new(conn, &sys);
     if builtin(&scheme_attributes(&view, SCHEME)) && !writer.is_carrier() {
-        return keep_builtin(conn, id, &view);
+        return keep_builtin(conn, id);
     }
     let builtin_room = room(&sys, ROOM_BUILTIN)?;
     if lies_in(&sys, &view, &builtin_room)? && !writer.is_carrier() {
-        return keep_builtin(conn, id, &view);
+        return keep_builtin(conn, id);
     }
     if detach
         && op_text(params, "type") == Some(TYPES[0])
@@ -495,16 +501,23 @@ pub(crate) fn at_end(error_id: &str, object: &str) -> String {
 }
 
 /// The answer to a delete of a built-in scheme: `colors.builtin_readonly` for a writer who reads it.
-/// For anyone else the hook says nothing where the kernel refuses the delete itself, with its answer
-/// for an unknown id. That takes both, no right to delete it and a frozen object, so that neither
-/// alone carries the protection; otherwise the answer is `object.not_found`.
-fn keep_builtin<H: Host>(conn: &H, id: &str, view: &Value) -> Result<(), String> {
+/// Anyone else gets the answer of [`unseen`].
+fn keep_builtin<H: Host>(conn: &H, id: &str) -> Result<(), String> {
     match readable(conn, id) {
         Ok(()) => Err(readonly("builtin")),
-        Err(e) if !not_found(&e) => Err(e),
-        Err(_) if frozen(view) && !conn.may(id, "delete", None)? => Ok(()),
-        Err(e) => Err(e),
+        Err(e) => unseen(conn, id, e),
     }
+}
+
+/// The answer to a delete the hook does not let pass, for a writer to whom the kernel refused the
+/// object with `e`. Without the right to delete it the hook says nothing: the kernel then refuses the
+/// delete itself, with its answer for an unknown id. With that right the kernel would delete the
+/// object, frozen or not, so the hook refuses with `e`.
+fn unseen<H: Host>(conn: &H, id: &str, e: String) -> Result<(), String> {
+    if not_found(&e) && !conn.may(id, "delete", None)? {
+        return Ok(());
+    }
+    Err(e)
 }
 
 /// A logo on the end state of the order, `view`; `wrote_content`: the order wrote content to it.

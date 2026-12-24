@@ -9,8 +9,10 @@
 //!    (`settings.not_person`: an agent, a drone, a carrier) or code outside a request of the person
 //!    (`settings.not_requested`) has no settings, and step 3 of the effective choice applies.
 //!    `person: false` skips this step. The settings are read before the carrier is taken: the
-//!    carrier does not reach the person's room. A settings object `get` refuses counts as no
-//!    choice; so does a chosen scheme the person may no longer read, which the view leaves out.
+//!    carrier does not reach the person's room. A chosen scheme the person may no longer read, which
+//!    the view leaves out, counts as no choice. A person always reads their own settings, also when
+//!    another module calls `resolve`: if the kernel refuses them all the same, the call fails with
+//!    `colors.kernel_answer` rather than show the default as if the person had chosen nothing.
 //! 2. Schemes named in `base` and `signal`, with the caller's access: what the caller may not read
 //!    comes back as the kernel's `object.not_found`, an object of the other kind as
 //!    `colors.params`. A named scheme is used as it is, also an older built-in edition.
@@ -99,16 +101,25 @@ impl Settings {
     }
 }
 
+/// The answer when the kernel fails to give a person their own settings. The kernel has none for the
+/// callers of [`NO_SETTINGS`] only, and a person who never wrote any gets an empty entry. An
+/// `object.*` therefore means a kernel older than the module needs, a fault, or settings that ended
+/// with their account during the call. It is told as `colors.kernel_answer`, so that nobody takes it
+/// for the `object.not_found` of a scheme named in `base` or `signal`. Other errors stay as they are.
+fn settings_error(e: String, function: &str) -> String {
+    if refused(&e) {
+        kernel_answer(function)
+    } else {
+        e
+    }
+}
+
 /// The settings of the person who made the request, read with the caller's access.
 pub fn settings<H: Host>(conn: &H) -> Result<Settings, String> {
-    // the kernel may also refuse the caller's own settings object (`object.*`), as it does in
-    // some nested calls: that counts as no settings too
     let text = match conn.person_settings() {
         Ok(t) => t,
-        Err(e) if NO_SETTINGS.contains(&error_id(&e).as_str()) || refused(&e) => {
-            return Ok(Settings::none());
-        }
-        Err(e) => return Err(e),
+        Err(e) if NO_SETTINGS.contains(&error_id(&e).as_str()) => return Ok(Settings::none()),
+        Err(e) => return Err(settings_error(e, "person-settings")),
     };
     let bad = || kernel_answer("person-settings");
     let v = parse(&text, "person-settings")?;
@@ -129,17 +140,15 @@ pub fn settings<H: Host>(conn: &H) -> Result<Settings, String> {
         Some(Value::String(id)) => Some((id.clone(), version)),
         Some(_) => return Err(bad()),
     };
-    // the reference `scheme`: named in the view of the settings when the person may read it; a
-    // settings object the kernel refuses to show holds no choice
+    // the reference `scheme`: named in the view of the settings when the person may read it
     let scheme = match &object {
-        Some((id, _)) => match conn.get(id) {
-            Ok(t) => parse(&t, "get")?
+        Some((id, _)) => {
+            let view = conn.get(id).map_err(|e| settings_error(e, "get"))?;
+            parse(&view, "get")?
                 .pointer("/references/scheme/0")
                 .and_then(Value::as_str)
-                .map(str::to_string),
-            Err(e) if refused(&e) => None,
-            Err(e) => return Err(e),
-        },
+                .map(str::to_string)
+        }
         None => None,
     };
     Ok(Settings {
