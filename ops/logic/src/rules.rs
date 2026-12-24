@@ -651,6 +651,21 @@ pub fn check_config(t: &TenantChoice, kind: impl Fn(&str) -> Kind) -> Result<(),
     Ok(())
 }
 
+/// Hook `checkChoice` on the configuration of another module: `colorScheme` may be empty, but what
+/// it names, `target`, is a base scheme.
+pub fn check_color_scheme(target: &str, kind: Kind) -> Result<(), Error> {
+    if kind == Kind::Base {
+        return Ok(());
+    }
+    let mut e = err(
+        "colors.config_scheme",
+        "point colorScheme to a base scheme, or leave it empty",
+        Some("colorScheme".into()),
+    );
+    e.target = Some(target.to_string());
+    Err(e)
+}
+
 /// Hook `checkChoice` on a person's settings.
 pub fn check_settings(p: &PersonChoice, t: &TenantChoice) -> Result<(), Error> {
     if let Some(s) = &p.scheme

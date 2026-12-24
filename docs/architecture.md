@@ -3,8 +3,8 @@
 This page describes the target design. Implemented so far are the logic crate with all color
 rules, checks and the built-in schemes, the declarative part (types, manifest, view, texts,
 page declarations, operations, hooks), and the runtime component with the operations `resolve`,
-`check`, `preview` and `clone`, the hook `validate` on schemes and logos and the lifecycle hook
-`setup`; the hook `checkChoice` and the content of the pages follow ([status](README.md)). The
+`check`, `preview` and `clone`, the hook `validate` on schemes and logos, the hook
+`checkChoice` on configurations and the lifecycle hook `setup`; the content of the pages follows ([status](README.md)). The
 sections below say where this matters.
 
 ## Parts and who does what
@@ -83,12 +83,13 @@ CI.
 ([`read_definition`](developer/operations.md#preview)),
 `i3cm/ui/resolved.ts` with its type check in `test/ui/`, the declarative part of `i3cm/`
 (manifest, types, view, texts, page templates without content, the operations with the hooks of
-`validate` and `setup`), checked by `typecat` in CI, and `ops/component/` with the operations
+`validate`, `checkChoice` and `setup`), checked by `typecat` in CI, and `ops/component/` with the operations
 [`resolve`](developer/operations.md#resolve), [`check`](developer/operations.md#check),
 [`preview`](developer/operations.md#preview) and [`clone`](developer/operations.md#clone), the
-hook [`validate`](developer/operations.md#validate), the lifecycle hook
+hooks [`validate`](developer/operations.md#validate) and
+[`checkChoice`](developer/operations.md#checkchoice), the lifecycle hook
 [`setup`](developer/operations.md#setup) and the
-[error form](developer/operations.md#error-form). The hook `checkChoice`,
+[error form](developer/operations.md#error-form).
 `i3cm/ui/colors.ts` and the content of the pages follow.
 
 ## Data flow

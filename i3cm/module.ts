@@ -40,10 +40,13 @@ export const profiles: ProfileDef[] = [
   { name: "admin", assign: "person", includes: ["colors:designer"], rights: [
     { sign: "+", art: ["write"], types: ["colors:Config", "base:ModuleConfig"], room: "colors" } ] },
   /** Only for the module's own account: creates and freezes the built-in schemes and creates the
-   * tenant's configuration. */
+   * tenant's configuration. The right at the root is read only and covers one part, the kernel's
+   * `base:ModuleConfig` with its `colorScheme`: every module keeps its configuration in a room of
+   * its own, and the hook `checkChoice` checks where their `colorScheme` points. */
   { name: "keeper", assign: "account", includes: ["colors:admin"], rights: [
     { sign: "+", art: ["create", "write", "freeze"], types: ["colors:Scheme", "colors:BaseScheme", "colors:SignalScheme"], room: "colors-builtin" },
-    { sign: "+", art: ["create"], types: ["colors:Config", "base:ModuleConfig"], room: "colors" } ] },
+    { sign: "+", art: ["create"], types: ["colors:Config", "base:ModuleConfig"], room: "colors" },
+    { sign: "+", art: ["read"], types: ["base:ModuleConfig"], room: "root" } ] },
 ];
 
 /** The module's own account. */
@@ -70,7 +73,8 @@ export const pages: PageDef[] = [
  * a copy into the room `colors` as the caller, so it needs create there (colors:designer).
  * `validate` runs only as a hook, in the identity of the order; it reads as the module's own
  * account first (with the order's handle where that account cannot read), and compares both
- * identities to tell who writes. `setup` runs
+ * identities to tell who writes. `checkChoice` runs only as a hook too, and reads the
+ * configurations and the schemes they name as the module's own account. `setup` runs
  * only as the lifecycle hook, as the module's own account. */
 export const operations: OperationDef[] = [
   { name: "resolve", dataSource: true, impersonates: ["system"] },
@@ -78,6 +82,7 @@ export const operations: OperationDef[] = [
   { name: "preview", dataSource: true },
   { name: "clone" },
   { name: "validate", hookOnly: true, impersonates: ["system"] },
+  { name: "checkChoice", hookOnly: true, impersonates: ["system"] },
   { name: "setup", hookOnly: true, impersonates: ["system"] },
 ];
 
@@ -87,7 +92,10 @@ export const operations: OperationDef[] = [
  * colors-builtin by another account than the module's own, before it happens, and checks a logo
  * at the end of an order that created it, wrote its content or linked it to a scheme. A link is
  * an event at both of its ends; the end `supersedes` is the holder's, so every link of it runs
- * the hook on the scheme that carries it. On activation and on every upgrade `setup` creates
+ * the hook on the scheme that carries it. `checkChoice` checks at the end of an order that a
+ * configuration it created, or linked or unlinked, names schemes of the right kind; the hook on
+ * `base:ModuleConfig` holds for the configurations of all modules, so also for `colorScheme` of
+ * `colors:Config`. On activation and on every upgrade `setup` creates
  * the built-in schemes the tenant lacks, freezes them, and creates the tenant's configuration if
  * there is none; its writes pass through `validate` too. */
 export const hooks: HookDef[] = [
@@ -98,6 +106,15 @@ export const hooks: HookDef[] = [
   { type: "colors:Logo", on: "create", phase: "commit", op: "validate" },
   { type: "colors:Logo", on: "content", phase: "commit", op: "validate" },
   { type: "colors:Logo", on: "link", end: "scheme", phase: "commit", op: "validate" },
+  { type: "colors:Config", on: "create", phase: "commit", op: "checkChoice" },
+  { type: "colors:Config", on: "link", end: "allowed", phase: "commit", op: "checkChoice" },
+  { type: "colors:Config", on: "unlink", end: "allowed", phase: "commit", op: "checkChoice" },
+  { type: "colors:Config", on: "link", end: "signal", phase: "commit", op: "checkChoice" },
+  { type: "colors:Config", on: "unlink", end: "signal", phase: "commit", op: "checkChoice" },
+  { type: "colors:Config", on: "link", end: "contrastScheme", phase: "commit", op: "checkChoice" },
+  { type: "colors:Config", on: "unlink", end: "contrastScheme", phase: "commit", op: "checkChoice" },
+  { type: "base:ModuleConfig", on: "link", end: "colorScheme", phase: "commit", op: "checkChoice" },
+  { type: "base:ModuleConfig", on: "unlink", end: "colorScheme", phase: "commit", op: "checkChoice" },
   { on: "activate", op: "setup" },
   { on: "upgrade", op: "setup" },
 ];

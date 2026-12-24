@@ -5,12 +5,13 @@
 `colors` is a mandatory module. It is part of the module set of an i3cm image and is active in
 every tenant. There is nothing to install separately and nothing to activate. Since 0.8.0 its
 package carries the WebAssembly component with the lifecycle hook `setup`, since 0.9.0 the
-operations `check`, `preview` and `clone`, since 0.10.0 `resolve`, and since 0.11.0 the hook
-`validate`, which checks schemes and logos when they are saved; the hook `checkChoice` and the
-content of the pages follow (see the [status](../../README.md)). `validate` checks what an order
+operations `check`, `preview` and `clone`, since 0.10.0 `resolve`, since 0.11.0 the hook
+`validate`, which checks schemes and logos when they are saved, and since 0.12.0 the hook
+`checkChoice`, which checks the schemes a configuration names; the content of the pages follows (see the [status](../../README.md)). `validate` checks what an order
 writes, not what is stored already: schemes and logos saved before 0.11.0 are checked the next time
 they are changed. Each run of `validate` takes the module's system account once
-(`impersonate`), so the audit trail holds one such line per saved scheme or logo. The room
+(`impersonate`), so the audit trail holds one such line per saved scheme or logo; `checkChoice` does the same per
+configuration whose schemes an order changes. The room
 `colors-builtin` belongs to the module: `validate` refuses every write there by another account,
 a tenant administrator included. Moving an object in or out (`move`, `place`, `remove`) runs no
 hook; an object moved in does not count as a built-in edition, because the module did not create
@@ -138,6 +139,7 @@ What an upgrade brings in detail:
 - **Fresh tenant:** gets only the newest edition of each family.
 - **From 0.5.0:** the package carries `signal-standard-2`, which the upgrade adds to each existing tenant: an edition of the signal scheme with the same signal colors as `signal-standard-1`; only the dark red–yellow–green scale moves, invisibly ([decision 0021](../decisions/0021-second-edition-of-signal-standard.md)). Configurations are not changed.
 - **Tenant configuration:** existing configurations are not changed.
+- **To 0.12.0:** the module's own account gets one more right, `read` on `base:ModuleConfig` at the root (profile `colors:keeper`). The kernel reports new rights of an upgrade, and marks this one because it reaches beyond the module's rooms. It covers the kernel's part of each module's configuration, for the hook [`checkChoice`](../developer/operations.md#checkchoice). Configurations are checked the next time their schemes are changed.
 - **Higher data format:** the hook lifts custom schemes to the new format (`format`). Frozen built-in schemes are skipped and stay in the format they were created in. The module therefore reads every format from 1 up to its current one, permanently. Only a scheme whose format is newer than the module (for example after going back to an older module release) or below 1 is rejected, with `colors.format`. A format change alone needs no new edition of the built-in schemes.
 - **Changed color rule:** the result field `calc` goes up ([architecture](../architecture.md#determinism)). The release notes name the roles whose visible values change.
 

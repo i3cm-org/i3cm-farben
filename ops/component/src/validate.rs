@@ -34,8 +34,7 @@
 //!   update) is no scheme and passes.
 //! - **Schemes, phase `before`, on `delete`** (also a `detach` of a scheme type): an object with
 //!   `builtin: true`, or any scheme in `colors-builtin`, deleted by any account other than the
-//!   system account (`colors.builtin_readonly`, `field: "builtin"`). The protection of schemes in
-//!   use follows with `checkChoice`.
+//!   system account (`colors.builtin_readonly`, `field: "builtin"`).
 //! - **Logos, phase `commit`, on `create`, `content` and `link` at the end `scheme`.** A logo
 //!   whose scheme lies in `colors-builtin` is refused for every account but the system account
 //!   (`colors.builtin_readonly`, `field: "builtin"`; built-in schemes carry no logo). Media type
@@ -72,8 +71,8 @@ use crate::setup::{CARRIER, ROOM_BUILTIN, SCHEME, created_by, lies_in};
 /// The logo type.
 pub const LOGO: &str = "colors:Logo";
 
-/// The answer of the hook when the object passes.
-const PASSED: &str = "{}";
+/// The answer of a hook when the object passes.
+pub(crate) const PASSED: &str = "{}";
 
 /// The hook: `params` are the kernel's (`phase`, `on`, `type`, `id`, and `triggers` in phase
 /// `commit`). `type` is the type the manifest names in the hook.
@@ -126,7 +125,7 @@ fn commit<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
 }
 
 /// Whether a view names type `ty` as one the object carries explicitly.
-fn carries(view: &Value, ty: &str) -> bool {
+pub(crate) fn carries(view: &Value, ty: &str) -> bool {
     view.get("types")
         .and_then(Value::as_array)
         .into_iter()
@@ -143,7 +142,7 @@ fn scheme_types(view: &Value) -> Vec<&'static str> {
 /// The view that shows a side of object `id`: `view` when it does, else, when an event `named` that
 /// side, the view of the hook's handle if that one does. A view leaves out the types its reader may
 /// not read.
-fn showing<H: Host>(
+pub(crate) fn showing<H: Host>(
     conn: &H,
     id: &str,
     view: &Value,
@@ -179,7 +178,7 @@ fn not_found(e: &str) -> bool {
 
 /// The view of object `id`, read as the system account, else with the hook's handle; `None` when
 /// both answer `object.not_found`. Any other error is returned.
-fn view_of<H: Host>(sys: &H, conn: &H, id: &str) -> Result<Option<Value>, String> {
+pub(crate) fn view_of<H: Host>(sys: &H, conn: &H, id: &str) -> Result<Option<Value>, String> {
     match get(sys, id)? {
         Some(view) => Ok(Some(view)),
         None => get(conn, id),
@@ -187,7 +186,7 @@ fn view_of<H: Host>(sys: &H, conn: &H, id: &str) -> Result<Option<Value>, String
 }
 
 /// The view of object `id` for one handle, `None` for `object.not_found`.
-fn get<H: Host>(h: &H, id: &str) -> Result<Option<Value>, String> {
+pub(crate) fn get<H: Host>(h: &H, id: &str) -> Result<Option<Value>, String> {
     match h.get(id) {
         Ok(text) => parse(&text, "get").map(Some),
         Err(e) if not_found(&e) => Ok(None),

@@ -15,9 +15,10 @@ component runs:
   [`preview`](developer/operations.md#preview) and [`clone`](developer/operations.md#clone);
 - the data source [`resolve`](developer/operations.md#resolve);
 - the lifecycle hook [`setup`](developer/operations.md#setup);
-- the hook [`validate`](developer/operations.md#validate) on schemes and logos.
+- the hook [`validate`](developer/operations.md#validate) on schemes and logos;
+- the hook [`checkChoice`](developer/operations.md#checkchoice) on configurations.
 
-The hook `checkChoice` and the content of the pages follow.
+The content of the pages follows.
 
 ## Where to start
 

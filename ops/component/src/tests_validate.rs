@@ -132,8 +132,12 @@ fn the_manifest_declares_the_hooks_of_validate() {
         op: "validate".into(),
         end: end.map(str::to_string),
     };
+    let hooks: Vec<HookEntry> = manifest_hooks()
+        .into_iter()
+        .filter(|h| h.op == "validate")
+        .collect();
     assert_eq!(
-        manifest_hooks(),
+        hooks,
         [
             h("colors:Scheme", "create", "commit", None),
             h("colors:Scheme", "update", "commit", None),
@@ -186,8 +190,9 @@ fn setup_passes_through_the_hook_as_the_carrier() {
         .unwrap();
     assert!(out.contains("\"config\":true"));
     assert_eq!(f.store().ids_of("colors:Scheme").len(), 7);
-    // one run per created scheme, in the identity of the lifecycle order, which is the carrier
-    assert_eq!(hook_runs(&f), 7);
+    // one run per created scheme and one of `checkChoice` for the configuration, in the identity of
+    // the lifecycle order, which is the carrier
+    assert_eq!(hook_runs(&f), 8);
     let calls = f.state.borrow().hook_calls.clone();
     assert!(calls.iter().all(|c| c.who == CARRIER));
     assert!(calls.iter().any(|c| c.function == "me"));
