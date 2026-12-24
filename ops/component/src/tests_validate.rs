@@ -942,14 +942,67 @@ fn rights_to_attach_without_read_do_not_change_the_kind() {
         format!("{{{a}}}"),
         format!("urn:uuid:{a}"),
     ] {
-        let params = json!({ "phase": "before", "on": "create", "type": "colors:Scheme", "id": a,
-            "op": { "op": "attach", "id": form, "types": { SIGNAL: {} } } });
-        let e = crate::run(&f.as_(OUTSIDER), "validate", &params.to_string()).unwrap_err();
-        assert!(e.contains("object.not_found"), "{form}: {e}");
+        for (on, op) in [
+            (
+                "create",
+                json!({ "op": "attach", "id": form, "types": { SIGNAL: {} } }),
+            ),
+            (
+                "delete",
+                json!({ "op": "detach", "id": form, "type": BASE }),
+            ),
+        ] {
+            let params = json!({ "phase": "before", "on": on, "type": "colors:Scheme", "id": a,
+                "op": op });
+            let e = crate::run(&f.as_(OUTSIDER), "validate", &params.to_string()).unwrap_err();
+            assert!(e.contains("object.not_found"), "{on} {form}: {e}");
+        }
     }
     // creating alone needs no `read`
     let ops = json!([create("n", &base("new", |_| {}), ROOM_CUSTOM)]);
     order(&f, OUTSIDER, ops).unwrap();
+}
+
+/// A local name may look like an id. The kernel takes it for the object the order created, also when an
+/// object with that id exists: the writer need not read the new one, and the other stays untouched.
+/// Without such a local name the same text is the existing object, which the writer has to read.
+#[test]
+fn a_local_name_in_the_form_of_an_id_is_the_new_object() {
+    let (f, a) = with_scheme();
+    order(
+        &f,
+        PERSON,
+        json!([create("o", &base("other", |_| {}), ROOM_CUSTOM)]),
+    )
+    .unwrap();
+    let other = id(&f, ROOM_CUSTOM, "other");
+    let kept = f.store();
+    // a designer does not read a logo before it is linked
+    for name in [NOTHING, other.as_str()] {
+        let ops = json!([
+            { "op": "create", "ref": name, "room": ROOM_CUSTOM, "types": { "colors:Logo": {} } },
+            attach(name, &base("both", |_| {})),
+            { "op": "link", "reference": LINK_LOGO, "from": name, "to": a },
+        ]);
+        order(&f, PERSON, ops).unwrap();
+        let both = id(&f, ROOM_CUSTOM, "both");
+        assert_ne!(both, other);
+        assert_eq!(f.store().objects[&both].types().len(), 2);
+        assert_eq!(f.store().objects[&other].types(), [BASE]);
+        f.state.borrow_mut().store = kept.clone();
+    }
+    blind(&f, &["create", "write", "delete"], ROOM_CUSTOM);
+    let turn = [
+        attach(&other, &signal("turned", |_| {})),
+        detach(&other, BASE),
+    ];
+    for op in &turn {
+        unseen(&f, &other, json!([op]));
+    }
+    // the new object has a kind of its own to keep
+    let new = create(&other, &base("new", |_| {}), ROOM_CUSTOM);
+    let ops = json!([new, turn[0], turn[1]]);
+    refused(&f, OUTSIDER, ops, "colors.kind_fixed", "type");
 }
 
 /// Who reads the scheme gets the module's answer: also without any right to change it, in a room only
