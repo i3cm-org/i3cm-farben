@@ -31,7 +31,7 @@ A color scheme is either a base scheme or a signal scheme; the kind is the subty
 
 | Attribute | Type | Meaning |
 |---|---|---|
-| `key` | `string`, indexed, searchable, unique in the room | technical name, `[a-z][a-z0-9-]*`, at most 64 characters. For a built-in scheme it is `<family>-<edition>` (`standard-1`) |
+| `key` | `string`, indexed, searchable, unique in the room (among the schemes that are not deleted: a deleted one frees its key) | technical name, `[a-z][a-z0-9-]*`, at most 64 characters. For a built-in scheme it is `<family>-<edition>` (`standard-1`) |
 | `family` | `string`, indexed, searchable | name of the scheme family (`standard`); several editions of a built-in scheme share it; for custom schemes equal to `key` ([decision 0018](../decisions/0018-families-and-editions.md)) |
 | `title` | `string`, indexed, searchable | display name, 1 to 120 characters |
 | `summary?` | `Text<"MD">` | description, at most 4,000 characters. The kernel answers it as `{"format": "MD", "content"}`; the module reads it as that object or as a plain string (in stored schemes and in definitions sent to [`preview`](operations.md#preview)), refuses another format, and writes it as a plain string, for example in [`clone`](operations.md#clone) |
@@ -418,7 +418,7 @@ The manifest `i3cm/module.ts` declares:
 | `rooms` | `colors` and `colors-builtin` ([rooms](#rooms)) |
 | `profiles` | `colors:reader`, `colors:designer`, `colors:admin` (assigned to persons) and `colors:keeper` (for the module's own account only); see [profiles](../tenant-admin/README.md#profiles) |
 | `carriers` | `system`, the module's own account, with the profile `colors:keeper` |
-| `pages` | `main`, `choice` and `tenant` (below) |
+| `pages` | `main`, `choice` and `tenant` (below); `main` carries the icon `i3cm/ui/icons/colors.svg`, which the kernel's `typecat` asks of a `work` page from 0.13.0-alpha.2 on; earlier kernels ignore it |
 | `operations` | `resolve` (`dataSource`, `impersonates: ["system"]`: the tenant's choice is read as the module's own account, read only); `check` and `preview` (`dataSource`), `clone` (writing), all three as the caller; `validate`, `checkChoice` and `setup` (`hookOnly`, `impersonates: ["system"]`) ([operations](operations.md)) |
 | `hooks` | `validate` on `colors:Scheme` (`create`, `update` and `link` at the end `supersedes` in phase `commit`, `create` (for an attach) and `delete` in phase `before`, `detach` in phase `transaction`) and on `colors:Logo` (`create`, `content` and `link` at the end `scheme` in phase `commit`) ([validate](operations.md#validate)); `checkChoice` on `colors:Config` (`create`, and `link` and `unlink` at the ends `allowed`, `signal` and `contrastScheme`), on `base:ModuleConfig` (`link` and `unlink` at the end `colorScheme`) and on `colors:Settings` (`link` at the end `scheme`), all in phase `commit`, and on `colors:Config` (`link`) in phase `transaction` ([checkChoice](operations.md#checkchoice)); `activate` and `upgrade`, both run `setup` ([setup](operations.md#setup)) |
 

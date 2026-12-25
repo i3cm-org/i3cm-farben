@@ -54,10 +54,11 @@ export const profiles: ProfileDef[] = [
 /** The module's own account. */
 export const carriers: CarrierDef[] = [ { name: "system", profiles: ["keeper"] } ];
 
-/** Pages of the module, per level, in this order. Their bodies are the templates in ui/colors.html. */
+/** Pages of the module, per level, in this order. Their bodies are the templates in ui/colors.html. A
+ * `work` page has an icon in the sidebar, a file of ui/icons/. */
 export const pages: PageDef[] = [
   /** The schemes with their checks; for designers (and admins, whose profile includes it). */
-  { name: "main", level: "work", title: "Color schemes", titleKey: "colors-page-main",
+  { name: "main", level: "work", title: "Color schemes", titleKey: "colors-page-main", icon: "colors.svg",
     requires: { profiles: ["designer"] } },
   /** A person's own choice: scheme, mode, high contrast. */
   { name: "choice", level: "self", title: "My colors", titleKey: "colors-page-choice",
@@ -103,8 +104,8 @@ export const operations: OperationDef[] = [
  * `colors:Config`. At the end of an order that linked a scheme in a person's settings it checks that
  * the person may choose it. A scheme an order newly names in the module's own configuration or in a
  * person's settings also has to be one `resolve` can compute with; `setup` is exempt. Changing the
- * other settings or ending the link runs no hook, so nothing stands in the way of either. Both run once more in phase `transaction`, as the module's own account
- * on the state a transaction ends with, because an explicit transaction spans several requests and
+ * other settings or ending the link runs no hook, so nothing stands in the way of either. Both run
+ * once more in phase `transaction`, as the module's own account on the state a transaction ends with, because an explicit transaction spans several requests and
  * other orders end between them: `validate` for a scheme that lost a type, `checkChoice` for a link at
  * the module's own configuration only (the kernel names no end in this phase, so on
  * `base:ModuleConfig` it would run for every link at any module's configuration). Any such
