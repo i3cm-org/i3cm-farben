@@ -226,6 +226,79 @@ fn a_later_step_of_the_order_wins() {
     assert_eq!(f.store().objects.len(), count);
 }
 
+/// Values the clone brings itself: a key stays and gives the family, a title stays with a generated key,
+/// a family alone is the base of the generated key; the marks of a built-in scheme cannot be given.
+#[test]
+fn a_clone_with_values_of_its_own() {
+    let f = tenant();
+    let (std1, own) = (builtin(&f, "standard-1"), custom(&f, "own"));
+    let with = |source: &str, ty: &str, values: Value| {
+        let mut op = clone_op(source);
+        op["types"] = json!({ ty: values });
+        order(&f, PERSON, json!([op]))
+    };
+    for (source, ty, values, key) in [
+        (
+            &std1,
+            "colors:Scheme",
+            json!({ "key": "a", "title": "T" }),
+            "a",
+        ),
+        (
+            &own,
+            "colors:BaseScheme",
+            json!({ "key": "b", "title": "T" }),
+            "b",
+        ),
+        (
+            &own,
+            "colors:Scheme",
+            json!({ "key": "c", "family": "x", "title": "T" }),
+            "c",
+        ),
+        (
+            &std1,
+            "colors:Scheme",
+            json!({ "key": "d", "title": "T", "builtin": true, "edition": 7 }),
+            "d",
+        ),
+        (&own, "colors:Scheme", json!({ "title": "T" }), "own-copy"),
+        (
+            &own,
+            "colors:Scheme",
+            json!({ "family": "x", "title": "T" }),
+            "x-copy",
+        ),
+    ] {
+        let out = with(source, ty, values).unwrap();
+        let o = f.store().objects[out["c"].as_str().unwrap()].clone();
+        for (name, value) in [
+            ("key", json!(key)),
+            ("family", json!(key)),
+            ("title", json!("T")),
+            ("builtin", json!(false)),
+            ("edition", json!(0)),
+        ] {
+            assert_eq!(o.attrs[name], value, "{key}: {name}");
+        }
+    }
+    let count = f.store().objects.len();
+    for (ty, values, error) in [
+        (
+            "colors:Scheme",
+            json!({ "key": "own" }),
+            "integrity.not_unique",
+        ),
+        ("colors:Scheme", json!({ "key": "No Key" }), "colors.key"),
+        ("colors:Scheme", json!({ "family": null }), "value.required"),
+        ("colors:SignalScheme", json!({}), "clone.unknown_type"),
+    ] {
+        let e = with(&own, ty, values).unwrap_err();
+        assert_eq!(error_id(&e), error, "{e}");
+    }
+    assert_eq!(f.store().objects.len(), count);
+}
+
 /// A family that leaves no room for the end of the key is cut in a direct clone.
 #[test]
 fn a_long_family_is_cut() {

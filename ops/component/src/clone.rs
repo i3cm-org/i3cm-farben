@@ -12,7 +12,8 @@
 //! caller orders from the kernel without this operation. When the kernel answers that the key is taken in
 //! the room (`conflicts`), the copy gets the next running number (`-copy-2`, `-copy-3`, …) in a
 //! further `order` call, at most [`RENUMBER`] times, up to `-copy-101`; if that is taken too, the
-//! kernel refuses the order with `integrity.not_unique` at its end. What a later operation of the same
+//! kernel refuses the order with `integrity.not_unique` at its end. A key the kernel's operation brings
+//! itself (`types`) stays, with the family equal to it. What a later operation of the same
 //! order sets stands: the operation sets the title and a given key after the clone. A given key is
 //! kept as it is: when it is taken, the kernel refuses the same way.
 //!
@@ -61,21 +62,31 @@ fn key_of(family: &str, n: usize) -> String {
 }
 
 /// The hook of phase `after` on the `create` of a scheme. Only a clone has `clonedFrom`; every other
-/// `create` (and an `attach`) ends here without a call of the kernel. The family comes from the values
-/// the kernel took over (`op.types`).
+/// `create` (and an `attach`) ends here without a call of the kernel. `op.types` holds the values the
+/// kernel took over, with those the clone operation gives (`types`) over them. The kernel never takes
+/// `key` over, so a key in it is a given one. Without a key and a family (the operation empties it) the
+/// kernel refuses the order for the missing values at its end.
 pub fn name_copy<H: Host>(conn: &H, params: &Value) -> Result<String, String> {
     if params.get("clonedFrom").and_then(Value::as_str).is_none() {
         return Ok(PASSED.into());
     }
     let id = params.get("id").and_then(Value::as_str);
     let id = id.ok_or_else(|| params_error("id"))?;
-    let family = params
-        .pointer("/op/types")
-        .and_then(Value::as_object)
-        .into_iter()
-        .flatten()
-        .find_map(|(_, values)| values.get("family").and_then(Value::as_str))
-        .ok_or_else(|| params_error("op"))?;
+    let types = params.pointer("/op/types").and_then(Value::as_object);
+    let types = types.ok_or_else(|| params_error("op"))?;
+    let value = |name: &str| {
+        let mut all = types.values();
+        all.find_map(|values| values.get(name).and_then(Value::as_str))
+    };
+    if let Some(key) = value("key") {
+        let values = json!({ "family": key, "builtin": false, "edition": 0 });
+        let ops = json!([{ "op": "update", "id": id, "types": { SCHEME: values } }]);
+        conn.order(&ops.to_string())?;
+        return Ok(PASSED.into());
+    }
+    let Some(family) = value("family") else {
+        return Ok(PASSED.into());
+    };
     for n in 1..=RENUMBER + 1 {
         let key = key_of(family, n);
         let mut values = json!({ "key": key, "family": key });

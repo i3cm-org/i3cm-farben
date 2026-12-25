@@ -422,6 +422,10 @@ the `order()` of another module does the same but for the title, which stays tha
 above, `builtin` to `false` and `edition` to `0`. So a built-in scheme can be cloned this way too. It runs in
 the identity of the order and needs no right beyond the `create` of the clone.
 
+- **The clone can bring values itself:** with `"types": {"colors:Scheme": {"key": "ours", "title": "Ours"}}` in the
+  operation the copy keeps this key, `family` is set to it, and the title is the given one. A key that is
+  taken is refused (`integrity.not_unique`), not numbered. A given `family` without a key is the base of the
+  generated key. `builtin` and `edition` cannot be given: the hook sets them.
 - **A later operation of the same order wins**, for example an `update` of the title. Set `key` and `family`
   together, to the same value: with `key` alone the family of the hook stays, and the order is refused with
   `colors.builtin_readonly` (`field: "family"`).

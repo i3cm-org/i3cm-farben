@@ -141,8 +141,9 @@
 //! - **Not modelled: `move`, `place` and `remove`** (no hook runs for them; a test sets the room of an
 //!   object itself), hiding (a test puts an object where the identity cannot read it), and the park
 //!   rooms of modules.
-//! - **Clones** (`{"op": "clone", "id", "ref", "room"?}`, kernel 0.13.0-beta.1). The object without its
-//!   `key` (unique in the room) and with the logo as a part of its own, open. Only the object
+//! - **Clones** (`{"op": "clone", "id", "ref", "room"?, "types"?}`, kernel 0.13.0-beta.1). The object without its
+//!   `key` (unique in the room) and with the logo as a part of its own, open. `types` gives values of the
+//!   object itself before the hooks (`clone.unknown_type` for a type it does not carry). Only the object
 //!   itself is linked to its source ([`CLONED_FROM`]), not its parts; an order can end that link, not make it
 //!   (`reference.kernel_managed`). The references of a scheme stay behind (`@noClone`, a test compares this with
 //!   `colors.ts`); no other type that can be cloned here holds one but the logo. `create` is needed on every
@@ -2334,6 +2335,14 @@ impl Fake {
                     let mut root: Option<String> = None;
                     for (from, mut o) in steps {
                         let types = o.types();
+                        let given = op["types"].as_object().filter(|_| root.is_none());
+                        for (ty, values) in given.into_iter().flatten() {
+                            if !types.iter().any(|t| is_a(t, ty)) {
+                                let params = json!({ "type": ty });
+                                return Err(kernel_error("clone.unknown_type", 400, params));
+                            }
+                            o.set(ty, write_values(ty, ty, values)?);
+                        }
                         let mut seen = json!({
                             "op": "create", "room": o.room, "types": types_with_values(&o),
                         });
