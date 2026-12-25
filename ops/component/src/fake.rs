@@ -109,8 +109,10 @@
 //!   existing object asks for `read` on it first (one readable type is enough), before the hooks, the
 //!   rights and the state: `object.not_found` as for an id that names nothing, without `params.hook`;
 //!   `link` asks at both ends, `unlink` by the link's id at one of them (`reference.not_found`). What
-//!   the order created counts as readable, and an answer is kept until an operation that can change it
-//!   (a `delete` or `unlink` here), not asked again after a `detach`. With [`State::read_late`] the fake is a
+//!   the order created counts as readable, and an answer is kept until an operation that can change it,
+//!   not asked again after a `detach`. Here these are `delete` and `unlink`; the kernel also asks again after
+//!   `move`, `place`, `remove`, `hide`, `unhide` and operations on rooms, groups and assignments, none of
+//!   which the fake has. With [`State::read_late`] the fake is a
 //!   kernel before 0.13.0-alpha.2: hooks run first, also for an id that names nothing, and only where the right
 //!   itself is missing does an identity that cannot read the object get `object.not_found`. `attach` needs `create` on the type, refuses one
 //!   the object has (`type.already_attached`), the abstract `colors:Scheme` (`type.abstract`) and a

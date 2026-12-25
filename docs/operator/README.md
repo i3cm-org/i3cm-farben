@@ -320,7 +320,7 @@ Remedy for all of it: upgrade the kernel to 0.13.0-alpha.2 or later.
   `transaction`. As long as an active module does, the kernel keeps a list of the changed objects for
   every order of the tenant, of all modules; `colors` is active in every tenant. Before the upgrade, look at the
   `colorScheme` of the configuration of `colors`: if it is empty or names no base scheme in the module's two rooms, that configuration takes no new
-  link until it is put right. Five things come with kernel 0.13.0-alpha.2 itself:
+  link until it is put right. Six things come with kernel 0.13.0-alpha.2 itself:
   - A person's choice of colors also counts when another module calls `resolve` for them. Until then such a
     call answered with the tenant's default.
   - A deleted configuration no longer blocks its place. If a tenant has none because it was deleted under an
@@ -329,14 +329,13 @@ Remedy for all of it: upgrade the kernel to 0.13.0-alpha.2 or later.
     new one, as before.
   - Frozen objects can be deleted. The module still refuses to delete its built-in schemes, for every
     account but its own; schemes a tenant froze itself are no longer protected against deleting.
-
   - An operation on an object, also deleting a custom scheme in `colors`, needs `read` on the object; without it
     the kernel answers `object.not_found` before any hook. The module's profiles hold `read` with every other
     right. Profiles of your own that grant `create` or `delete` on scheme types alone need it too
     ([order of the checks](../developer/operations.md#what-a-writer-without-read-is-told)).
   - An end of a transaction that runs into a lock answers `order.retry` and leaves the transaction open: repeat
-    the end ([explicit transactions](../developer/operations.md#order-retry-at-the-end)). A scheme type
-    taken off and attached again starts empty: give all its values.
+    the end ([explicit transactions](../developer/operations.md#order-retry-at-the-end)).
+  - A scheme type taken off and attached again starts empty: give all its values.
 
   Four more changes come with the module, on every kernel:
   - The result of `resolve` has a new field `settings`, which says whether the person's stored settings
