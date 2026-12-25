@@ -382,7 +382,7 @@ version of `colors` you installed over the one of the image; otherwise the new i
   stored changes, and no rights or profiles do. What changes:
   - The logo of a base scheme is copied with it. Whoever clones one needs `create` on `colors:Logo` too
     (`colors:designer` holds it), and a stored logo that breaks the rules stops the copy. The answer has a new field
-    `omitted` when something was left out, such as a logo the caller cannot read.
+    `omitted` when something was left out, such as a hidden logo the caller cannot read.
   - Whoever may create in `colors` but not read there gets no `key` in the answer unless they gave one.
   - The source of a new copy stands at the kernel's reference end `clonedFrom`, no longer at `origin`. Copies made
     before keep `origin`. A client that shows the source reads both; the view shows both.

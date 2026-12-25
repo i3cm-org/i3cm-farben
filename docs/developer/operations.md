@@ -405,7 +405,7 @@ order); this operation adds the title and a given key. A clone ordered
 - **Room:** the copy is created in the room named `colors`; the kernel takes the name of a room of the module in place of its id.
 - **`key`:** the given key, or `<family of the source>-copy`. If that key is taken in the room `colors`, the copy gets a running number (`-copy-2`, `-copy-3`, …), at most 100 times, so the last key tried is `-copy-101`. If that is taken too, the kernel refuses the request with `integrity.not_unique` and nothing is created. A given key is kept as it is: if it is taken, the kernel refuses the request the same way.
 - **Deleting the source later:** the copy's reference to it [stands in the way](#deleting-a-scheme-in-use) until it is ended.
-- **Logos:** the logo of a base scheme is copied with it, as an object of its own: a change of one does not touch the other. It is checked like a new logo, so a stored one that breaks the [rules](types.md#colorslogo) stops the copy with the error of the logo: replace or delete it first. A logo the caller cannot read is left out (`omitted`). Only the scheme names its source, the copied logo does not name the logo it came from.
+- **Logos:** the logo of a base scheme is copied with it, as an object of its own: a change of one does not touch the other. It is checked like a new logo, so a stored one that breaks the [rules](types.md#colorslogo) stops the copy with the error of the logo: replace or delete it first. A logo the caller cannot read, because it is hidden for example, is left out (`omitted`); without that it is read like its scheme. Only the scheme names its source, the copied logo does not name the logo it came from.
 - **Result:** `{ "id": "<id of the copy>", "key": "<its key>", "link": "#a=_id&n=o:<id>" }` (TypeScript `CloneResult`).
   - `key` is missing when it was generated and the caller may create in `colors` but not read there.
   - `omitted` is there only when the kernel left something out, as it reports it: `{ "unreadable": 1, "deletedLinks": [], "noClone": [] }`,
@@ -917,8 +917,9 @@ In the first row the configuration may be that of any module.
   through another account (module code that writes as its carrier), even if the caller cannot read it; and, for
   a link at the module's configuration made by someone who cannot read it, that its `colorScheme` names
   no base scheme the system account can read.
-- **Deleting a scheme an open transaction has linked** is refused with `object.referenced`, the entry with the
-  id of the `transaction` (before kernel 0.13.0-beta.1 `lock.held`). It is possible again when the transaction ended
+- **Deleting a scheme an open transaction has linked** is refused with `object.referenced` (before kernel
+  0.13.0-beta.1 `lock.held`). The entry carries the id of the `transaction`, if the caller may read what holds the
+  link; for the choice of a person there is only `more_hidden`, usually with `hidden_settings`. It is possible again when the transaction ended
   without the link or was rolled back.
 - **A person's choice** is not checked again: if the tenant withdraws a permission while the choice is
   pending, the choice is stored, and `resolve` does not apply it.
@@ -1035,7 +1036,8 @@ scheme these are
   may read their holders. `more_hidden` says that there are others, `hidden_settings` that persons are
   among them: nobody but the person reads their settings, a tenant administrator neither.
   `GET /v1/objects/{id}/blockers` gives the same list without a delete, to an account that may delete the
-  scheme; so does the delete with `dry_run`.
+  scheme; so does the delete with `dry_run`. The first runs no hooks of a module: for a built-in scheme it
+  can answer an empty list although the delete is always refused. The dry run says so.
 - **To stop offering a scheme there is no need to delete it:** take it out of `allowed`. Whoever chose it gets the
   default.
 - **A logo does not count.** It goes with its scheme, and the logo of a copy does not name the one it was cloned
