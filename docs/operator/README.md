@@ -26,7 +26,7 @@ have content, the package goes into no image.
 
 | Need | Value |
 |---|---|
-| Kernel | **0.13.0-alpha.2 or later** (`minKernel`). Older kernels refuse the package with `module.bad_part` and start without the module if it lies in the modules directory ([on an older kernel](#on-an-older-kernel)) |
+| Kernel | **0.13.0-alpha.2 or later** (`minKernel`); 0.13.0-alpha.2 was tagged but has no images, so use 0.13.0-alpha.3 or later. Older kernels refuse the package with `module.bad_part` and start without the module if it lies in the modules directory ([on an older kernel](#on-an-older-kernel)) |
 | Required modules | `base` |
 | Secrets, external services | none |
 | Network access | none |
@@ -260,7 +260,7 @@ kernel. Saving the settings again does not help; the kernel assigns `base:self` 
 
 ### On an older kernel
 
-The module needs kernel 0.13.0-alpha.2 or later. What a kernel that is too old does with the package:
+The module needs kernel 0.13.0-alpha.2 or later (as images: 0.13.0-alpha.3 or later). What a kernel that is too old does with the package:
 
 | Kernel | Installing the package | Package in the modules directory at the start, for example from an image |
 |---|---|---|
@@ -321,7 +321,7 @@ version of `colors` you installed over the one of the image; otherwise the new i
   far-reaching rights could attach another module's settings type to a scheme, whose changes were then
   not checked. The upgrade notes of kernel 0.12.10 and 0.13.0 contain a query that lists such objects. The kernel
   changes none of them, but the module checks them again from their next change on; detach the settings type.
-- **To 0.15.0:** the module needs kernel 0.13.0-alpha.2 or later. Upgrade the kernel first, or both in one image: kernels from 0.12.2 to
+- **To 0.15.0:** the module needs kernel 0.13.0-alpha.2 or later (as images: 0.13.0-alpha.3 or later). Upgrade the kernel first, or both in one image: kernels from 0.12.2 to
   0.13.0-alpha.1 refuse the package with `module.bad_part`, not with `module.kernel_too_old`, and with the package in
   the modules directory they start without the module ([on an older kernel](#on-an-older-kernel)). With kernel 0.13 a change can span several requests
   ([explicit transactions](../developer/operations.md#explicit-transactions)): the end of such a

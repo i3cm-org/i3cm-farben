@@ -29,13 +29,14 @@ jobs:
       rust-toolchain: stable
       typecat: true
       # The kernel the module is checked against: the commit of the kernel tag named in the comment,
-      # the oldest kernel the module runs on (minKernel in i3cm/module.ts). The job pins checks
+      # the oldest published kernel the module runs on (minKernel in i3cm/module.ts names
+      # 0.13.0-alpha.2, which has a tag but no images). The job pins checks
       # that this kernel still runs the module world the component is built against and, on main and
       # on a tag, that the commit is the one of a kernel tag. That step does not run on other
       # branches: set the commit of the tag on the branch already, before the merge, and check it by
       # hand (git ls-remote --tags), or the first run on main fails. Move it on purpose, never to a
       # moving branch.
-      kernel-ref: 42488ff5aa21a2ec9fa895081e46a2e6b237b46d        # v0.13.0-alpha.2
+      kernel-ref: 84fb7e2da2e00e71e6172c0568eddb350678e448        # v0.13.0-alpha.3
       rust-targets: wasm32-wasip2
       # the component the package carries (module.wasm)
       module-wasm: colors_component.wasm
