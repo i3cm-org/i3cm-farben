@@ -143,7 +143,8 @@
 //!   rooms of modules.
 //! - **Clones** (`{"op": "clone", "id", "ref", "room"?, "types"?}`, kernel 0.13.0-beta.1). The object without its
 //!   `key` (unique in the room) and with the logo as a part of its own, open. `types` gives values of the
-//!   object itself before the hooks (`clone.unknown_type` for a type it does not carry). Only the object
+//!   object itself before the hooks (`clone.unknown_type` for a type it does not carry); `null`
+//!   empties a required value too. Only the object
 //!   itself is linked to its source ([`CLONED_FROM`]), not its parts; an order can end that link, not make it
 //!   (`reference.kernel_managed`). The references of a scheme stay behind (`@noClone`, a test compares this with
 //!   `colors.ts`); no other type that can be cloned here holds one but the logo. `create` is needed on every
@@ -2341,7 +2342,15 @@ impl Fake {
                                 let params = json!({ "type": ty });
                                 return Err(kernel_error("clone.unknown_type", 400, params));
                             }
-                            o.set(ty, write_values(ty, ty, values)?);
+                            // `null` empties a required value too: the end state is checked
+                            let mut set = values.clone();
+                            if let Some(set) = set.as_object_mut() {
+                                set.retain(|_, v| !v.is_null());
+                            }
+                            let nulls = values.as_object().into_iter().flatten();
+                            let nulls = nulls.filter(|(_, v)| v.is_null());
+                            o.set(ty, nulls.map(|(k, _)| (k.clone(), None)).collect());
+                            o.set(ty, write_values(ty, ty, &set)?);
                         }
                         let mut seen = json!({
                             "op": "create", "room": o.room, "types": types_with_values(&o),

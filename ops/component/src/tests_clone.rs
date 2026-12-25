@@ -290,13 +290,64 @@ fn a_clone_with_values_of_its_own() {
             "integrity.not_unique",
         ),
         ("colors:Scheme", json!({ "key": "No Key" }), "colors.key"),
-        ("colors:Scheme", json!({ "family": null }), "value.required"),
+        (
+            "colors:Scheme",
+            json!({ "family": null }),
+            "colors.definition",
+        ),
         ("colors:SignalScheme", json!({}), "clone.unknown_type"),
     ] {
         let e = with(&own, ty, values).unwrap_err();
         assert_eq!(error_id(&e), error, "{e}");
     }
     assert_eq!(f.store().objects.len(), count);
+}
+
+/// A type of another module with a `key` and a `family` of its own does not give those of the copy,
+/// whether its name comes before or after those of the module.
+#[test]
+fn values_of_another_type_are_not_the_schemes() {
+    for ty in ["a:Tag", "tasks:Note"] {
+        let f = tenant();
+        let own = custom(&f, "own");
+        let theirs = json!({ "key": "theirs", "family": "theirs" });
+        let right = Right::new(&["read", "create"], &[ty], "colors");
+        let mut s = f.state.borrow_mut();
+        s.extra_rights.push((PERSON.into(), right));
+        let o = s.store.objects.get_mut(&own).unwrap();
+        o.also
+            .insert(ty.into(), theirs.as_object().unwrap().clone());
+        drop(s);
+        let mut named = clone_op(&own);
+        named["types"] = json!({ "colors:Scheme": { "key": "mine" } });
+        for (op, key) in [(clone_op(&own), "own-copy"), (named, "mine")] {
+            let out = order(&f, PERSON, json!([op])).unwrap();
+            let o = f.store().objects[out["c"].as_str().unwrap()].clone();
+            assert_eq!(
+                (&o.attrs["key"], &o.attrs["family"]),
+                (&json!(key), &json!(key)),
+                "{ty}"
+            );
+            assert_eq!(o.also[ty]["key"], "theirs");
+        }
+    }
+}
+
+/// A clone that empties the family gets key and family from a later step; the marks of the built-in
+/// source are gone all the same.
+#[test]
+fn a_later_step_names_a_clone_without_a_family() {
+    let f = tenant();
+    let mut op = clone_op(&builtin(&f, "standard-1"));
+    op["types"] = json!({ "colors:Scheme": { "family": null } });
+    let set = json!({ "op": "update", "id": "c",
+        "types": { "colors:Scheme": { "key": "mine", "family": "mine" } } });
+    let out = order(&f, PERSON, json!([op, set])).unwrap();
+    let o = f.store().objects[out["c"].as_str().unwrap()].clone();
+    assert_eq!(
+        (&o.attrs["key"], &o.attrs["builtin"], &o.attrs["edition"]),
+        (&json!("mine"), &json!(false), &json!(0))
+    );
 }
 
 /// A family that leaves no room for the end of the key is cut in a direct clone.

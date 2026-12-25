@@ -31,6 +31,9 @@ use crate::resolve::error_id;
 use crate::setup::{ROOM_CUSTOM, SCHEME, object_attributes};
 use crate::validate::PASSED;
 
+/// The type of schemes and its two kinds, as the kernel names them in `op.types`.
+const SCHEMES: [&str; 3] = [SCHEME, "colors:BaseScheme", "colors:SignalScheme"];
+
 /// The most characters of a key.
 const KEY_LENGTH: usize = 64;
 
@@ -64,8 +67,8 @@ fn key_of(family: &str, n: usize) -> String {
 /// The hook of phase `after` on the `create` of a scheme. Only a clone has `clonedFrom`; every other
 /// `create` (and an `attach`) ends here without a call of the kernel. `op.types` holds the values the
 /// kernel took over, with those the clone operation gives (`types`) over them. The kernel never takes
-/// `key` over, so a key in it is a given one. Without a key and a family (the operation empties it) the
-/// kernel refuses the order for the missing values at its end.
+/// `key` over, so a key in it is a given one. Without a key and a family (the operation empties it) only the
+/// marks are set: a later step has to give both, or `validate` refuses the order at its end.
 pub fn name_copy<H: Host>(conn: &H, params: &Value) -> Result<String, String> {
     if params.get("clonedFrom").and_then(Value::as_str).is_none() {
         return Ok(PASSED.into());
@@ -74,17 +77,19 @@ pub fn name_copy<H: Host>(conn: &H, params: &Value) -> Result<String, String> {
     let id = id.ok_or_else(|| params_error("id"))?;
     let types = params.pointer("/op/types").and_then(Value::as_object);
     let types = types.ok_or_else(|| params_error("op"))?;
+    // of a scheme only: a type of another module may have a `key` or a `family` of its own
     let value = |name: &str| {
-        let mut all = types.values();
+        let mut all = SCHEMES.iter().filter_map(|ty| types.get(*ty));
         all.find_map(|values| values.get(name).and_then(Value::as_str))
     };
-    if let Some(key) = value("key") {
-        let values = json!({ "family": key, "builtin": false, "edition": 0 });
+    let (given, family) = (value("key"), value("family"));
+    let Some(family) = family.filter(|_| given.is_none()) else {
+        let mut values = json!({ "builtin": false, "edition": 0 });
+        if let Some(key) = given {
+            values["family"] = json!(key);
+        }
         let ops = json!([{ "op": "update", "id": id, "types": { SCHEME: values } }]);
         conn.order(&ops.to_string())?;
-        return Ok(PASSED.into());
-    }
-    let Some(family) = value("family") else {
         return Ok(PASSED.into());
     };
     for n in 1..=RENUMBER + 1 {

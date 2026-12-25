@@ -432,6 +432,12 @@ the identity of the order and needs no right beyond the `create` of the clone.
 - **A long family is cut** so that the key keeps to 64 characters; only the operation asks for a key instead.
 - **The room has to be named.** Without `room` the kernel puts a clone into the root room.
 
+### A source that changes meanwhile
+
+The kernel holds the source, its logo included, until the order ends. When the source keeps changing while it is
+read, or a later step of the same order meets an object another order has changed, the answer is `order.retry`
+(409), also from the operation: send the request again.
+
 ### What cannot be cloned
 
 Neither way copies
