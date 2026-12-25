@@ -73,7 +73,8 @@
 //!   `part`. Hooks of other phases do not run on the scheme for it. Write locks are not modelled.
 //! - **Deleting an object** ends the links to it, and the objects that held them get a version.
 //! - **Parts inherit rights.** A `colors:Logo` (`@partOf @inheritsRights`) may be read by whoever
-//!   may read the scheme it belongs to, as the kernel lets a part take the rights of its whole.
+//!   may read the scheme it belongs to, as the kernel lets a part take the rights of its whole. Not
+//!   modelled: a part also lies in every room of its whole, so rights in those rooms reach its other types.
 //! - **Personal rooms and settings.** Each person ([`is_person`]) has a room of their own
 //!   ([`personal_room`]) where `base:self` lets only them read, write and create settings
 //!   (`base:PersonSettings` and its subtypes); rights at the root, the guardian's included, do not
@@ -2466,6 +2467,23 @@ fn condition(w: &str) -> Result<Option<(String, Value)>, String> {
     Ok(Some((attr.trim().to_string(), value)))
 }
 
+/// The bytes of an id in the kernel's form (lower case, groups of 8, 4, 4, 4 and 12 digits), by which
+/// the kernel orders objects.
+fn id_bytes(id: &str) -> Option<[u8; 16]> {
+    let groups: Vec<usize> = id.split('-').map(str::len).collect();
+    let digits: Vec<u8> = id
+        .chars()
+        .filter(|c| *c != '-')
+        .map(|c| c.to_digit(16).filter(|_| !c.is_ascii_uppercase()))
+        .map(|d| d.map(|d| d as u8))
+        .collect::<Option<_>>()?;
+    let bytes: Vec<u8> = digits
+        .chunks(2)
+        .map(|d| d[0] << 4 | d[d.len() - 1])
+        .collect();
+    (groups == [8, 4, 4, 4, 12]).then(|| bytes.try_into().expect("16 bytes"))
+}
+
 impl Host for Fake {
     fn me(&self) -> String {
         self.log("me", "");
@@ -2521,7 +2539,15 @@ impl Host for Fake {
             return Ok(Value::Array(found).to_string());
         }
         let cond = condition(f.get("where").and_then(Value::as_str).unwrap_or_default())?;
-        let after = f.get("after").and_then(Value::as_str).unwrap_or_default();
+        // any id will do, also one that names nothing, but only in the kernel's form
+        let after = match f.get("after") {
+            None | Some(Value::Null) => None,
+            Some(a) => Some(
+                a.as_str()
+                    .and_then(id_bytes)
+                    .ok_or_else(|| kernel_error("query.bad_after", 400, json!({ "after": a })))?,
+            ),
+        };
         let mut limit = f
             .get("limit")
             .and_then(Value::as_u64)
@@ -2532,7 +2558,7 @@ impl Host for Fake {
         }
         let page: Vec<&String> = visible
             .iter()
-            .filter(|id| id.as_str() > after)
+            .filter(|id| after.is_none() || id_bytes(id) > after)
             .filter(|id| {
                 cond.as_ref()
                     .is_none_or(|(k, v)| store.objects[*id].attrs.get(k) == Some(v))

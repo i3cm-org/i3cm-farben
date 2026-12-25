@@ -371,6 +371,8 @@ version of `colors` you installed over the one of the image; otherwise the new i
   Apart from a configuration created that way nothing stored changes, and no rights, types or profiles of the module change.
   Upgrading the kernel alone runs no `setup`; the new module version does, and otherwise finds everything in
   place. Back up before you go to kernel 0.13: the way back to 0.12 is the backup.
+- **To 0.15.1:** changing the configuration of `colors` takes time by the number of schemes it names, no longer
+  by the number of schemes in the tenant. Nothing else changes, and the kernel required stays 0.13.0-alpha.2.
 - **Higher data format:** the hook lifts custom schemes to the new format (`format`). Frozen built-in schemes are skipped and stay in the format they were created in. The module therefore reads every format from 1 up to its current one, permanently. Only a scheme whose format is newer than the module (for example after going back to an older module release) or below 1 is rejected, with `colors.format`. A format change alone needs no new edition of the built-in schemes.
 - **Changed color rule:** the result field `calc` goes up ([architecture](../architecture.md#determinism)). The release notes name the roles whose visible values change.
 

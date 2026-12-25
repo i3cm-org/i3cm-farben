@@ -4,14 +4,18 @@
 //! the choice of a person: what may be chosen, by the rule `resolve` applies, and that only a new
 //! choice is checked.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde_json::{Value, json};
 
+use crate::choice::schemes_of;
 use crate::fake::{
-    ADMIN, CARRIER, Fake, GUARDIAN, HookEntry, MODULE_CONFIG, OTHER_CONFIG, OTHER_SETTINGS,
+    ADMIN, CARRIER, Call, Fake, GUARDIAN, HookEntry, MODULE_CONFIG, OTHER_CONFIG, OTHER_SETTINGS,
     OUTSIDER, PERSON, READER, REFS_PER_END, ROOM_BUILTIN, ROOM_CUSTOM, ROOM_OTHER, Right, link_id,
     manifest_hooks, personal_room, profile_rights,
 };
 use crate::host::Host;
+use crate::read::TYPES;
 use crate::resolve::ALLOWED_PAGES;
 use crate::setup::{self, LINK_ALLOWED, LINK_COLOR_SCHEME, LINK_CONTRAST, LINK_SIGNAL};
 
@@ -346,6 +350,235 @@ fn a_long_list_of_alternatives_is_checked_to_its_end() {
     let contrast = builtin(&f, "contrast-1");
     let ops = json!([unlink(&c, "contrastScheme", &contrast)]);
     refused(&f, ADMIN, ops, "allowed[603]", Some(&wrong));
+}
+
+/// The schemes the module may read, all of them, page by page: what [`schemes_of`] has to agree with.
+fn all_of(h: &Fake, ty: &str) -> BTreeMap<String, Value> {
+    let mut out = BTreeMap::new();
+    let mut after = Value::Null;
+    loop {
+        let filter = json!({ "limit": setup::PAGE, "after": after });
+        let page: Value = serde_json::from_str(&h.query(ty, &filter.to_string()).unwrap()).unwrap();
+        for v in page["items"].as_array().unwrap() {
+            out.insert(v["id"].as_str().unwrap().to_string(), v.clone());
+        }
+        after = page["next"].clone();
+        if after.is_null() {
+            return out;
+        }
+    }
+}
+
+/// How many queries the hooks or the test made, and how many objects they asked for at most.
+fn asked(calls: &[Call]) -> (usize, u64) {
+    let filters = calls.iter().filter(|c| c.function == "query");
+    let limits = filters.map(|c| {
+        let filter = c.arg.split_once(' ').expect("type and filter").1;
+        serde_json::from_str::<Value>(filter).unwrap()["limit"]
+            .as_u64()
+            .unwrap()
+    });
+    let limits: Vec<u64> = limits.collect();
+    (limits.len(), limits.iter().sum())
+}
+
+/// Asking for the schemes named answers what a pass over all schemes answers, whatever is named: both kinds,
+/// an object that is both, schemes out of reach, one the module reads only as a logo, unknown ids and
+/// text that is no id, close together and far apart, also with short pages.
+#[test]
+fn the_kinds_of_the_schemes_named_are_those_of_a_pass_over_all() {
+    let f = tenant();
+    let mut ids: Vec<String> = Vec::new();
+    for i in 0..1100 {
+        let (family, room) = match i % 11 {
+            3 | 7 => ("signal-standard", ROOM_CUSTOM),
+            5 => ("vivid", ROOM_OTHER),
+            _ => ("office", ROOM_CUSTOM),
+        };
+        ids.push(copy(&f, family, &format!("own-{i}"), room));
+    }
+    let [whole, logo, both] = [0, 5, 1].map(|i: usize| ids[i].clone());
+    let (whole, logo, both) = (&whole, &logo, &both);
+    {
+        let mut s = f.state.borrow_mut();
+        let o = s.store.objects.get_mut(logo).unwrap();
+        o.also.insert("colors:Logo".into(), Default::default());
+        let link = o.links.entry("colors:Logo.scheme".into()).or_default();
+        link.push(whole.clone());
+        let o = s.store.objects.get_mut(both).unwrap();
+        o.also.insert(TYPES[1].into(), Default::default());
+    }
+    let sys = f.as_(CARRIER);
+    // the trap: where the module reads the part all schemes share and no other, a view names the scheme
+    // type all the same
+    let right = Right::new(&["read"], &["colors:Scheme"], ROOM_OTHER);
+    f.state.borrow_mut().extra_rights = vec![(CARRIER.into(), right)];
+    let view: Value = serde_json::from_str(&sys.get(&ids[16]).unwrap()).unwrap();
+    assert!(crate::validate::carries(&view, TYPES[0]));
+    ids.extend(f.store().ids_of("colors:Config"));
+    ids.extend(["00000000-0000-0000-0000-000000000000", "none", ""].map(String::from));
+    ids.push("ffffffff-ffff-ffff-ffff-ffffffffffff".into());
+    // not in the kernel's form: no name of an object in a view
+    let upper = ids.iter().map(|x| x.to_uppercase());
+    let upper = upper.zip(&ids).find(|(u, x)| u != *x).expect("a letter").0;
+    ids.push(upper);
+    let all = TYPES.map(|ty| all_of(&sys, ty));
+    assert!(
+        all.iter()
+            .all(|a| a.contains_key(both) && !a.contains_key(logo) && !a.contains_key(&ids[16]))
+    );
+    for cap in [None, Some(7)] {
+        f.state.borrow_mut().page_cap = cap;
+        for (step, take) in [
+            (1, 1),
+            (1, 300),
+            (1, 2000),
+            (2, 2000),
+            (7, 40),
+            (97, 2000),
+            (400, 3),
+        ] {
+            for start in [0, 600] {
+                let named: BTreeSet<&str> = ids[start..]
+                    .iter()
+                    .step_by(step)
+                    .take(take)
+                    .map(String::as_str)
+                    .collect();
+                let new: Vec<(&str, String)> = named
+                    .iter()
+                    .step_by(2)
+                    .map(|x| ("allowed", x.to_string()))
+                    .collect();
+                for (ty, all) in TYPES.iter().zip(&all) {
+                    quiet(&f);
+                    let found = schemes_of(&sys, ty, &named, &new).unwrap();
+                    let expected: BTreeMap<String, Option<Value>> = named
+                        .iter()
+                        .filter_map(|x| all.get_key_value(*x))
+                        .map(|(x, v)| {
+                            let is_new = new.iter().any(|(_, n)| n == x);
+                            (x.clone(), is_new.then(|| v.clone()))
+                        })
+                        .collect();
+                    assert_eq!(found, expected, "{ty} {step} {take} {start} {cap:?}");
+                    let (queries, objects) = asked(&f.calls());
+                    let n = named.len();
+                    assert!(
+                        queries <= n && objects <= 4 * n as u64,
+                        "{queries} {objects} {n}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// An answer of the kernel that leads nowhere is an error, not an endless search.
+#[test]
+fn a_page_that_does_not_go_on_is_an_answer_of_another_form() {
+    let f = tenant();
+    let id = builtin(&f, "office-1");
+    let named = BTreeSet::from([id.as_str()]);
+    for next in [
+        json!("00000000-0000-0000-0000-000000000001"),
+        json!("x"),
+        json!(3),
+    ] {
+        let page = json!({ "items": [], "next": next }).to_string();
+        let key = format!("query {}", TYPES[0]);
+        f.state.borrow_mut().answers.insert(key, page);
+        let e = schemes_of(&f.as_(CARRIER), TYPES[0], &named, &[]).unwrap_err();
+        let e: Value = serde_json::from_str(&e).unwrap();
+        assert_eq!(e["error_id"], "colors.kernel_answer", "{next}");
+        assert_eq!(e["params"]["function"], "query");
+    }
+}
+
+/// The kernel leaves an object out of a page when it cannot build its view, and `next` names it all the
+/// same: it counts as not found, and the search goes on after `next`.
+#[test]
+fn an_object_left_out_of_a_page_is_not_found() {
+    let f = tenant();
+    let ids = f.store().ids_of(TYPES[0]);
+    let (first, second, last) = (&ids[0], &ids[1], &ids[2]);
+    let sys = f.as_(CARRIER);
+    let view: Value = serde_json::from_str(&sys.get(second).unwrap()).unwrap();
+    let named = BTreeSet::from([first.as_str(), second.as_str()]);
+    for (items, found) in [(json!([]), vec![]), (json!([view]), vec![second.clone()])] {
+        for next in [second, last] {
+            quiet(&f);
+            let page = json!({ "items": items, "next": next }).to_string();
+            let key = format!("query {}", TYPES[0]);
+            f.state.borrow_mut().answers.insert(key, page);
+            let answer = schemes_of(&sys, TYPES[0], &named, &[]).unwrap();
+            assert_eq!(answer.into_keys().collect::<Vec<_>>(), found);
+            assert_eq!(asked(&f.calls()).0, 1);
+        }
+    }
+}
+
+/// An object stored with both scheme types counts as a base scheme: it can be the default and an
+/// alternative, and is no signal scheme.
+#[test]
+fn an_object_of_both_kinds_is_chosen_as_a_base_scheme() {
+    let f = tenant();
+    let c = config(&f);
+    let both = copy(&f, "office", "both", ROOM_CUSTOM);
+    {
+        let mut s = f.state.borrow_mut();
+        let o = s.store.objects.get_mut(&both).unwrap();
+        o.also
+            .insert("colors:SignalScheme".into(), Default::default());
+    }
+    let (std1, sig) = (builtin(&f, "standard-1"), builtin(&f, "signal-standard-2"));
+    let ops = json!([unlink(&c, "signal", &sig), link(LINK_SIGNAL, &c, &both)]);
+    refused(&f, ADMIN, ops, "signal", Some(&both));
+    let ops = json!([
+        unlink(&c, "colorScheme", &std1),
+        link(LINK_COLOR_SCHEME, &c, &both)
+    ]);
+    passes(&f, ADMIN, ops);
+    passes(&f, ADMIN, json!([link(LINK_ALLOWED, &c, &both)]));
+}
+
+/// What a change of the configuration costs follows the schemes it names, not those of the tenant: with
+/// 2000 more schemes the hook makes the same calls and asks for as many objects.
+#[test]
+fn a_change_of_the_configuration_costs_the_same_with_many_schemes() {
+    let f = tenant();
+    let c = config(&f);
+    let (std1, office) = (builtin(&f, "standard-1"), builtin(&f, "office-1"));
+    let first = copy(&f, "vivid", "first", ROOM_CUSTOM);
+    set_config(&f, LINK_ALLOWED, &[&office]);
+    let cost = |ops: Value| {
+        quiet(&f);
+        passes(&f, ADMIN, ops);
+        let calls = f.state.borrow().hook_calls.clone();
+        let made: Vec<&str> = calls.iter().map(|c| c.function).collect();
+        (made, asked(&calls))
+    };
+    let default = |from: &str, to: &str| {
+        json!([
+            unlink(&c, "colorScheme", from),
+            link(LINK_COLOR_SCHEME, &c, to)
+        ])
+    };
+    let few = [cost(default(&std1, &first)), cost(default(&first, &std1))];
+    for i in 0..2000 {
+        let family = if i % 4 == 0 {
+            "signal-standard"
+        } else {
+            "vivid"
+        };
+        copy(&f, family, &format!("own-{i}"), ROOM_CUSTOM);
+    }
+    let many = [cost(default(&std1, &first)), cost(default(&first, &std1))];
+    assert_eq!(few, many);
+    let last = copy(&f, "vivid", "last", ROOM_CUSTOM);
+    let (_, (queries, objects)) = cost(default(&std1, &last));
+    // four schemes named (default, allowed, contrast, signal), and the one signal scheme
+    assert!(queries <= 5 && objects <= 17, "{queries} {objects}");
 }
 
 /// A default that ended (its scheme deleted) has to be chosen again with the next change.
@@ -1076,6 +1309,8 @@ fn the_hook_reads_as_the_system_account() {
         [
             (ADMIN, "impersonate"),
             (CARRIER, "get"),
+            // the base schemes, whether the signal scheme is one too, and the signal scheme
+            (CARRIER, "query"),
             (CARRIER, "query"),
             (CARRIER, "query"),
         ]

@@ -56,7 +56,7 @@
 //! `resolve` ignores a choice that is no longer allowed.
 
 use std::cell::OnceCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use colors_logic::rules::{Kind, check_color_scheme, check_config, check_settings};
 use serde_json::{Map, Value, json};
@@ -349,7 +349,6 @@ fn own_config<H: Host>(
     or_linked(&mut choice.color_scheme, COLOR_SCHEME);
     or_linked(&mut choice.signal, "signal");
     or_linked(&mut choice.contrast_scheme, "contrastScheme");
-    // both kinds as lists of ids: `allowed` can be long, and one query answers for many entries
     let ends = [COLOR_SCHEME, ALLOWED, "contrastScheme", "signal"];
     // an object that became the configuration in this order (`create`, also for an attached type) may
     // have had a `colorScheme` before, which no event names: all it names is new
@@ -365,8 +364,24 @@ fn own_config<H: Host>(
         .into_iter()
         .flat_map(|end| newly(end).into_iter().map(move |x| (end, x)))
         .collect();
-    let base = schemes_of(sys, BASE_SCHEME, &new)?;
-    let signal = schemes_of(sys, SIGNAL_SCHEME, &new)?;
+    // the kinds of all schemes named, not one by one: `allowed` can be long
+    let single = [
+        &choice.color_scheme,
+        &choice.contrast_scheme,
+        &choice.signal,
+    ];
+    let mut named: BTreeSet<&str> = single.into_iter().flatten().map(String::as_str).collect();
+    named.extend(
+        choice
+            .allowed
+            .iter()
+            .chain(new.iter().map(|(_, x)| x))
+            .map(String::as_str),
+    );
+    let base = schemes_of(sys, BASE_SCHEME, &named, &new)?;
+    // a base scheme counts as one whatever else it is
+    named.retain(|x| !base.contains_key(*x));
+    let signal = schemes_of(sys, SIGNAL_SCHEME, &named, &new)?;
     check_config(&choice, |x| {
         if base.contains_key(x) {
             Kind::Base
@@ -436,35 +451,117 @@ fn other_config<H: Host>(sys: &H, view: &Value, params: &Value) -> Result<(), St
     Ok(())
 }
 
-/// The objects of type `ty` the handle may read, page by page, by id; with their view those `new` names.
-/// The kernel answers whole views, so a scheme newly named is not read again.
-fn schemes_of<H: Host>(
+/// Those of the objects `named` that `query` on type `ty` answers for the handle, by id; with their view
+/// those `new` names. The kernel answers whole views, so a scheme newly named is not read again.
+///
+/// `query` and not `get`: `query` answers an object only where the handle reads the part `ty`, while a view
+/// names a type as soon as one part of the object is readable, and carries every reference besides.
+///
+/// The kernel orders by id and builds a view for every object it answers, so each page starts right before
+/// the first id still open, and its size follows the ids found: all of them at first, then twice what the
+/// page before found. That is one page for ids that lie close together and at most four views and one query
+/// per id otherwise, however many schemes the tenant has; no object is read twice.
+pub(crate) fn schemes_of<H: Host>(
     h: &H,
     ty: &str,
+    named: &BTreeSet<&str>,
     new: &[(&str, String)],
 ) -> Result<BTreeMap<String, Option<Value>>, String> {
     let bad = || kernel_answer("query");
     let mut out = BTreeMap::new();
-    let mut after: Option<String> = None;
-    loop {
-        let mut filter = json!({ "limit": PAGE });
-        if let Some(a) = &after {
-            filter["after"] = json!(a);
+    // what is no id names no object
+    let mut open: BTreeSet<u128> = named.iter().filter_map(|x| number(x)).collect();
+    let mut size = open.len();
+    while let Some(&first) = open.first() {
+        let mut filter = json!({ "limit": size.min(open.len()).clamp(1, PAGE as usize) });
+        if let Some(before) = first.checked_sub(1) {
+            filter["after"] = json!(uuid(before));
         }
         let page = parse(&h.query(ty, &filter.to_string())?, "query")?;
         let items = page
             .get("items")
             .and_then(Value::as_array)
             .ok_or_else(bad)?;
+        let mut found = 0;
         for v in items {
             let id = v.get("id").and_then(Value::as_str).ok_or_else(bad)?;
-            let named = new.iter().any(|(_, x)| x == id);
-            out.insert(id.to_string(), named.then(|| v.clone()));
+            if named.contains(id) {
+                found += 1;
+                let is_new = new.iter().any(|(_, x)| x == id);
+                out.insert(id.to_string(), is_new.then(|| v.clone()));
+            }
         }
+        size = 2 * found;
+        // the page tells of every id up to `next`, the last one of all
         match page.get("next") {
-            None | Some(Value::Null) => return Ok(out),
-            Some(Value::String(n)) if after.as_deref() != Some(n) => after = Some(n.clone()),
+            None | Some(Value::Null) => break,
+            Some(Value::String(n)) => {
+                let last = number(n).filter(|l| *l >= first).ok_or_else(bad)?;
+                open = open.split_off(&last);
+                open.remove(&last);
+            }
             _ => return Err(bad()),
+        }
+    }
+    Ok(out)
+}
+
+/// An object id as a number; the kernel orders ids by it.
+fn number(id: &str) -> Option<u128> {
+    let digits = id.replace('-', "");
+    let whole = digits.len() == 32 && digits.bytes().all(|b| b.is_ascii_hexdigit());
+    u128::from_str_radix(&digits, 16).ok().filter(|_| whole)
+}
+
+/// The id of a number, in the kernel's form.
+fn uuid(n: u128) -> String {
+    let h = format!("{n:032x}");
+    let parts = [&h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..]];
+    parts.join("-")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{number, uuid};
+
+    /// The id before another one is in the kernel's form too, also where the step reaches into the groups
+    /// before.
+    #[test]
+    fn an_id_and_the_one_before_it_are_in_the_form_of_the_kernel() {
+        for id in [
+            "00000000-0000-0000-0000-000000000000",
+            "0b5e7f31-94c2-4a6d-8e10-3f7a9c5d2b48",
+            "ffffffff-ffff-ffff-ffff-ffffffffffff",
+        ] {
+            assert_eq!(number(id).map(uuid).as_deref(), Some(id));
+        }
+        for (id, before) in [
+            (
+                "0b5e7f31-94c2-4a6d-8000-000000000000",
+                "0b5e7f31-94c2-4a6d-7fff-ffffffffffff",
+            ),
+            (
+                "0b5e7f31-94c2-4a6d-0000-000000000000",
+                "0b5e7f31-94c2-4a6c-ffff-ffffffffffff",
+            ),
+            (
+                "0b5e7f31-0000-0000-0000-000000000000",
+                "0b5e7f30-ffff-ffff-ffff-ffffffffffff",
+            ),
+            (
+                "0b5e7f31-94c2-4a6d-8e10-3f7a9c5d2b40",
+                "0b5e7f31-94c2-4a6d-8e10-3f7a9c5d2b3f",
+            ),
+        ] {
+            assert_eq!(uuid(number(id).unwrap() - 1), before);
+        }
+        for text in [
+            "",
+            "none",
+            "0b5e7f31",
+            "zb5e7f31-94c2-4a6d-8e10-3f7a9c5d2b48",
+        ] {
+            assert_eq!(number(text), None);
         }
     }
 }

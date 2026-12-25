@@ -1424,8 +1424,8 @@ fn a_marked_scheme_that_is_a_logo_too_is_neither_deleted_nor_detached() {
     assert!(logos(&f).is_empty());
 }
 
-/// In a room outside the module's the system account reads the logo side only (through the scheme it
-/// belongs to): the writer's view shows the scheme side.
+/// Where the system account reads the logo side only, the writer's view shows the scheme side. The fake
+/// host gives a part no room of its whole; the kernel does, and shows the system account both sides here.
 #[test]
 fn a_side_the_system_account_cannot_read_is_checked_in_the_writers_view() {
     let (f, a) = with_scheme();

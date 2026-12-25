@@ -620,15 +620,14 @@ of the hook is the same `object.not_found`, with `params.hook`.
   to a writer who holds `write` on a subtype alone, or whose `read` on `colors:Scheme` a block takes away. An order that attaches a scheme type to a logo and detaches it again is refused the
   same way, and so is one that updates a scheme outside the module's rooms and then detaches its scheme type:
   the hook cannot tell a type that is gone from one nobody here may read.
-- **A gap that stays:** a new object in a room outside the module's that neither its writer nor the system
-  account may read passes unchecked, because for the hook it is the same as an object deleted in the same
-  order. It never counts as an edition, and `colors-builtin` is not affected. The same holds for a change of
-  an object that is a scheme and a logo at once and lies in such a room, by a writer who reads the
-  logo and holds `write` on `colors:Scheme` while a block takes `read` on it away: the system account sees the logo only, as after an order
-  that changed the scheme and detached its type.
+- **A gap that stays:** an object, new or changed, that neither its writer nor the system account may read at
+  the end of the order, in a room outside the module's, passes unchecked, because for the hook it is the same
+  as an object deleted in the same order. It never counts as an edition, and `colors-builtin` is not affected.
+  An object that is a scheme and a logo at once is no such case as long as the scheme it is the logo of lies in
+  a room of the module: a part lies in every room of its whole, so the system account reads its scheme side too.
   The consequence: such a scheme can hold values that were never checked, and moving it to `colors` runs no
   hook. [`checkChoice`](#checkchoice) then refuses to choose it (`colors.scheme_unusable`). What stays is a scheme a
-  configuration names already: moved out, changed there in this way and moved back, it makes `resolve`
+  configuration names already: moved out, changed there unchecked and moved back, it makes `resolve`
   fail for everyone whose colors come from it, until it is repaired or another scheme is chosen.
 - A writer who reads the object only through another type it carries gets the module's answer and so
   learns the scheme type. That takes no right of this module: `read` on the other type, which may come
@@ -715,11 +714,13 @@ which no right at the root reaches, is read with the writer's access. A view lea
 reader may not read; the hook therefore also takes the targets of the links the order made, which
 the kernel names in the events.
 
-**Host calls.** Four for the module's own configuration: the identity, the configuration, and one
-query each for the ids of the base schemes and the signal schemes, per 500 schemes. The kernel
-builds the full view of every scheme for these queries, so the cost grows with all schemes of the
-tenant, not with the choice: nothing to notice up to some hundred schemes, and a matter of the
-order's time limit with several thousand. The values of newly named schemes cost no further read, however many
+**Host calls.** At least four for the module's own configuration: the identity, the configuration and one
+query per kind, which tell which of the schemes it names are base schemes and which signal schemes; five in
+a fresh tenant. The kernel
+builds the full view of every scheme a query answers, so the hook asks for pages of the size of the choice
+that start at the schemes named. Schemes that lie far apart among many others take more queries: at most one
+query and four views per scheme named and kind. The cost follows the choice, not the schemes of the tenant (up to 0.15.0
+every change read them all). The values of newly named schemes cost no further read, however many
 there are: these queries have answered them already. A frozen one among them, also one
 the tenant froze, adds the room, once per run; a built-in one also the list of built-in schemes, one `may` per
 edition looked at, and the newest edition where another one was named. A refusal reads the scheme at fault once
