@@ -519,3 +519,49 @@ fn uuid(n: u128) -> String {
     let parts = [&h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..]];
     parts.join("-")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{number, uuid};
+
+    /// The id before another one is in the kernel's form too, also where the step reaches into the groups
+    /// before.
+    #[test]
+    fn an_id_and_the_one_before_it_are_in_the_form_of_the_kernel() {
+        for id in [
+            "00000000-0000-0000-0000-000000000000",
+            "0b5e7f31-94c2-4a6d-8e10-3f7a9c5d2b48",
+            "ffffffff-ffff-ffff-ffff-ffffffffffff",
+        ] {
+            assert_eq!(number(id).map(uuid).as_deref(), Some(id));
+        }
+        for (id, before) in [
+            (
+                "0b5e7f31-94c2-4a6d-8000-000000000000",
+                "0b5e7f31-94c2-4a6d-7fff-ffffffffffff",
+            ),
+            (
+                "0b5e7f31-94c2-4a6d-0000-000000000000",
+                "0b5e7f31-94c2-4a6c-ffff-ffffffffffff",
+            ),
+            (
+                "0b5e7f31-0000-0000-0000-000000000000",
+                "0b5e7f30-ffff-ffff-ffff-ffffffffffff",
+            ),
+            (
+                "0b5e7f31-94c2-4a6d-8e10-3f7a9c5d2b40",
+                "0b5e7f31-94c2-4a6d-8e10-3f7a9c5d2b3f",
+            ),
+        ] {
+            assert_eq!(uuid(number(id).unwrap() - 1), before);
+        }
+        for text in [
+            "",
+            "none",
+            "0b5e7f31",
+            "zb5e7f31-94c2-4a6d-8e10-3f7a9c5d2b48",
+        ] {
+            assert_eq!(number(text), None);
+        }
+    }
+}

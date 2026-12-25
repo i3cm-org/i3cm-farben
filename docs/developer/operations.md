@@ -714,8 +714,9 @@ which no right at the root reaches, is read with the writer's access. A view lea
 reader may not read; the hook therefore also takes the targets of the links the order made, which
 the kernel names in the events.
 
-**Host calls.** Usually five for the module's own configuration: the identity, the configuration, and
-three queries that tell which of the schemes it names are base schemes and which signal schemes. The kernel
+**Host calls.** At least four for the module's own configuration: the identity, the configuration and one
+query per kind, which tell which of the schemes it names are base schemes and which signal schemes; five in
+a fresh tenant. The kernel
 builds the full view of every scheme a query answers, so the hook asks for pages of the size of the choice
 that start at the schemes named. Schemes that lie far apart among many others take more queries: at most one
 query and four views per scheme named and kind. The cost follows the choice, not the schemes of the tenant (up to 0.15.0

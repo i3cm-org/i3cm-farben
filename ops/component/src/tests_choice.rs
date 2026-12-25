@@ -495,6 +495,53 @@ fn a_page_that_does_not_go_on_is_an_answer_of_another_form() {
     }
 }
 
+/// The kernel leaves an object out of a page when it cannot build its view, and `next` names it all the
+/// same: it counts as not found, and the search goes on after `next`.
+#[test]
+fn an_object_left_out_of_a_page_is_not_found() {
+    let f = tenant();
+    let ids = f.store().ids_of(TYPES[0]);
+    let (first, second, last) = (&ids[0], &ids[1], &ids[2]);
+    let sys = f.as_(CARRIER);
+    let view: Value = serde_json::from_str(&sys.get(second).unwrap()).unwrap();
+    let named = BTreeSet::from([first.as_str(), second.as_str()]);
+    for (items, found) in [(json!([]), vec![]), (json!([view]), vec![second.clone()])] {
+        for next in [second, last] {
+            quiet(&f);
+            let page = json!({ "items": items, "next": next }).to_string();
+            let key = format!("query {}", TYPES[0]);
+            f.state.borrow_mut().answers.insert(key, page);
+            let answer = schemes_of(&sys, TYPES[0], &named, &[]).unwrap();
+            assert_eq!(answer.into_keys().collect::<Vec<_>>(), found);
+            assert_eq!(asked(&f.calls()).0, 1);
+        }
+    }
+}
+
+/// An object stored with both scheme types counts as a base scheme: it can be the default and an
+/// alternative, and is no signal scheme.
+#[test]
+fn an_object_of_both_kinds_is_chosen_as_a_base_scheme() {
+    let f = tenant();
+    let c = config(&f);
+    let both = copy(&f, "office", "both", ROOM_CUSTOM);
+    {
+        let mut s = f.state.borrow_mut();
+        let o = s.store.objects.get_mut(&both).unwrap();
+        o.also
+            .insert("colors:SignalScheme".into(), Default::default());
+    }
+    let (std1, sig) = (builtin(&f, "standard-1"), builtin(&f, "signal-standard-2"));
+    let ops = json!([unlink(&c, "signal", &sig), link(LINK_SIGNAL, &c, &both)]);
+    refused(&f, ADMIN, ops, "signal", Some(&both));
+    let ops = json!([
+        unlink(&c, "colorScheme", &std1),
+        link(LINK_COLOR_SCHEME, &c, &both)
+    ]);
+    passes(&f, ADMIN, ops);
+    passes(&f, ADMIN, json!([link(LINK_ALLOWED, &c, &both)]));
+}
+
 /// What a change of the configuration costs follows the schemes it names, not those of the tenant: with
 /// 2000 more schemes the hook makes the same calls and asks for as many objects.
 #[test]
