@@ -31,8 +31,8 @@ use crate::resolve::error_id;
 use crate::setup::{ROOM_CUSTOM, SCHEME, object_attributes};
 use crate::validate::PASSED;
 
-/// The type of schemes and its two kinds, as the kernel names them in `op.types`.
-const SCHEMES: [&str; 3] = [SCHEME, "colors:BaseScheme", "colors:SignalScheme"];
+/// The two kinds of schemes: the kernel names them in `op.types`, never the abstract type above.
+const SCHEMES: [&str; 2] = ["colors:BaseScheme", "colors:SignalScheme"];
 
 /// The most characters of a key.
 const KEY_LENGTH: usize = 64;

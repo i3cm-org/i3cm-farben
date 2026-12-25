@@ -399,8 +399,8 @@ version of `colors` you installed over the one of the image; otherwise the new i
   - With kernel 0.13.0-beta.1, a custom scheme that something still names cannot be deleted: a configuration, a copy,
     or a person who chose it (`object.referenced`). Until then such a reference simply ended, except the
     tenant's signal scheme. See [deleting a scheme in use](../developer/operations.md#deleting-a-scheme-in-use).
-  - With the same kernel, `delete` on `*` or on one type an object has had since its creation, but no facet and no
-    type for errors, deletes the whole object: a custom scheme that was created with a main type of another
+  - With the same kernel, `delete` on `*` or on one type the account may read and an object has had since its
+    creation, but no facet and no type for errors, deletes the whole object: a custom scheme that was created with a main type of another
     module goes with `delete` on that type. Built-in schemes stay.
 - **Higher data format:** the hook lifts custom schemes to the new format (`format`). Frozen built-in schemes are skipped and stay in the format they were created in. The module therefore reads every format from 1 up to its current one, permanently. Only a scheme whose format is newer than the module (for example after going back to an older module release) or below 1 is rejected, with `colors.format`. A format change alone needs no new edition of the built-in schemes.
 - **Changed color rule:** the result field `calc` goes up ([architecture](../architecture.md#determinism)). The release notes name the roles whose visible values change.

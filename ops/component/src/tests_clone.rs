@@ -240,7 +240,7 @@ fn a_clone_with_values_of_its_own() {
     for (source, ty, values, key) in [
         (
             &std1,
-            "colors:Scheme",
+            "colors:BaseScheme",
             json!({ "key": "a", "title": "T" }),
             "a",
         ),
@@ -252,20 +252,25 @@ fn a_clone_with_values_of_its_own() {
         ),
         (
             &own,
-            "colors:Scheme",
+            "colors:BaseScheme",
             json!({ "key": "c", "family": "x", "title": "T" }),
             "c",
         ),
         (
             &std1,
-            "colors:Scheme",
+            "colors:BaseScheme",
             json!({ "key": "d", "title": "T", "builtin": true, "edition": 7 }),
             "d",
         ),
-        (&own, "colors:Scheme", json!({ "title": "T" }), "own-copy"),
         (
             &own,
-            "colors:Scheme",
+            "colors:BaseScheme",
+            json!({ "title": "T" }),
+            "own-copy",
+        ),
+        (
+            &own,
+            "colors:BaseScheme",
             json!({ "family": "x", "title": "T" }),
             "x-copy",
         ),
@@ -285,17 +290,23 @@ fn a_clone_with_values_of_its_own() {
     let count = f.store().objects.len();
     for (ty, values, error) in [
         (
-            "colors:Scheme",
+            "colors:BaseScheme",
             json!({ "key": "own" }),
             "integrity.not_unique",
         ),
-        ("colors:Scheme", json!({ "key": "No Key" }), "colors.key"),
         (
-            "colors:Scheme",
+            "colors:BaseScheme",
+            json!({ "key": "No Key" }),
+            "colors.key",
+        ),
+        (
+            "colors:BaseScheme",
             json!({ "family": null }),
             "colors.definition",
         ),
         ("colors:SignalScheme", json!({}), "clone.unknown_type"),
+        // the type above is none the clone carries by name
+        ("colors:Scheme", json!({ "key": "x" }), "clone.unknown_type"),
     ] {
         let e = with(&own, ty, values).unwrap_err();
         assert_eq!(error_id(&e), error, "{e}");
@@ -319,7 +330,7 @@ fn values_of_another_type_are_not_the_schemes() {
             .insert(ty.into(), theirs.as_object().unwrap().clone());
         drop(s);
         let mut named = clone_op(&own);
-        named["types"] = json!({ "colors:Scheme": { "key": "mine" } });
+        named["types"] = json!({ "colors:BaseScheme": { "key": "mine" } });
         for (op, key) in [(clone_op(&own), "own-copy"), (named, "mine")] {
             let out = order(&f, PERSON, json!([op])).unwrap();
             let o = f.store().objects[out["c"].as_str().unwrap()].clone();
@@ -339,7 +350,7 @@ fn values_of_another_type_are_not_the_schemes() {
 fn a_later_step_names_a_clone_without_a_family() {
     let f = tenant();
     let mut op = clone_op(&builtin(&f, "standard-1"));
-    op["types"] = json!({ "colors:Scheme": { "family": null } });
+    op["types"] = json!({ "colors:BaseScheme": { "family": null } });
     let set = json!({ "op": "update", "id": "c",
         "types": { "colors:Scheme": { "key": "mine", "family": "mine" } } });
     let out = order(&f, PERSON, json!([op, set])).unwrap();

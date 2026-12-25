@@ -422,8 +422,9 @@ the `order()` of another module does the same but for the title, which stays tha
 above, `builtin` to `false` and `edition` to `0`. So a built-in scheme can be cloned this way too. It runs in
 the identity of the order and needs no right beyond the `create` of the clone.
 
-- **The clone can bring values itself:** with `"types": {"colors:Scheme": {"key": "ours", "title": "Ours"}}` in the
-  operation the copy keeps this key, `family` is set to it, and the title is the given one. A key that is
+- **The clone can bring values itself:** with `"types": {"colors:BaseScheme": {"key": "ours", "title": "Ours"}}` in the
+  operation (`colors:SignalScheme` for a signal scheme; the kernel refuses `colors:Scheme` with
+  `clone.unknown_type`, 400) the copy keeps this key, `family` is set to it, and the title is the given one. A key that is
   taken is refused (`integrity.not_unique`), not numbered. A given `family` without a key is the base of the
   generated key. `builtin` and `edition` cannot be given: the hook sets them.
 - **A later operation of the same order wins**, for example an `update` of the title. Set `key` and `family`
@@ -653,8 +654,9 @@ of the hook is the same `object.not_found`, with `params.hook`.
   protection here: from 0.13.0-alpha.2 on the kernel deletes
   frozen objects too, so this hook alone keeps built-in schemes from an account that holds `delete`.
 - **`delete` on one type is enough.** From kernel 0.13.0-beta.1 on, the whole object is deleted with `delete` on
-  `*`, or on one type it has had without a break since its creation, whatever other types it carries. A facet (a
-  type that requires or extends another one) and a type for errors do not count for this. So a scheme created
+  `*`, or on one type it has had without a break since its creation and that the account may read, whatever other
+  types it carries. A facet (a type that is only attached to objects of other types) and a type for errors do not
+  count for this. So a scheme created
   together with a main type of another module can be deleted by an account that holds `delete` on that type
   only, and the other way round; `delete` on a facet or on a type attached later is not enough. The hook runs
   for the scheme type all the same: a built-in scheme stays.
