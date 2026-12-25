@@ -29,8 +29,8 @@ jobs:
       rust-toolchain: stable
       typecat: true
       # The kernel the module is checked against: the commit of the kernel tag named in the comment,
-      # the oldest published kernel the module runs on (minKernel in i3cm/module.ts names
-      # 0.13.0-alpha.2, which has a tag but no images). The job pins checks
+      # the oldest kernel with published images the module runs on; minKernel in i3cm/module.ts stays
+      # 0.13.0-alpha.2, which has a tag but no images. The job pins checks
       # that this kernel still runs the module world the component is built against and, on main and
       # on a tag, that the commit is the one of a kernel tag. That step does not run on other
       # branches: set the commit of the tag on the branch already, before the merge, and check it by
