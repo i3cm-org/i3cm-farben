@@ -35,7 +35,7 @@ jobs:
       # branches: set the commit of the tag on the branch already, before the merge, and check it by
       # hand (git ls-remote --tags), or the first run on main fails. Move it on purpose, never to a
       # moving branch.
-      kernel-ref: b641eca0cc5a2adfe13abf0ec33e28e97be79735        # integrate/alpha2c, no tag yet
+      kernel-ref: 42488ff5aa21a2ec9fa895081e46a2e6b237b46d        # v0.13.0-alpha.2
       rust-targets: wasm32-wasip2
       # the component the package carries (module.wasm)
       module-wasm: colors_component.wasm

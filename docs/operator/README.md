@@ -283,7 +283,7 @@ interfaces. It leaves out a module whose code does not fit, but **not a mandator
 mandatory, so the start stops** with `module.code_mismatch`. This happens only if a later kernel no longer
 offers the module interface this package was built against. Find out before the upgrade: run
 `i3cm-server module check` of the new kernel image on the package
-(`<modules dir>/.packages/*.tar.gz`). If it reports `module.code_mismatch`, install a version of
+(`<modules dir>/.packages/colors.tar.gz`). If it reports `module.code_mismatch`, install a version of
 `colors` that fits both kernels first, or upgrade the module together with the kernel.
 
 ### What an upgrade brings in detail
