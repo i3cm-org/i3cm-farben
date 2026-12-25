@@ -1,26 +1,33 @@
 //! The operation `clone { source, title, key? }`: a copy of a scheme in the room `colors`, as
-//! the caller, in the open order of the request.
+//! the caller, in the open order of the request; and the hook [`name_copy`], which gives every copy
+//! its key.
 //!
-//! The copy comes from the logic crate (all notated values, not built in, edition 0, `family`
-//! equal to the key, `format` of the source, validated as a whole); here it is read, created in
-//! the room named `colors` and linked to its source (`origin`). Without a given key the copy is
-//! created as `<family>-copy`; when the kernel answers that the key is taken in the room
-//! (`conflicts`), the copy gets the next running number (`-copy-2`, `-copy-3`, …) in a further
-//! `order` call, at most [`RENUMBER`] times, up to `-copy-101`; if that is taken too, the kernel
-//! refuses the order with `integrity.not_unique` at its end. A given key is kept as it is: when
-//! it is taken, the kernel refuses the same way. A key the copy would get that breaks the pattern
-//! or the length of a key (a family of 60 or more characters) is `colors.key`: then pass a key.
-//! A logo is never copied.
+//! The kernel makes the copy (`{"op": "clone"}`): all notated values, the logo of a base scheme as a
+//! part of its own, and the link `base:clonedFrom` to the source. It leaves out what the type marks
+//! `@noClone` (`origin`, `supersedes`) and the `key`, which is unique in the room.
+//!
+//! The hook runs after every `create` of a scheme and does nothing but for a copy. There it sets
+//! `key` and `family` to `<family>-copy`, `builtin` to false and `edition` to 0, also for a clone the
+//! caller orders from the kernel without this operation. When the kernel answers that the key is taken in
+//! the room (`conflicts`), the copy gets the next running number (`-copy-2`, `-copy-3`, …) in a
+//! further `order` call, at most [`RENUMBER`] times, up to `-copy-101`; if that is taken too, the
+//! kernel refuses the order with `integrity.not_unique` at its end. What a later operation of the same
+//! order sets stands: the operation sets the title and a given key after the clone. A given key is
+//! kept as it is: when it is taken, the kernel refuses the same way.
+//!
+//! The operation checks source, title and key before it writes. A family of 60 or more characters
+//! needs a given key there (`colors.key`); the hook, which cannot ask for one, shortens it.
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::error::{from_logic, kernel_answer};
 use crate::host::Host;
-use crate::read::{self, parse};
-use crate::setup::{ROOM_CUSTOM, SCHEME, attributes};
+use crate::read::{self, params_error, parse};
+use crate::setup::{ROOM_CUSTOM, SCHEME, object_attributes};
+use crate::validate::PASSED;
 
-/// The reference from a copy to its source.
-pub const LINK_ORIGIN: &str = "colors:Scheme.origin";
+/// The most characters of a key.
+const KEY_LENGTH: usize = 64;
 
 /// The most running numbers tried for a key that is taken.
 pub const RENUMBER: usize = 100;
@@ -38,50 +45,88 @@ fn key_taken(answer: &Value, id: &str) -> bool {
         })
 }
 
+/// The key of copy `n` (from 1) of a scheme of `family`: `<family>-copy`, then `<family>-copy-<n>`,
+/// the family cut where the key would get too long.
+fn key_of(family: &str, n: usize) -> String {
+    let suffix = match n {
+        1 => "-copy".to_string(),
+        _ => format!("-copy-{n}"),
+    };
+    let family: String = family.chars().take(KEY_LENGTH - suffix.len()).collect();
+    family + &suffix
+}
+
+/// The hook of phase `after` on the `create` of a scheme. Only a clone has `clonedFrom`; every other
+/// `create` (and an `attach`) ends here without a call of the kernel. The family comes from the values
+/// the kernel took over (`op.types`).
+pub fn name_copy<H: Host>(conn: &H, params: &Value) -> Result<String, String> {
+    if params.get("clonedFrom").and_then(Value::as_str).is_none() {
+        return Ok(PASSED.into());
+    }
+    let id = params.get("id").and_then(Value::as_str);
+    let id = id.ok_or_else(|| params_error("id"))?;
+    let family = params
+        .pointer("/op/types")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .find_map(|(_, values)| values.get("family").and_then(Value::as_str))
+        .ok_or_else(|| params_error("op"))?;
+    for n in 1..=RENUMBER + 1 {
+        let key = key_of(family, n);
+        let mut values = json!({ "key": key, "family": key });
+        if n == 1 {
+            values["builtin"] = json!(false);
+            values["edition"] = json!(0);
+        }
+        let ops = json!([{ "op": "update", "id": id, "types": { SCHEME: values } }]);
+        if !key_taken(&parse(&conn.order(&ops.to_string())?, "order")?, id) {
+            break;
+        }
+    }
+    Ok(PASSED.into())
+}
+
 /// The operation; answers `{"id", "key", "link"}` of the copy.
 pub fn clone<H: Host>(conn: &H, params: &Value) -> Result<String, String> {
     let source = read::text(params, "source")?;
     let title = read::text(params, "title")?;
     let key = read::optional_text(params, "key")?;
     let stored = read::stored(conn, &source, "source")?;
-    let make = |taken: &[&str]| {
-        colors_logic::rules::clone_scheme(&stored.scheme, &stored.id, &title, key.as_deref(), taken)
-            .map_err(|mut e| {
-                if key.is_none() && e.error == "colors.key" {
-                    // the key comes from the family of the source, not from the caller
-                    e.hint = format!(
-                        "the copy would get the key {}-copy, which is too long; pass a key",
-                        stored.scheme.family()
-                    );
-                }
-                from_logic(&e)
-            })
-    };
-    let mut copy = make(&[])?;
-    let (ty, attrs) = attributes(&copy);
+    // the copy as the logic crate makes it: only its errors count here
+    colors_logic::rules::clone_scheme(&stored.scheme, &stored.id, &title, key.as_deref(), &[])
+        .map_err(|mut e| {
+            if key.is_none() && e.error == "colors.key" {
+                // the key comes from the family of the source, not from the caller
+                e.hint = format!(
+                    "the copy would get the key {}-copy, which is too long; pass a key",
+                    stored.scheme.family()
+                );
+            }
+            from_logic(&e)
+        })?;
+    let mut values = Map::new();
+    values.insert("title".into(), json!(title));
+    if let Some(key) = &key {
+        values.insert("key".into(), json!(key));
+        values.insert("family".into(), json!(key));
+    }
     let ops = json!([
-        { "op": "create", "ref": "copy", "room": ROOM_CUSTOM, "types": { ty: attrs } },
-        { "op": "link", "reference": LINK_ORIGIN, "from": "copy", "to": stored.id },
+        { "op": "clone", "id": stored.id, "ref": "copy", "room": ROOM_CUSTOM },
+        { "op": "update", "id": "copy", "types": { SCHEME: values } },
     ]);
-    let mut answer = parse(&conn.order(&ops.to_string())?, "order")?;
+    let answer = parse(&conn.order(&ops.to_string())?, "order")?;
     let id = answer
         .get("copy")
         .and_then(Value::as_str)
-        .ok_or_else(|| kernel_answer("order"))?
-        .to_string();
-    if key.is_none() {
-        let mut taken: Vec<String> = Vec::new();
-        for _ in 0..RENUMBER {
-            if !key_taken(&answer, &id) {
-                break;
-            }
-            taken.push(copy.key().to_string());
-            let refs: Vec<&str> = taken.iter().map(String::as_str).collect();
-            copy = make(&refs)?;
-            let ops = json!([{ "op": "update", "id": id,
-                "types": { SCHEME: { "key": copy.key(), "family": copy.family() } } }]);
-            answer = parse(&conn.order(&ops.to_string())?, "order")?;
-        }
-    }
-    Ok(json!({ "id": id, "key": copy.key(), "link": read::link(&id) }).to_string())
+        .ok_or_else(|| kernel_answer("order"))?;
+    let key = match key {
+        Some(key) => key,
+        None => object_attributes(&parse(&conn.get(id)?, "get")?)
+            .get("key")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or_else(|| kernel_answer("get"))?,
+    };
+    Ok(json!({ "id": id, "key": key, "link": read::link(id) }).to_string())
 }

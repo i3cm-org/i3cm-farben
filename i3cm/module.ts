@@ -4,10 +4,11 @@ import type { ProfileDef, CarrierDef, PageDef, OperationDef, HookDef } from "@i3
  * component is built against the module world 0.12.0, which kernel 0.12.7 introduced. `version` is
  * the version of the package: equal to the version of the Cargo workspace in ops/ and to the tag.
  * `minKernel` names the first kernel with all the module needs: hooks of phase `transaction`, the
- * person's settings in calls from other modules, a new configuration after a deleted one. Kernels
+ * person's settings in calls from other modules, a new configuration after a deleted one, and the
+ * operation `clone` of an order, which `kernelFeatures` names too. Kernels
  * from 0.12.2 to 0.13.0-alpha.1 cannot read a pre-release here and refuse the package with
  * `module.bad_part`. */
-export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.15.1", minKernel: "0.13.0-alpha.2" };
+export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.16.0", minKernel: "0.13.0-alpha.5", kernelFeatures: ["clone"] };
 
 /** The module's place on the color wheel (see docs/developer/color-rules.md, start numbers). */
 export const color = { start: 22 };
@@ -75,6 +76,7 @@ export const pages: PageDef[] = [
  * in its parameters as the caller, and the tenant's configuration and the schemes chosen there as
  * the module's own account, read only. `check` and `preview` read only as the caller. `clone` writes
  * a copy into the room `colors` as the caller, so it needs create there (colors:designer).
+ * `nameCopy` runs only as a hook, in the identity of the order, and gives a copy its key.
  * `validate` runs only as a hook, in the identity of the order; it reads as the module's own
  * account first (with the order's handle where that account cannot read), and compares both
  * identities to tell who writes. `checkChoice` runs only as a hook too, and reads the
@@ -86,12 +88,15 @@ export const operations: OperationDef[] = [
   { name: "check", dataSource: true },
   { name: "preview", dataSource: true },
   { name: "clone" },
+  { name: "nameCopy", hookOnly: true },
   { name: "validate", hookOnly: true, impersonates: ["system"] },
   { name: "checkChoice", hookOnly: true, impersonates: ["system"] },
   { name: "setup", hookOnly: true, impersonates: ["system"] },
 ];
 
-/** Hooks. `validate` checks every scheme once at the end of an order that created or changed it
+/** Hooks. `nameCopy` runs after a scheme is created and acts only on a clone, also one ordered from the
+ * kernel without the operation `clone`: a free key, the family equal to it, not built in, edition 0.
+ * `validate` checks every scheme once at the end of an order that created or changed it
  * or linked its `supersedes` (phase commit, on the end state; the hook on `colors:Scheme` holds
  * for both of its subtypes), refuses the deletion of a built-in scheme, and of any scheme in
  * colors-builtin by another account than the module's own, before it happens, refuses in phase
@@ -116,6 +121,7 @@ export const operations: OperationDef[] = [
  * the built-in schemes the tenant lacks, freezes them, and creates the tenant's configuration if
  * there is none; its writes pass through `validate` too. */
 export const hooks: HookDef[] = [
+  { type: "colors:Scheme", on: "create", phase: "after", op: "nameCopy" },
   { type: "colors:Scheme", on: "create", phase: "commit", op: "validate" },
   { type: "colors:Scheme", on: "update", phase: "commit", op: "validate" },
   { type: "colors:Scheme", on: "link", end: "supersedes", phase: "commit", op: "validate" },

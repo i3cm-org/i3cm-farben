@@ -35,7 +35,7 @@ changes light mode only; for `warning` the dark red–yellow–green scale keeps
 Switch off `darkLock` for that class to let dark mode follow the rule again.
 
 Built-in schemes cannot be changed. To adapt one, [clone](../developer/operations.md#clone) it on
-the `main` page and change the copy. Its [checks](../developer/checks.md) show at once whether
+the `main` page and change the copy; the logo is copied along. Its [checks](../developer/checks.md) show at once whether
 text contrast, surfaces and module colors still work. Check results never prevent saving or
 choosing a scheme.
 

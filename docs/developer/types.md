@@ -40,8 +40,10 @@ A color scheme is either a base scheme or a signal scheme; the kind is the subty
 | `format` | `Int` | version of the data format, currently 1 (see [operation](../operator/README.md#what-an-upgrade-brings-in-detail)) |
 | `builtin` | `boolean`, indexed | built in and read-only |
 | `edition` | `Int` | edition of a built-in scheme, 1 or higher (`colors.value_range` otherwise); 0 for custom schemes |
-| `origin?` | `Ref<Scheme, "clones">` | the scheme this one was cloned from |
+| `origin?` | `Ref<Scheme, "originOf">` | the scheme this one was cloned from, for copies made before 0.16.0. No longer written: later copies carry the kernel's `clonedFrom` ([`clone`](operations.md#clone)) |
 | `supersedes?` | `Ref<Scheme, "supersededBy", "0..1">` | the previous edition of the same built-in scheme |
+
+A clone does not take over `origin` and `supersedes` (`@noClone`), nor the `key`, which is unique in the room.
 
 `key`, `family` and `title` are in the kernel's full-text search (`@searchable`), so a scheme is found
 there by its names, by whoever may read it.
@@ -396,7 +398,8 @@ object tree and in the file system that agents use. It is declared in `i3cm/aspe
 - A scheme is named by its `title`; where two titles in one folder collide, the name adds the
   `key` (`Standard (standard-1)`).
 - A scheme shows `key`, `family`, `title`, `edition`, `builtin` and the `key` of the scheme it was
-  cloned from (`origin`); a base scheme also its `length`.
+  cloned from (`clonedFrom`, for copies made before 0.16.0 `origin`; one of the two stays empty); a base scheme
+  also its `length`.
 - A base scheme has its logo as a sub node `logo`; the logo node is its file, under its own file
   name.
 
@@ -413,14 +416,14 @@ The manifest `i3cm/module.ts` declares:
 
 | Entry | Value |
 |---|---|
-| `module` | `{ name: "colors", requires: ["base"], mandatory: true, version, minKernel: "0.13.0-alpha.2" }`; `version` equals the Cargo workspace version and the release tag. Kernels from 0.12.2 to 0.13.0-alpha.1 cannot read a pre-release in `minKernel` and refuse the package with `module.bad_part` ([operation](../operator/README.md#on-an-older-kernel)) |
+| `module` | `{ name: "colors", requires: ["base"], mandatory: true, version, minKernel: "0.13.0-alpha.5", kernelFeatures: ["clone"] }`; `version` equals the Cargo workspace version and the release tag. Kernels from 0.12.2 to 0.13.0-alpha.1 cannot read a pre-release in `minKernel` and refuse the package with `module.bad_part` ([operation](../operator/README.md#on-an-older-kernel)) |
 | `color` | `{ start: 22 }`, the module's [start number](color-rules.md#start-numbers) |
 | `rooms` | `colors` and `colors-builtin` ([rooms](#rooms)) |
 | `profiles` | `colors:reader`, `colors:designer`, `colors:admin` (assigned to persons) and `colors:keeper` (for the module's own account only); see [profiles](../tenant-admin/README.md#profiles) |
 | `carriers` | `system`, the module's own account, with the profile `colors:keeper` |
 | `pages` | `main`, `choice` and `tenant` (below); `main` carries the icon `i3cm/ui/icons/colors.svg`, which the kernel's `typecat` asks of a `work` page from 0.13.0-alpha.2 on; the `typecat` of earlier kernels refuses the field (`page.unknown_field`) |
-| `operations` | `resolve` (`dataSource`, `impersonates: ["system"]`: the tenant's choice is read as the module's own account, read only); `check` and `preview` (`dataSource`), `clone` (writing), all three as the caller; `validate`, `checkChoice` and `setup` (`hookOnly`, `impersonates: ["system"]`) ([operations](operations.md)) |
-| `hooks` | `validate` on `colors:Scheme` (`create`, `update` and `link` at the end `supersedes` in phase `commit`, `create` (for an attach) and `delete` in phase `before`, `detach` in phase `transaction`) and on `colors:Logo` (`create`, `content` and `link` at the end `scheme` in phase `commit`) ([validate](operations.md#validate)); `checkChoice` on `colors:Config` (`create`, and `link` and `unlink` at the ends `allowed`, `signal` and `contrastScheme`), on `base:ModuleConfig` (`link` and `unlink` at the end `colorScheme`) and on `colors:Settings` (`link` at the end `scheme`), all in phase `commit`, and on `colors:Config` (`link`) in phase `transaction` ([checkChoice](operations.md#checkchoice)); `activate` and `upgrade`, both run `setup` ([setup](operations.md#setup)) |
+| `operations` | `resolve` (`dataSource`, `impersonates: ["system"]`: the tenant's choice is read as the module's own account, read only); `check` and `preview` (`dataSource`), `clone` (writing), all three as the caller; `nameCopy` (`hookOnly`), in the identity of the order; `validate`, `checkChoice` and `setup` (`hookOnly`, `impersonates: ["system"]`) ([operations](operations.md)) |
+| `hooks` | `nameCopy` on `colors:Scheme` (`create` in phase `after`) ([clone](operations.md#a-clone-without-this-operation)); `validate` on `colors:Scheme` (`create`, `update` and `link` at the end `supersedes` in phase `commit`, `create` (for an attach) and `delete` in phase `before`, `detach` in phase `transaction`) and on `colors:Logo` (`create`, `content` and `link` at the end `scheme` in phase `commit`) ([validate](operations.md#validate)); `checkChoice` on `colors:Config` (`create`, and `link` and `unlink` at the ends `allowed`, `signal` and `contrastScheme`), on `base:ModuleConfig` (`link` and `unlink` at the end `colorScheme`) and on `colors:Settings` (`link` at the end `scheme`), all in phase `commit`, and on `colors:Config` (`link`) in phase `transaction` ([checkChoice](operations.md#checkchoice)); `activate` and `upgrade`, both run `setup` ([setup](operations.md#setup)) |
 
 A right in the kernel covers only the part of a type it names. The profiles therefore name the
 abstract `colors:Scheme` beside `colors:BaseScheme` and `colors:SignalScheme`, and

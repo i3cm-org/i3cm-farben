@@ -25,7 +25,7 @@ rules, text rows and signal classes by their name (`shadeRules.muchLighter.amoun
 them on a read-only handle, also when another module calls them with `call-data`.
 
 **Built so far:** the WebAssembly component with [`resolve`](#resolve), [`check`](#check),
-[`preview`](#preview), [`clone`](#clone), the hook [`validate`](#validate) on schemes and logos,
+[`preview`](#preview), [`clone`](#clone) with its hook `nameCopy`, the hook [`validate`](#validate) on schemes and logos,
 the hook [`checkChoice`](#checkchoice) on configurations and on a person's choice, the lifecycle hook
 [`setup`](#setup) and the [error form](#error-form).
 
@@ -54,6 +54,7 @@ Errors come in a fixed order in `check` and `preview`: first the scheme (reading
 | [`check`](#check) | `dataSource` | the caller | `{ scheme, base?, modules? }` | check results |
 | [`preview`](#preview) | `dataSource` | the caller | `{ definition, base?, modules? }` | resolution and check results for a definition that is not saved; writes nothing |
 | [`clone`](#clone) | writing | the caller | `{ source, title, key? }` | creates a copy in the room `colors` |
+| [`nameCopy`](#a-clone-without-this-operation) | `hookOnly`; phase `after` on create of schemes | the identity of the order | the kernel's hook parameters | gives a clone its key, its family and the marks of a custom scheme; does nothing for any other create |
 | [`validate`](#validate) | `hookOnly`, `impersonates: ["system"]`; phase `commit` on create and update of schemes and on create and content of logos, phase `before` on attaching a scheme type and on delete of schemes, phase `transaction` on detaching one | the identity of the order; reads as the system account where the writer cannot, and tells the room of a scheme as the system account; in phase `transaction` the system account | the kernel's hook parameters | structural validation of schemes and logos, built-in schemes only by the system account |
 | [`checkChoice`](#checkchoice) | `hookOnly`, `impersonates: ["system"]`; phase `commit` on create of `colors:Config`, and on link and unlink of the references to schemes in `colors:Config` and of `colorScheme` in every module's configuration, and on link of `scheme` in `colors:Settings`; phase `transaction` on a link of `colors:Config` | the identity of the order, with which it reads a person's settings; reads the configuration and the referenced schemes as the system account; in phase `transaction` the system account | the kernel's hook parameters | validation of the tenant's choice and of a person's new choice |
 | [`setup`](#setup) | `hookOnly`, `impersonates: ["system"]` | the system account | — | lifecycle hooks `activate` and `upgrade` |
@@ -390,19 +391,48 @@ caller. The base scheme of a signal scheme and the modules of a base scheme are 
 ## `clone`
 
 `clone { source, title, key? }` creates a copy of the scheme `source` (its id) in the room
-`colors`, as the caller, in one order of the request.
+`colors`, as the caller, in one order of the request. The kernel makes the copy (its operation `clone` of an
+order); this operation adds the title and a given key. A clone ordered
+[from the kernel directly](#a-clone-without-this-operation) gives a valid custom scheme as well.
 
-- **Requires:** read access to the source and `create` in the room `colors` (`colors:designer`).
+- **Requires:** read access to the source and `create` in the room `colors` on the types the copy gets, for a
+  scheme with a logo also on `colors:Logo` (`colors:designer` has both).
   Without them the kernel's error comes back unchanged and nothing is created.
-- **Errors:** a given `key` that violates the key pattern is rejected with `colors.key`; so is a source whose family is too long for `<family>-copy` (60 characters or more), with a hint to pass a key. The copy is validated as a whole before it is created, so `clone` can answer with any of the [`validate` errors](#validate-errors) (a `title` longer than 120 characters gives `colors.text_length`). A missing `source` or `title`, a `key` that is not a string, or a `source` that is no scheme gives `colors.params`.
+- **Errors:** a given `key` that violates the key pattern is rejected with `colors.key`; so is a source whose family is too long for `<family>-copy` (60 characters or more), with a hint to pass a key. Source, title and key are checked before anything is written, so `clone` can answer with any of the [`validate` errors](#validate-errors) (a `title` longer than 120 characters gives `colors.text_length`). A missing `source` or `title`, a `key` that is not a string, or a `source` that is no scheme gives `colors.params`.
 - **What the copy takes over:** all notated values, also `format`. With data format 1, the only one so far, this has no effect.
-- **What changes:** `builtin` becomes `false` and `edition` becomes `0`. `origin` points to the source, `family` is set to the new key, and `supersedes` is cleared.
+- **What changes:** `builtin` becomes `false` and `edition` becomes `0`. `family` is set to the new key, and `supersedes` is cleared.
+- **The source:** the copy names it at the kernel's reference end `clonedFrom`; from the source, `clones` lists the copies. Copies made before 0.16.0 name it at `origin` instead (from the source: `originOf`), which is no longer written. A client that shows the source reads both; no scheme has both.
 - **Room:** the copy is created in the room named `colors`; the kernel takes the name of a room of the module in place of its id.
-- **`key`:** the given key, or `<family of the source>-copy`. If that key is taken in the room `colors`, the copy gets a running number (`-copy-2`, `-copy-3`, …): the kernel reports the taken key in the answer of the order, and the copy is renamed in the same request (an `update` of the part `colors:Scheme`, which declares `key` and `family`), at most 100 times, so the last key tried is `-copy-101`. If that is taken too, the kernel refuses the request with `integrity.not_unique` and nothing is created. A given key is kept as it is: if it is taken, the kernel refuses the request the same way.
-- **Logos:** a logo is not copied.
+- **`key`:** the given key, or `<family of the source>-copy`. If that key is taken in the room `colors`, the copy gets a running number (`-copy-2`, `-copy-3`, …), at most 100 times, so the last key tried is `-copy-101`. If that is taken too, the kernel refuses the request with `integrity.not_unique` and nothing is created. A given key is kept as it is: if it is taken, the kernel refuses the request the same way.
+- **Logos:** the logo of a base scheme is copied with it, as an object of its own: a change of one does not touch the other. It is checked like a new logo, so a stored one that breaks the [rules](types.md#colorslogo) stops the copy with the error of the logo: replace or delete it first. A logo the caller cannot read is left out.
 - **Result:** `{ "id": "<id of the copy>", "key": "<its key>", "link": "#a=_id&n=o:<id>" }` (TypeScript `CloneResult`).
 
 Base and signal schemes are cloned the same way.
+
+### A clone without this operation
+
+`{"op": "clone", "id": "<source>", "ref": "c", "room": "<id of the room colors>"}` in an order, a transaction or
+the `order()` of another module does the same but for the title, which stays that of the source. The hook
+`nameCopy` runs right after each scheme is created and acts only on a clone: it sets `key` and `family` as
+above, `builtin` to `false` and `edition` to `0`. So a built-in scheme can be cloned this way too. It runs in
+the identity of the order and needs no right beyond the `create` of the clone.
+
+- **A later operation of the same order wins**, for example an `update` of the title. Set `key` and `family`
+  together, to the same value: with `key` alone the family of the hook stays, and the order is refused with
+  `colors.builtin_readonly` (`field: "family"`).
+- **A long family is cut** so that the key keeps to 64 characters; only the operation asks for a key instead.
+- **The room has to be named.** Without `room` the kernel puts a clone into the root room.
+
+### What cannot be cloned
+
+Neither way copies
+
+- a scheme that is at the same time the logo of another scheme: it is a part of that scheme, and the
+  kernel puts the clone of a part only beside it (`clone.room_at_part`);
+- a scheme that also carries a type of another module, if the caller can read that type but not create it
+  in `colors` (`rights.denied`, or `room.unknown` where the caller cannot read the room). A type the caller
+  cannot read is left out, and so is one its module leaves out of clones; one its module forbids to clone
+  refuses the clone (`object.no_clone`).
 
 ## `validate`
 
@@ -951,7 +981,7 @@ The data-source operations reject:
 | `colors.definition` | `preview`, `validate` | the definition cannot be read: not a JSON object, a missing `type` or other missing or unknown field, or a value of the wrong kind; `field` names the place ([`preview`](#preview)). From `validate` with `field: "type"`: the stored object is a base scheme and a signal scheme at once |
 | `colors.too_large` | `check`, `preview` | `definition` above 64 KiB (bytes of the UTF-8 text as the module receives it), more than 200 entries in a given `modules`, or a module name in it longer than 64 characters (Unicode characters, not bytes; the field names the entry) |
 | `colors.no_access` | `resolve`, `check`, `preview`, `checkChoice` (a person's choice) | `resolve` and `checkChoice`: the module's own account can read neither a configured scheme nor a built-in edition of `standard` (or `signal-standard`): the built-in schemes were moved out of `colors-builtin` or hidden ([operation](../operator/README.md#if-resolve-answers-colorsno_access)); no `field`. `check` and `preview` of a signal scheme without `base`: the caller can read no base scheme to check it on (neither the tenant's default nor a built-in `standard`); `field` is `base`, and the hint says that naming a readable base scheme there helps |
-| `colors.params` | `resolve`, `check`, `preview`, `clone`, `validate`, `checkChoice` | a parameter is missing or of the wrong kind, or its id names an object of the wrong kind; `field` names the parameter (`scheme`, `base`, `signal`, `person`, `etag`, `modules`, `definition`, `source`, `title`, `key`; for the hooks `validate` and `checkChoice`, `type`, `phase`, `on` or `id`, set by the kernel: the manifest and the component disagree) |
+| `colors.params` | `resolve`, `check`, `preview`, `clone`, `nameCopy`, `validate`, `checkChoice` | a parameter is missing or of the wrong kind, or its id names an object of the wrong kind; `field` names the parameter (`scheme`, `base`, `signal`, `person`, `etag`, `modules`, `definition`, `source`, `title`, `key`; for the hooks `nameCopy`, `validate` and `checkChoice`, `type`, `phase`, `on`, `id` or `op`, set by the kernel: the manifest and the component disagree) |
 
 The component itself rejects:
 
@@ -960,7 +990,7 @@ The component itself rejects:
 | `colors.unreadable` | `validate`: an order changed a scheme or attached a scheme type, and neither the system account nor the writer reads the part `colors:Scheme` of the object at the end (`target`: the object; no `field`), so the change cannot be checked. Remedy: `read` on `colors:Scheme` in the room of the object, or move it to `colors` first ([what a writer without `read` is told](#what-a-writer-without-read-is-told)) |
 | `colors.unknown_operation` | an operation name the module does not have (`params.op`; `params.operations` lists the operations a request may call: `resolve`, `check`, `preview` and `clone`). The kernel refuses an operation the manifest does not declare itself, so this error means the manifest and the component disagree |
 | `colors.lifecycle_event` | `setup` called for another event than `activate` or `upgrade` (`field: "on"`); the kernel runs it only as the lifecycle hook |
-| `colors.kernel_answer` | `resolve`, `check`, `preview`, `clone`, `setup`, `validate`, `checkChoice`: an answer of the kernel without the form the module expects (`params.function`: `rooms`, `query`, `get`, `ends`, `modules`, `person-settings` or `order`), also an object with `builtin: true` in `colors-builtin` without a readable `key`, `family` or `edition`, a stored scheme whose attributes do not read as a scheme (its id in `target`), and a list from `modules()` beyond the limits of a given `modules` |
+| `colors.kernel_answer` | `resolve`, `check`, `preview`, `clone`, `nameCopy`, `setup`, `validate`, `checkChoice`: an answer of the kernel without the form the module expects (`params.function`: `rooms`, `query`, `get`, `ends`, `modules`, `person-settings` or `order`), also an object with `builtin: true` in `colors-builtin` without a readable `key`, `family` or `edition`, a stored scheme whose attributes do not read as a scheme (its id in `target`), and a list from `modules()` beyond the limits of a given `modules` |
 | `colors.builtin_conflict` | `setup` found built-in editions that contradict each other: two with the same key, two with the same family and edition, or one whose key is not `<family>-<edition>` (`params.key`, `params.id`). It writes nothing rather than create a second object ([`setup`](#setup)) |
 | `colors.builtin_missing` | `setup` would have to create the tenant's configuration, but for one of its references no built-in scheme of the family lives in `colors-builtin` (`field`: `colorScheme`, `allowed`, `signal` or `contrastScheme`; `params.family`), because an object that is no edition holds the key of the edition ([`setup`](#setup)) |
 
