@@ -284,7 +284,8 @@ mandatory, so the start stops** with `module.code_mismatch`. This happens only i
 offers the module interface this package was built against. Find out before the upgrade: run
 `i3cm-server module check` of the new kernel image on the package
 (`<modules dir>/.packages/colors.tar.gz`). If it reports `module.code_mismatch`, install a version of
-`colors` that fits both kernels first, or upgrade the module together with the kernel.
+`colors` that fits both kernels first, or upgrade the module together with the kernel. This concerns only a
+version of `colors` you installed over the one of the image; otherwise the new image brings its own.
 
 ### What an upgrade brings in detail
 
