@@ -378,14 +378,18 @@ version of `colors` you installed over the one of the image; otherwise the new i
   by the number of schemes in the tenant. Nothing else changes, and the kernel required stays 0.13.0-alpha.2.
 - **To 0.16.0:** the module needs kernel 0.13.0-beta.1 or later. Upgrade the kernel first, or both in one image
   ([on an older kernel](#on-an-older-kernel)). The kernel now makes the copy of a scheme
-  ([`clone`](../developer/operations.md#clone)); parameters, answer and generated keys stay as they were. Nothing
+  ([`clone`](../developer/operations.md#clone)); parameters and generated keys stay as they were. Nothing
   stored changes, and no rights or profiles do. What changes:
   - The logo of a base scheme is copied with it. Whoever clones one needs `create` on `colors:Logo` too
-    (`colors:designer` holds it), and a stored logo that breaks the rules stops the copy.
+    (`colors:designer` holds it), and a stored logo that breaks the rules stops the copy. The answer has a new field
+    `omitted` when something was left out, such as a logo the caller cannot read.
+  - Whoever may create in `colors` but not read there gets no `key` in the answer unless they gave one.
   - The source of a new copy stands at the kernel's reference end `clonedFrom`, no longer at `origin`. Copies made
     before keep `origin`. A client that shows the source reads both; the view shows both.
   - The end at the source that lists those earlier copies is called `originOf`, no longer `clones`: `clones` is
-    now the kernel's name for the copies it made.
+    now the kernel's name for the copies it made. Between the two upgrades nothing breaks: 0.15.1 loads on the new
+    kernel with a warning about that name, `GET /v1/objects/{id}/ends/clones` at a scheme goes on listing
+    the copies `colors:clone` made, and the kernel's own end stays hidden behind it until 0.16.0 is installed.
   - Schemes can also be cloned from the kernel without the module's operation, built-in ones included.
   - A scheme that is also the logo of another one can no longer be cloned, nor one with a type of
     another module that the caller reads but may not create
@@ -395,9 +399,9 @@ version of `colors` you installed over the one of the image; otherwise the new i
   - With kernel 0.13.0-beta.1, a custom scheme that something still names cannot be deleted: a configuration, a copy,
     or a person who chose it (`object.referenced`). Until then such a reference simply ended, except the
     tenant's signal scheme. See [deleting a scheme in use](../developer/operations.md#deleting-a-scheme-in-use).
-  - With the same kernel, `delete` on one type an object has had since its creation deletes the whole object:
-    a custom scheme that was created with a type of another module goes with `delete` on that type. Built-in
-    schemes stay.
+  - With the same kernel, `delete` on `*` or on one type an object has had since its creation, but no facet and no
+    type for errors, deletes the whole object: a custom scheme that was created with a main type of another
+    module goes with `delete` on that type. Built-in schemes stay.
 - **Higher data format:** the hook lifts custom schemes to the new format (`format`). Frozen built-in schemes are skipped and stay in the format they were created in. The module therefore reads every format from 1 up to its current one, permanently. Only a scheme whose format is newer than the module (for example after going back to an older module release) or below 1 is rejected, with `colors.format`. A format change alone needs no new edition of the built-in schemes.
 - **Changed color rule:** the result field `calc` goes up ([architecture](../architecture.md#determinism)). The release notes name the roles whose visible values change.
 

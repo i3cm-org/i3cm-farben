@@ -4,7 +4,8 @@
 //!
 //! The kernel makes the copy (`{"op": "clone"}`): all notated values, the logo of a base scheme as a
 //! part of its own, and the link `base:clonedFrom` to the source. It leaves out what the type marks
-//! `@noClone` (`origin`, `supersedes`) and the `key`, which is unique in the room.
+//! `@noClone` (`origin`, `supersedes`) and the `key`, which is unique in the room, and what the caller
+//! cannot read; the answer passes on its account of that (`omitted`).
 //!
 //! The hook runs after every `create` of a scheme and does nothing but for a copy. There it sets
 //! `key` and `family` to `<family>-copy`, `builtin` to false and `edition` to 0, also for a clone the
@@ -16,13 +17,16 @@
 //! kept as it is: when it is taken, the kernel refuses the same way.
 //!
 //! The operation checks source, title and key before it writes. A family of 60 or more characters
-//! needs a given key there (`colors.key`); the hook, which cannot ask for one, shortens it.
+//! needs a given key there (`colors.key`); the hook, which cannot ask for one, shortens it. A generated
+//! key is read back as the caller; one who may create in the room but not read there gets the answer
+//! without it.
 
 use serde_json::{Map, Value, json};
 
 use crate::error::{from_logic, kernel_answer};
 use crate::host::Host;
 use crate::read::{self, params_error, parse};
+use crate::resolve::error_id;
 use crate::setup::{ROOM_CUSTOM, SCHEME, object_attributes};
 use crate::validate::PASSED;
 
@@ -87,7 +91,21 @@ pub fn name_copy<H: Host>(conn: &H, params: &Value) -> Result<String, String> {
     Ok(PASSED.into())
 }
 
-/// The operation; answers `{"id", "key", "link"}` of the copy.
+/// What the kernel left out of the clone `name`, if anything: `omitted` of its report in the answer of
+/// an `order` call, whose values are counts and lists.
+fn omitted(answer: &Value, name: &str) -> Option<Value> {
+    let omitted = answer.get("cloned")?.get(name)?.get("omitted")?;
+    let empty = |v: &Value| match v {
+        Value::Null => true,
+        Value::Array(list) => list.is_empty(),
+        other => other.as_u64() == Some(0),
+    };
+    let some = omitted.as_object()?.values().any(|v| !empty(v));
+    some.then(|| omitted.clone())
+}
+
+/// The operation; answers `{"id", "key", "link"}` of the copy, without `key` when it was generated and
+/// the caller cannot read the copy, and with `omitted` when the kernel left something out.
 pub fn clone<H: Host>(conn: &H, params: &Value) -> Result<String, String> {
     let source = read::text(params, "source")?;
     let title = read::text(params, "title")?;
@@ -120,13 +138,21 @@ pub fn clone<H: Host>(conn: &H, params: &Value) -> Result<String, String> {
         .get("copy")
         .and_then(Value::as_str)
         .ok_or_else(|| kernel_answer("order"))?;
-    let key = match key {
-        Some(key) => key,
-        None => object_attributes(&parse(&conn.get(id)?, "get")?)
-            .get("key")
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .ok_or_else(|| kernel_answer("get"))?,
-    };
-    Ok(json!({ "id": id, "key": key, "link": read::link(id) }).to_string())
+    let mut out = json!({ "id": id, "link": read::link(id) });
+    match key {
+        Some(key) => out["key"] = json!(key),
+        None => match conn.get(id) {
+            Ok(copy) => {
+                let attributes = object_attributes(&parse(&copy, "get")?);
+                let key = attributes.get("key").filter(|k| k.is_string());
+                out["key"] = key.cloned().ok_or_else(|| kernel_answer("get"))?;
+            }
+            Err(e) if error_id(&e) == "object.not_found" => {}
+            Err(e) => return Err(e),
+        },
+    }
+    if let Some(omitted) = omitted(&answer, "copy") {
+        out["omitted"] = omitted;
+    }
+    Ok(out.to_string())
 }

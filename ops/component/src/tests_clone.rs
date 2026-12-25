@@ -258,7 +258,8 @@ fn the_logo_comes_along() {
         assert_ne!(logos[0], json!(first));
         let o = f.store().objects[logos[0].as_str().unwrap()].clone();
         assert_eq!(o.content, Some(("image/png".into(), PNG.to_vec())));
-        assert_eq!(o.links[CLONED_FROM], [first.as_str()]);
+        // only the scheme names its source
+        assert!(!o.links.contains_key(CLONED_FROM));
     }
     assert_eq!(f.store().ids_of("colors:Logo").len(), 3);
     // the clone of a logo alone would be a second one at its scheme
@@ -282,7 +283,15 @@ fn a_clone_needs_create_on_every_type() {
     let own = custom(&f, "own");
     let clone = |who: &str, id: &str| order(&f, who, json!([clone_op(id)]));
     let refusal = |r: Result<Value, Value>| error_id(&r.unwrap_err()).to_string();
-    assert_eq!(refusal(clone(READER, &own)), "room.unknown");
+    // the kernel says which of the two by whether the caller reads the room
+    let no_create = |r: Result<Value, Value>| {
+        let id = refusal(r);
+        assert!(
+            ["room.unknown", "rights.denied"].contains(&id.as_str()),
+            "{id}"
+        );
+    };
+    no_create(clone(READER, &own));
     assert_eq!(refusal(clone(OUTSIDER, &own)), "object.not_found");
     let schemes = ["colors:Scheme", "colors:BaseScheme", "colors:SignalScheme"];
     let create = Right::new(&["create"], &schemes, "colors");
@@ -299,9 +308,8 @@ fn a_clone_needs_create_on_every_type() {
     copy(&f, READER, json!({ "source": own, "title": "Ours" })).unwrap();
     logo(&f, &own, "image/png", PNG);
     let count = f.store().objects.len();
-    assert_eq!(refusal(clone(READER, &own)), "room.unknown");
-    let e = copy(&f, READER, json!({ "source": own, "title": "Ours" }));
-    assert_eq!(refusal(e), "room.unknown");
+    no_create(clone(READER, &own));
+    no_create(copy(&f, READER, json!({ "source": own, "title": "Ours" })));
     assert_eq!(f.store().objects.len(), count);
 }
 
@@ -319,6 +327,9 @@ fn schemes_with_other_types() {
     let copied = |id: &str| copy(&f, PERSON, json!({ "source": id, "title": "Ours" }));
     also(&own, "tasks:Note");
     let out = copied(&own).unwrap();
+    // the answer says that something stayed behind
+    let left = json!({ "unreadable": 1, "deletedLinks": [], "noClone": [] });
+    assert_eq!(out["omitted"], left);
     let o = f.store().objects[out["id"].as_str().unwrap()].clone();
     assert_eq!(o.types(), ["colors:BaseScheme"]);
     let reads = Right::new(&["read"], &["tasks:Note"], "colors");
@@ -326,11 +337,85 @@ fn schemes_with_other_types() {
         .borrow_mut()
         .extra_rights
         .push((PERSON.into(), reads));
-    assert_eq!(error_id(&copied(&own).unwrap_err()), "room.unknown");
+    let e = copied(&own).unwrap_err();
+    assert!(
+        ["room.unknown", "rights.denied"].contains(&error_id(&e)),
+        "{e}"
+    );
     let both = custom(&f, "both");
     also(&both, "colors:Logo");
     f.put_link(LOGO_OF, &both, &whole);
     assert_eq!(error_id(&copied(&both).unwrap_err()), "clone.room_at_part");
+}
+
+/// Whoever may create in the room but not read there gets the copy, and its key only when they gave it.
+#[test]
+fn a_copy_its_maker_cannot_read() {
+    let f = tenant();
+    let std1 = builtin(&f, "standard-1");
+    let schemes = ["colors:Scheme", "colors:BaseScheme"];
+    f.state.borrow_mut().extra_rights = vec![
+        (
+            OUTSIDER.into(),
+            Right::new(&["read"], &schemes, "colors-builtin"),
+        ),
+        (OUTSIDER.into(), Right::new(&["create"], &schemes, "colors")),
+    ];
+    let out = copy(&f, OUTSIDER, json!({ "source": std1, "title": "Ours" })).unwrap();
+    let id = out["id"].as_str().unwrap();
+    assert_eq!(out, json!({ "id": id, "link": format!("#a=_id&n=o:{id}") }));
+    let o = f.store().objects[id].clone();
+    assert_eq!(
+        (&o.attrs["key"], &o.attrs["title"]),
+        (&json!("standard-copy"), &json!("Ours"))
+    );
+    let given = json!({ "source": std1, "title": "Ours", "key": "ours" });
+    assert_eq!(copy(&f, OUTSIDER, given).unwrap()["key"], "ours");
+    // any other error of the kernel is the answer
+    let count = f.store().objects.len();
+    let last = f.store().objects.keys().last().cloned().unwrap();
+    let next = u64::from_str_radix(&last[24..], 16).unwrap() + 1;
+    let fault = json!({ "error_id": "store.unavailable", "status": 503, "params": {} });
+    f.state
+        .borrow_mut()
+        .failures
+        .insert(format!("get {}{next:012x}", &last[..24]), fault.to_string());
+    let e = copy(&f, OUTSIDER, json!({ "source": std1, "title": "Ours" })).unwrap_err();
+    assert_eq!(error_id(&e), "store.unavailable");
+    assert_eq!(f.store().objects.len(), count);
+}
+
+/// A copy keeps its source from being deleted until the link is ended, its logo not the logo of the
+/// source. No order makes that link.
+#[test]
+fn a_copy_protects_its_source() {
+    let f = tenant();
+    let own = custom(&f, "own");
+    let first = logo(&f, &own, "image/png", PNG);
+    let copied = copy(&f, PERSON, json!({ "source": own, "title": "Ours" })).unwrap();
+    let c = copied["id"].as_str().unwrap();
+    let delete = |id: &str| json!({ "op": "delete", "id": id });
+    order(&f, PERSON, json!([delete(&first)])).unwrap();
+    logo(&f, &own, "image/png", PNG);
+    let e = order(&f, PERSON, json!([delete(&own)])).unwrap_err();
+    assert_eq!(error_id(&e), "object.referenced");
+    let blocker = json!({ "object": c, "type": "*", "field": "clonedFrom", "target": own });
+    assert_eq!(e["params"]["blockers"], json!([blocker]));
+    let link = json!({ "op": "link", "reference": CLONED_FROM, "from": own, "to": c });
+    let e = order(&f, PERSON, json!([link])).unwrap_err();
+    assert_eq!(error_id(&e), "reference.kernel_managed");
+    // the source with its copy, or without it once the link is ended
+    let ended = json!({ "op": "unlink", "id": c, "end": "clonedFrom" });
+    let mut other = f.clone();
+    other.state = std::rc::Rc::new(std::cell::RefCell::new(crate::fake::State {
+        store: f.store(),
+        may_impersonate: true,
+        hooks: true,
+        ..Default::default()
+    }));
+    order(&other, PERSON, json!([delete(&own), delete(c)])).unwrap();
+    order(&f, PERSON, json!([ended, delete(&own)])).unwrap();
+    assert!(f.store().objects.contains_key(c) && !f.store().objects.contains_key(&own));
 }
 
 /// In an explicit transaction the copy has its key from the request that makes it; the end checks it

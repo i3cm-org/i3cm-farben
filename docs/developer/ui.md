@@ -133,7 +133,7 @@ The frame and other modules can import these types.
 | `ResolveResult` | `ResolvedScheme` or `ResolveUnchanged`; tell them apart by the field `unchanged` |
 | `CheckResult` | what `check` answers; `check` in a finding is one of the 23 names of `CheckName`; a signal scheme's result carries the scale in the deficiency views as `scaleViews`, five colors (`ScaleColors`) per mode and view, and the base scheme it was checked on as `base` (`SchemeRef`, `{ id, version }`) |
 | `PreviewResult` | what `preview` answers: `resolve` (`ResolvedValues`) and `check` (`CheckResult` without `scheme`, `version` and `link`) |
-| `CloneResult` | what `clone` answers: `id`, `key` and `link` of the copy |
+| `CloneResult` | what `clone` answers: `id`, `key` and `link` of the copy, and in `omitted` (`CloneOmitted`) what was left out, if anything; `key` is missing when it was generated and the caller may not read the copy |
 
 The parts are exported too (`Finding`, `CheckSummary`, `CheckName`, `ResolvedMode`,
 `ResolvedColor`, `ResolvedSignal`, `ResolvedScaleStep`, `ScaleText`, `ScaleColors`, `ResolvedText`, `ClipEntry`,

@@ -722,7 +722,8 @@ pub fn newest_edition<'a>(schemes: &'a [Scheme], family: &str) -> Option<&'a Sch
         .max_by_key(|s| edition(s))
 }
 
-/// A copy of a scheme: all notated values, not built in, `origin` on the source, `key` as given
+/// A copy of a scheme, to check what a clone would give and to make test data (the component leaves the
+/// copy itself to the kernel): all notated values, not built in, `origin` on the source, `key` as given
 /// or `<family>-copy` (with a running number while taken), `family` equal to the new key.
 /// A given key must match the key pattern (`colors.key`); the copy is validated as a whole.
 pub fn clone_scheme(

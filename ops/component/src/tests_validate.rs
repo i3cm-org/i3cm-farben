@@ -8,8 +8,8 @@ use colors_logic::{BaseScheme, Scheme, SignalScheme};
 use serde_json::{Value, json};
 
 use crate::fake::{
-    CARRIER, Fake, GUARDIAN, HookEntry, OTHER_SETTINGS, OUTSIDER, PERSON, READER, ROOM_BUILTIN,
-    ROOM_CUSTOM, ROOM_OTHER, Right, base64_encode, manifest_hooks,
+    CARRIER, FACET, Fake, GUARDIAN, HookEntry, OTHER_SETTINGS, OUTSIDER, PERSON, READER,
+    ROOM_BUILTIN, ROOM_CUSTOM, ROOM_OTHER, Right, base64_encode, manifest_hooks,
 };
 use crate::host::Host;
 use crate::setup::{self, LINK_SUPERSEDES};
@@ -1141,6 +1141,8 @@ fn deleting_an_unreadable_built_in_scheme_is_refused_and_told_nothing() {
     // the fake deletes frozen objects as the kernel does from 0.13.0-alpha.2 on, so the refusals above
     // are the hook's
     f.state.borrow_mut().hooks = false;
+    let config = f.store().ids_of("colors:Config")[0].clone();
+    f.state.borrow_mut().store.objects.remove(&config);
     order(&f, GUARDIAN, delete(&std1)).unwrap();
     assert!(f.store().by_key(ROOM_BUILTIN, "standard-1").is_none());
 }
@@ -1234,8 +1236,8 @@ fn a_view_without_the_marks_does_not_open_a_built_in_scheme() {
     order(&f, OUTSIDER, delete(&a)).unwrap();
 }
 
-/// From kernel 0.13.0-beta.1 on, `delete` on one type an object has had since its creation deletes all of
-/// it. The hook runs for the scheme type whatever type the right names, so a built-in scheme stays.
+/// From kernel 0.13.0-beta.1 on, `delete` on one type an object has had since its creation, but no facet,
+/// deletes all of it. The hook runs for the scheme type whatever type the right names, so a built-in scheme stays.
 #[test]
 fn the_right_to_delete_another_type_does_not_reach_a_built_in_scheme() {
     let (f, a) = with_scheme();
@@ -1269,14 +1271,21 @@ fn the_right_to_delete_another_type_does_not_reach_a_built_in_scheme() {
         .unwrap()
         .frozen = false;
     let both = json!([detach(&std1, OTHER_SETTINGS), { "op": "delete", "id": std1 }]);
-    order(&f, OUTSIDER, both).unwrap_err();
+    let e = order(&f, OUTSIDER, both).unwrap_err();
+    assert_eq!(e["error_id"], "object.not_found", "{e}");
     assert!(f.store().objects.contains_key(&std1));
     // where the system account does not read it, the writer is told what is missing
     give(&std1, ROOM_OTHER, false);
     rights(&["read", "delete"], ROOM_OTHER);
     refused(&f, OUTSIDER, delete(&std1), "object.not_found", "");
 
-    // a custom scheme: not with a type attached later, but with one it was created with
+    // a custom scheme: not with a facet or a type attached later, but with one it was created with
+    f.state.borrow_mut().store.objects.get_mut(&a).unwrap().also =
+        [(FACET.to_string(), Default::default())].into();
+    let facet = Right::new(&["read", "delete"], &[FACET], ROOM_CUSTOM);
+    f.state.borrow_mut().extra_rights = vec![(OUTSIDER.to_string(), facet)];
+    let e = order(&f, OUTSIDER, delete(&a)).unwrap_err();
+    assert_eq!(e["error_id"], "rights.denied", "{e}");
     give(&a, ROOM_CUSTOM, true);
     rights(&["read", "delete"], ROOM_CUSTOM);
     let e = order(&f, OUTSIDER, delete(&a)).unwrap_err();
@@ -1407,7 +1416,8 @@ fn a_type_taken_off_a_stored_object_with_both_does_not_come_back() {
 }
 
 /// `colorScheme` needs a base scheme: an object stored with both types and named there keeps
-/// `colors:BaseScheme` and can lose `colors:SignalScheme`. Deleting it is not refused.
+/// `colors:BaseScheme` and can lose `colors:SignalScheme`. The hook does not refuse to delete it; the kernel does
+/// while it is named.
 #[test]
 fn a_named_object_with_both_scheme_types_stays_a_base_scheme() {
     let (f, a) = with_both_schemes();
@@ -1423,7 +1433,9 @@ fn a_named_object_with_both_scheme_types_stays_a_base_scheme() {
     }
     order(&f, PERSON, json!([detach(&a, SIGNAL)])).unwrap();
     assert_eq!(f.store().objects[&a].types(), [BASE]);
-    order(&f, PERSON, json!([{ "op": "delete", "id": a }])).unwrap();
+    let delete = json!([{ "op": "delete", "id": a }]);
+    let e = order(&f, PERSON, delete).unwrap_err();
+    assert_eq!(e["error_id"], "object.referenced", "{e}");
 }
 
 /// A known limit: an object with a type of another kind can lose its scheme type and get the other

@@ -399,14 +399,18 @@ order); this operation adds the title and a given key. A clone ordered
   scheme with a logo also on `colors:Logo` (`colors:designer` has both).
   Without them the kernel's error comes back unchanged and nothing is created.
 - **Errors:** a given `key` that violates the key pattern is rejected with `colors.key`; so is a source whose family is too long for `<family>-copy` (60 characters or more), with a hint to pass a key. Source, title and key are checked before anything is written, so `clone` can answer with any of the [`validate` errors](#validate-errors) (a `title` longer than 120 characters gives `colors.text_length`). A missing `source` or `title`, a `key` that is not a string, or a `source` that is no scheme gives `colors.params`.
-- **What the copy takes over:** all notated values, also `format`. With data format 1, the only one so far, this has no effect.
+- **What the copy takes over:** all notated values, also `format`. With data format 1, the only one so far, this has no effect. From a frozen source, a built-in scheme for example, everything comes as it was when it was frozen, the `summary` too.
 - **What changes:** `builtin` becomes `false` and `edition` becomes `0`. `family` is set to the new key, and `supersedes` is cleared.
-- **The source:** the copy names it at the kernel's reference end `clonedFrom`; from the source, `clones` lists the copies. Copies made before 0.16.0 name it at `origin` instead (from the source: `originOf`), which is no longer written. A client that shows the source reads both; no scheme has both.
+- **The source:** the copy names it at the kernel's reference end `clonedFrom`; from the source, `clones` lists the copies. Copies made before 0.16.0 name it at `origin` instead (from the source: `originOf`), which is no longer written. A client that shows the source reads both; no scheme has both. Only the kernel sets `clonedFrom`: an order that links `base:clonedFrom` is refused (`reference.kernel_managed`), ending the link is allowed.
 - **Room:** the copy is created in the room named `colors`; the kernel takes the name of a room of the module in place of its id.
 - **`key`:** the given key, or `<family of the source>-copy`. If that key is taken in the room `colors`, the copy gets a running number (`-copy-2`, `-copy-3`, …), at most 100 times, so the last key tried is `-copy-101`. If that is taken too, the kernel refuses the request with `integrity.not_unique` and nothing is created. A given key is kept as it is: if it is taken, the kernel refuses the request the same way.
 - **Deleting the source later:** the copy's reference to it [stands in the way](#deleting-a-scheme-in-use) until it is ended.
-- **Logos:** the logo of a base scheme is copied with it, as an object of its own: a change of one does not touch the other. It is checked like a new logo, so a stored one that breaks the [rules](types.md#colorslogo) stops the copy with the error of the logo: replace or delete it first. A logo the caller cannot read is left out.
+- **Logos:** the logo of a base scheme is copied with it, as an object of its own: a change of one does not touch the other. It is checked like a new logo, so a stored one that breaks the [rules](types.md#colorslogo) stops the copy with the error of the logo: replace or delete it first. A logo the caller cannot read is left out (`omitted`). Only the scheme names its source, the copied logo does not name the logo it came from.
 - **Result:** `{ "id": "<id of the copy>", "key": "<its key>", "link": "#a=_id&n=o:<id>" }` (TypeScript `CloneResult`).
+  - `key` is missing when it was generated and the caller may create in `colors` but not read there.
+  - `omitted` is there only when the kernel left something out, as it reports it: `{ "unreadable": 1, "deletedLinks": [], "noClone": [] }`,
+    the number of types and parts the caller cannot read (the logo, a type of another module), ends whose target is
+    deleted, and types their module keeps out of clones.
 
 Base and signal schemes are cloned the same way.
 
@@ -638,10 +642,12 @@ of the hook is the same `object.not_found`, with `params.hook`.
   right to delete it, and `object.not_found` from the kernel to one who does not. Freezing is no second
   protection here: from 0.13.0-alpha.2 on the kernel deletes
   frozen objects too, so this hook alone keeps built-in schemes from an account that holds `delete`.
-- **`delete` on one type is enough.** From kernel 0.13.0-beta.1 on, `delete` on one type an object has had since
-  its creation deletes the whole object, whatever other types it carries. So a scheme created together
-  with a type of another module can be deleted by an account that holds `delete` on that type only, and
-  the other way round. The hook runs for the scheme type all the same: a built-in scheme stays.
+- **`delete` on one type is enough.** From kernel 0.13.0-beta.1 on, the whole object is deleted with `delete` on
+  `*`, or on one type it has had without a break since its creation, whatever other types it carries. A facet (a
+  type that requires or extends another one) and a type for errors do not count for this. So a scheme created
+  together with a main type of another module can be deleted by an account that holds `delete` on that type
+  only, and the other way round; `delete` on a facet or on a type attached later is not enough. The hook runs
+  for the scheme type all the same: a built-in scheme stays.
 - **Deleting a scheme that neither the writer nor the system account can read** (moved to a room
   outside the module's, for example) is refused as well: nobody can tell whether it is a
   built-in one, so the right to delete it is not enough. What counts is
@@ -1021,7 +1027,7 @@ scheme these are
 
 | Reference | Held by | Way out |
 |---|---|---|
-| `colorScheme`, `allowed`, `signal`, `contrastScheme` | the configuration of this module; `colorScheme` that of any module | choose another scheme, or end the link; in the same order if you like |
+| `colorScheme`, `allowed`, `signal`, `contrastScheme` | the configuration of this module; `colorScheme` that of any module | choose another scheme, in the same order if you like. `allowed`, `contrastScheme` and the `colorScheme` of another module can also just be ended; this module's `colorScheme` and `signal` need a scheme |
 | `scheme` | the settings of a person who chose it, whether the choice applies or not | the person chooses something else or ends the choice; nobody else can write their settings |
 | `clonedFrom`, for copies made before 0.16.0 `origin` | each copy of the scheme | end the link at the copy (`{"op": "unlink", "id": "<copy>", "end": "clonedFrom"}`, needs `write` on it), or delete the copy in the same order |
 
@@ -1032,9 +1038,8 @@ scheme these are
   scheme; so does the delete with `dry_run`.
 - **To stop offering a scheme there is no need to delete it:** take it out of `allowed`. Whoever chose it gets the
   default.
-- **The logo counts too.** The logo of a copy names the logo it was cloned from. Deleting the logo of the source, or the
-  source with it, needs that link ended as well (`clonedFrom` at the logo of the copy). Writing new content to the
-  logo needs nothing.
+- **A logo does not count.** It goes with its scheme, and the logo of a copy does not name the one it was cloned
+  from: the logo of the source can be deleted while there are copies.
 - **References held by frozen or deleted objects** do not count.
 - **Built-in schemes** cannot be deleted at all ([`validate`](#validate)).
 - References that ended because an earlier kernel deleted the scheme stay ended.
