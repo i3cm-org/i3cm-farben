@@ -60,7 +60,7 @@ which the TypeScript type check reads too;
 `--features test-package` adds a second edition of `standard` to the built-in schemes, for
 runtime tests of upgrades on throwaway tenants only; it is never released, CI never packs with
 it, and `setup` answers `"testPackage": true` with it. A tenant that has seen a test package keeps
-its test edition and is to be discarded. The module needs kernel 0.13.0-alpha.5 or later.
+its test edition and is to be discarded. The module needs kernel 0.13.0-beta.1 or later.
 
 The declarative part lives in [`i3cm/`](i3cm): the manifest [`module.ts`](i3cm/module.ts), the
 types in [`types/colors.ts`](i3cm/types/colors.ts), the view in

@@ -27,7 +27,7 @@ have content, the package goes into no image.
 
 | Need | Value |
 |---|---|
-| Kernel | **0.13.0-alpha.5 or later** (`minKernel`), with the feature `clone` (`kernelFeatures`). Older kernels refuse the package with `module.kernel_too_old`, before 0.13.0-alpha.2 with `module.bad_part`, and start without the module if it lies in the modules directory ([on an older kernel](#on-an-older-kernel)) |
+| Kernel | **0.13.0-beta.1 or later** (`minKernel`), with the feature `clone` (`kernelFeatures`). Older kernels refuse the package with `module.kernel_too_old`, before 0.13.0-alpha.2 with `module.bad_part`, and start without the module if it lies in the modules directory ([on an older kernel](#on-an-older-kernel)) |
 | Required modules | `base` |
 | Secrets, external services | none |
 | Network access | none |
@@ -261,7 +261,7 @@ kernel. Saving the settings again does not help; the kernel assigns `base:self` 
 
 ### On an older kernel
 
-The module needs kernel 0.13.0-alpha.5 or later. What a kernel that is too old does with the package:
+The module needs kernel 0.13.0-beta.1 or later. What a kernel that is too old does with the package:
 
 | Kernel | Installing the package | Package in the modules directory at the start, for example from an image |
 |---|---|---|
@@ -270,7 +270,7 @@ The module needs kernel 0.13.0-alpha.5 or later. What a kernel that is too old d
 | before 0.12.2 | not refused for this: it does not know `minKernel` | not left out for this either; the module's code does not fit these kernels, and the start can fail. Do not run the module there |
 
 - **`module.bad_part` means "kernel too old" here.** The kernels that answer it read `minKernel` only as
-  `MAJOR.MINOR.PATCH` and cannot read `0.13.0-alpha.5`. Their message asks to install the module again; that does
+  `MAJOR.MINOR.PATCH` and cannot read `0.13.0-beta.1`. Their message asks to install the module again; that does
   not help. Upgrade the kernel.
 - **The start does not stop, although `colors` is mandatory.** The server leaves the module out, together with
   every module that requires it, and serves all tenants with the others. The log says `module not loaded`
@@ -375,7 +375,7 @@ version of `colors` you installed over the one of the image; otherwise the new i
   place. Back up before you go to kernel 0.13: the way back to 0.12 is the backup.
 - **To 0.15.1:** changing the configuration of `colors` takes time by the number of schemes it names, no longer
   by the number of schemes in the tenant. Nothing else changes, and the kernel required stays 0.13.0-alpha.2.
-- **To 0.16.0:** the module needs kernel 0.13.0-alpha.5 or later. Upgrade the kernel first, or both in one image
+- **To 0.16.0:** the module needs kernel 0.13.0-beta.1 or later. Upgrade the kernel first, or both in one image
   ([on an older kernel](#on-an-older-kernel)). The kernel now makes the copy of a scheme
   ([`clone`](../developer/operations.md#clone)); parameters, answer and generated keys stay as they were. Nothing
   stored changes, and no rights or profiles do. What changes:
@@ -389,6 +389,11 @@ version of `colors` you installed over the one of the image; otherwise the new i
   - A scheme that is also the logo of another one can no longer be cloned, nor one with a type of
     another module that the caller reads but may not create
     ([what cannot be cloned](../developer/operations.md#what-cannot-be-cloned)).
+  - The attempt to delete a built-in scheme is refused as before (`colors.builtin_readonly`), now with a hint for
+    it: how to stop offering the scheme.
+  - With kernel 0.13.0-beta.1, `delete` on one type an object has had since its creation deletes the whole object:
+    a custom scheme that was created with a type of another module goes with `delete` on that type. Built-in
+    schemes stay.
 - **Higher data format:** the hook lifts custom schemes to the new format (`format`). Frozen built-in schemes are skipped and stay in the format they were created in. The module therefore reads every format from 1 up to its current one, permanently. Only a scheme whose format is newer than the module (for example after going back to an older module release) or below 1 is rejected, with `colors.format`. A format change alone needs no new edition of the built-in schemes.
 - **Changed color rule:** the result field `calc` goes up ([architecture](../architecture.md#determinism)). The release notes name the roles whose visible values change.
 

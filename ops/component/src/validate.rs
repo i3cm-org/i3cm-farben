@@ -34,7 +34,8 @@
 //!   update) is no scheme and passes.
 //! - **Schemes, phase `before`, on `delete`** (also a `detach` of a scheme type): an object with
 //!   `builtin: true`, or any scheme in `colors-builtin`, deleted by any account other than the
-//!   system account (`colors.builtin_readonly`, `field: "builtin"`). A `detach` of
+//!   system account (`colors.builtin_readonly`, `field: "builtin"`; a delete has a hint of its own). A
+//!   `detach` of
 //!   `colors:BaseScheme` is also refused for every account while the `colorScheme` of a
 //!   configuration names the object, whatever type is left (`colors.kind_fixed`,
 //!   `field: "colorScheme"`, the configuration in `target` if the writer may read it): that reference
@@ -96,7 +97,7 @@ use colors_logic::rules::{MAX_LOGO, validate_logo, validate_room};
 use serde_json::{Map, Value, json};
 
 use crate::choice::MODULE_CONFIG;
-use crate::error::{error, from_logic, kernel_answer};
+use crate::error::{error, error_with_hint, from_logic, kernel_answer};
 use crate::host::Host;
 use crate::read::{TYPES, params_error, parse, room};
 use crate::setup::{CARRIER, ROOM_BUILTIN, SCHEME, created_by, lies_in};
@@ -488,11 +489,11 @@ fn delete<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
     };
     let writer = Writer::new(conn, &sys);
     if builtin(&scheme_attributes(&view, SCHEME)) && !writer.is_carrier() {
-        return keep_builtin(conn, id);
+        return keep_builtin(conn, id, detach);
     }
     let builtin_room = room(&sys, ROOM_BUILTIN)?;
     if lies_in(&sys, &view, &builtin_room)? && !writer.is_carrier() {
-        return keep_builtin(conn, id);
+        return keep_builtin(conn, id, detach);
     }
     if detach
         && op_text(params, "type") == Some(TYPES[0])
@@ -560,11 +561,16 @@ pub(crate) fn at_end(error_id: &str, object: &str) -> String {
     error(error_id, Some("colorScheme"), None, p)
 }
 
-/// The answer to a delete of a built-in scheme: `colors.builtin_readonly` for a writer who reads it.
-/// Anyone else gets the answer of [`unseen`].
-fn keep_builtin<H: Host>(conn: &H, id: &str) -> Result<(), String> {
+/// The answer to a delete or `detach` of a built-in scheme: `colors.builtin_readonly` for a writer who
+/// reads it, for a delete with the hint for it. Anyone else gets the answer of [`unseen`].
+fn keep_builtin<H: Host>(conn: &H, id: &str, detach: bool) -> Result<(), String> {
     match readable(conn, id) {
-        Ok(()) => Err(readonly("builtin")),
+        Ok(()) if detach => Err(readonly("builtin")),
+        Ok(()) => Err(error_with_hint(
+            "colors.builtin_readonly",
+            "error-builtin-readonly-delete-hint",
+            Some("builtin"),
+        )),
         Err(e) => unseen(conn, id, e),
     }
 }

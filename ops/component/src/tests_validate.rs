@@ -393,7 +393,19 @@ fn a_guardian_writes_and_deletes_no_built_in_scheme() {
     let e = order(&f, GUARDIAN, update).unwrap_err();
     assert_eq!(e["error_id"], "object.frozen");
     let delete = json!([{ "op": "delete", "id": std1 }]);
-    refused(&f, GUARDIAN, delete, "colors.builtin_readonly", "builtin");
+    let e = refused(&f, GUARDIAN, delete, "colors.builtin_readonly", "builtin");
+    // a delete has a hint of its own, any change the one of the error
+    let hint = |name: &str| crate::error::text(&format!("error-builtin-readonly-{name}")).unwrap();
+    assert_eq!(e["hint"], hint("delete-hint"));
+    let taken_off = json!([detach(&std1, BASE)]);
+    let e = refused(
+        &f,
+        GUARDIAN,
+        taken_off,
+        "colors.builtin_readonly",
+        "builtin",
+    );
+    assert_eq!(e["hint"], hint("hint"));
 
     // a built-in object that is not frozen: the hook refuses writing and deleting it
     let (ty, attrs) = setup::attributes(&colors_logic::builtin_family("office").unwrap());
@@ -1219,6 +1231,57 @@ fn a_view_without_the_marks_does_not_open_a_built_in_scheme() {
         "builtin",
     );
     order(&f, OUTSIDER, title).unwrap();
+    order(&f, OUTSIDER, delete(&a)).unwrap();
+}
+
+/// From kernel 0.13.0-beta.1 on, `delete` on one type an object has had since its creation deletes all of
+/// it. The hook runs for the scheme type whatever type the right names, so a built-in scheme stays.
+#[test]
+fn the_right_to_delete_another_type_does_not_reach_a_built_in_scheme() {
+    let (f, a) = with_scheme();
+    let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+    let give = |x: &str, room: &str, later: bool| {
+        let mut s = f.state.borrow_mut();
+        let o = s.store.objects.get_mut(x).unwrap();
+        o.also.insert(OTHER_SETTINGS.into(), Default::default());
+        o.room = room.into();
+        o.later = later
+            .then(|| OTHER_SETTINGS.to_string())
+            .into_iter()
+            .collect();
+    };
+    let rights = |arts: &[&str], room: &str| {
+        let right = Right::new(arts, &[OTHER_SETTINGS], room);
+        f.state.borrow_mut().extra_rights = vec![(OUTSIDER.to_string(), right)];
+    };
+    let delete = |x: &str| json!([{ "op": "delete", "id": x }]);
+
+    give(&std1, ROOM_BUILTIN, false);
+    rights(&["read", "delete"], ROOM_BUILTIN);
+    let readonly = "colors.builtin_readonly";
+    refused(&f, OUTSIDER, delete(&std1), readonly, "builtin");
+    // the readable type taken off first: nothing is left the writer reads or may delete
+    f.state
+        .borrow_mut()
+        .store
+        .objects
+        .get_mut(&std1)
+        .unwrap()
+        .frozen = false;
+    let both = json!([detach(&std1, OTHER_SETTINGS), { "op": "delete", "id": std1 }]);
+    order(&f, OUTSIDER, both).unwrap_err();
+    assert!(f.store().objects.contains_key(&std1));
+    // where the system account does not read it, the writer is told what is missing
+    give(&std1, ROOM_OTHER, false);
+    rights(&["read", "delete"], ROOM_OTHER);
+    refused(&f, OUTSIDER, delete(&std1), "object.not_found", "");
+
+    // a custom scheme: not with a type attached later, but with one it was created with
+    give(&a, ROOM_CUSTOM, true);
+    rights(&["read", "delete"], ROOM_CUSTOM);
+    let e = order(&f, OUTSIDER, delete(&a)).unwrap_err();
+    assert_eq!(e["error_id"], "rights.denied", "{e}");
+    give(&a, ROOM_CUSTOM, false);
     order(&f, OUTSIDER, delete(&a)).unwrap();
 }
 

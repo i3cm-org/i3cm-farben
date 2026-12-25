@@ -50,8 +50,9 @@
 //!   pages by key).
 //!
 //! - **`may`** answers `read` and `history` from the same rights, at the object's room; an
-//!   object the identity cannot read gives `false`. `delete` asks for the right on each explicit type
-//!   and not for `read`, as the kernel's. A right names an art or `*` (every art but
+//!   object the identity cannot read gives `false`. `delete` asks for the right on one explicit
+//!   type the object has had since its creation (kernel 0.13.0-beta.1), else on each, and not for `read`, as
+//!   the delete itself. A right names an art or `*` (every art but
 //!   `backup`) and a type or `*`; `write` covers `read`; blocks are not modelled; a right on a supertype does not reach its subtypes here, so a
 //!   test names the explicit type. An object has one room: a second place, which the kernel
 //!   allows, is not modelled; a test that needs one writes the view's `rooms` itself.
@@ -135,7 +136,7 @@
 //! - **Not modelled: `move`, `place` and `remove`** (no hook runs for them; a test sets the room of an
 //!   object itself), hiding (a test puts an object where the identity cannot read it), and the park
 //!   rooms of modules.
-//! - **Clones** (`{"op": "clone", "id", "ref", "room"?}`, kernel 0.13.0-alpha.5). The object without its
+//! - **Clones** (`{"op": "clone", "id", "ref", "room"?}`, kernel 0.13.0-beta.1). The object without its
 //!   `key` (unique in the room) and with the logo as a part of its own, open, linked to its source
 //!   ([`CLONED_FROM`]). The references of a scheme stay behind (`@noClone`, a test compares this with
 //!   `colors.ts`); no other type that can be cloned here holds one but the logo. `create` is needed on every
@@ -339,6 +340,8 @@ pub struct Obj {
     pub content: Option<(String, Vec<u8>)>,
     /// the account whose order created the object (`created_by` of its view)
     pub created_by: String,
+    /// explicit types attached after the creation
+    pub later: BTreeSet<String>,
 }
 
 impl Obj {
@@ -1332,6 +1335,17 @@ impl Store {
                 .is_some_and(|w| w != id && self.can(rights, art, w))
     }
 
+    /// Whether `rights` let the whole object `id` be deleted: by `delete` on one explicit type it has
+    /// had since its creation, else on every explicit type.
+    pub fn may_delete(&self, rights: &[Right], id: &str) -> bool {
+        let Some(o) = self.objects.get(id) else {
+            return false;
+        };
+        let types = o.types();
+        let can = |t: &String| self.can_as(rights, "delete", id, t);
+        types.iter().any(|t| !o.later.contains(t) && can(t)) || types.iter().all(can)
+    }
+
     /// The ends object `id` has by its type, each with every object linked there, in the order
     /// the links were made at a holder end and in id order of the holders at a target end.
     pub fn ends_of(&self, id: &str) -> BTreeMap<String, Vec<String>> {
@@ -1904,6 +1918,7 @@ impl Fake {
                 version,
                 content: None,
                 created_by: CARRIER.into(),
+                later: BTreeSet::new(),
             },
         );
         id
@@ -2142,6 +2157,7 @@ impl Fake {
             }
             (copy.room, copy.frozen, copy.version) = (lies.clone(), false, s.txn);
             copy.created_by = self.me.clone();
+            copy.later.clear();
             out.push((id.to_string(), copy));
         }
         for (_, o) in &out {
@@ -2262,6 +2278,7 @@ impl Fake {
                         version: txn,
                         content: None,
                         created_by: self.me.clone(),
+                        later: BTreeSet::new(),
                     };
                     for (ty, attrs) in &types {
                         o.set(ty, write_values(ty, ty, attrs)?);
@@ -2351,6 +2368,7 @@ impl Fake {
                     }
                     let values = write_values(&ty, &ty, &op["values"])?;
                     let o = s.objects.get_mut(&id).expect("object");
+                    o.later.insert(ty.clone());
                     o.also.insert(ty.clone(), Map::new());
                     o.set(&ty, values);
                     o.version = txn;
@@ -2573,8 +2591,7 @@ impl Fake {
                     let o = s.objects.get(&id).ok_or_else(|| not_found(&id))?;
                     let types = o.types();
                     self.before(&s, "delete", &types, Some(&id), op, None)?;
-                    // on each explicit type
-                    if types.iter().any(|t| !s.can_as(&rights, "delete", &id, t)) {
+                    if !s.may_delete(&rights, &id) {
                         return Err(hidden(&s, "delete", &id));
                     }
                     // a frozen object may go, a part of a frozen whole only with its whole
@@ -2947,11 +2964,8 @@ impl Host for Fake {
         let s = self.state.borrow();
         let store = s.open.as_ref().unwrap_or(&s.store);
         if art == "delete" {
-            // on each explicit type, as a delete needs it; it does not ask for `read`
-            return Ok(store.objects.get(id).is_some_and(|o| {
-                let mut types = o.types().into_iter();
-                types.all(|t| store.can_as(&rights, "delete", id, &t))
-            }));
+            // as a delete needs it; it does not ask for `read`
+            return Ok(store.may_delete(&rights, id));
         }
         // `history`, like `read`, on a type of the object in its room; nothing for an object the
         // identity cannot read

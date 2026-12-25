@@ -132,6 +132,13 @@ pub fn error(
     build(error_id, hint(error_id, field), field, target, params)
 }
 
+/// As [`error`] without further values, with the hint `hint_key` of the texts in place of the error's
+/// own.
+pub fn error_with_hint(error_id: &str, hint_key: &str, field: Option<&str>) -> String {
+    let hint = fill(text(hint_key).unwrap_or(""), field);
+    build(error_id, hint, field, None, Map::new())
+}
+
 /// An error of the logic crate in the kernel's form, with the logic crate's hint.
 pub fn from_logic(e: &colors_logic::Error) -> String {
     build(
