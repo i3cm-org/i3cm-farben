@@ -73,7 +73,8 @@
 //!   `part`. Hooks of other phases do not run on the scheme for it. Write locks are not modelled.
 //! - **Deleting an object** ends the links to it, and the objects that held them get a version.
 //! - **Parts inherit rights.** A `colors:Logo` (`@partOf @inheritsRights`) may be read by whoever
-//!   may read the scheme it belongs to, as the kernel lets a part take the rights of its whole.
+//!   may read the scheme it belongs to, as the kernel lets a part take the rights of its whole. Not
+//!   modelled: a part also lies in every room of its whole, so rights in those rooms reach its other types.
 //! - **Personal rooms and settings.** Each person ([`is_person`]) has a room of their own
 //!   ([`personal_room`]) where `base:self` lets only them read, write and create settings
 //!   (`base:PersonSettings` and its subtypes); rights at the root, the guardian's included, do not

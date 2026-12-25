@@ -232,7 +232,9 @@ fn commit<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
     // Whether the system account would see a scheme type: it reads every part of a scheme or of the
     // module's configuration where it reads one of them. Two parts say nothing about the others: the
     // kernel's part of a configuration, which it reads in every room, and a logo, which it reads with
-    // the scheme of the logo wherever the logo lies. A logo that got a scheme type in this order is
+    // the scheme of the logo wherever the logo lies. (The kernel shows it the scheme side of such a logo
+    // too, a part lies in every room of its whole; the hook does not count on it.)
+    // A logo that got a scheme type in this order is
     // therefore no proof that the type is gone again. One that was changed as a scheme passes: a
     // writer of the part `colors:Scheme` reads it, unless a block takes `read` away.
     let got_scheme = has(params, |e| {
