@@ -37,7 +37,7 @@ a base scheme reads nothing of the tenant (only the names of the active modules,
 account may read) and needs no profile; creating the copy of `clone` needs `colors:designer`
 ([profiles](../tenant-admin/README.md#profiles)). Without the right the kernel's own error comes
 back unchanged (`object.not_found` for a scheme the caller may not read, `rights.denied` for a
-create the caller may not make). An id the kernel cannot read as an id at all gives its
+create the caller may not make, or `room.unknown` where the caller cannot read the room `colors` either). An id the kernel cannot read as an id at all gives its
 `object.bad_id`.
 
 `resolve` is the one operation that also reads as the module's system account: it reads the

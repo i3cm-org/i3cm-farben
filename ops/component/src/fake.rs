@@ -2079,6 +2079,11 @@ impl Fake {
                     let named: Vec<String> = types.keys().cloned().collect();
                     self.before(&s, "create", &named, None, op)?;
                     if types.keys().any(|ty| !may(&rights, "create", ty, &room)) {
+                        // a caller who cannot read the room gets the answer for an unknown one (the
+                        // kernel's `at_room`, from 0.13.0-alpha.2 on)
+                        if read_first && !op["room"].is_null() && !names_rooms(&rights) {
+                            return Err(kernel_error("room.unknown", 404, json!({ "room": room })));
+                        }
                         return Err(denied("create", &room));
                     }
                     let mut o = Obj {

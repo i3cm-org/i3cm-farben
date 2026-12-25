@@ -265,7 +265,7 @@ The module needs kernel 0.13.0-alpha.2 or later. What a kernel that is too old d
 | Kernel | Installing the package | Package in the modules directory at the start, for example from an image |
 |---|---|---|
 | 0.12.2 to 0.13.0-alpha.1 | refused with `module.bad_part` | the server starts **without the module** |
-| before 0.12.2 | not refused for this: it does not know `minKernel` | not left out for this either; do not run the module there |
+| before 0.12.2 | not refused for this: it does not know `minKernel` | not left out for this either; the module's code does not fit these kernels, and the start can fail. Do not run the module there |
 
 - **`module.bad_part` means "kernel too old" here.** These kernels read `minKernel` only as
   `MAJOR.MINOR.PATCH` and cannot read `0.13.0-alpha.2`. Their message asks to install the module again; that does
@@ -275,6 +275,16 @@ The module needs kernel 0.13.0-alpha.2 or later. What a kernel that is too old d
   with `module.bad_part`, and `GET /v1/modules` lists the module with `"loaded": false` and the error. A server
   that runs is therefore no proof that the module does: look there after a change of the image or the
   package. Remedy: upgrade the kernel; the next start loads the module and runs [`setup`](#if-setup-fails).
+
+### Before a kernel upgrade
+
+From 0.13.0-alpha.2 on, the kernel checks at the start whether the code of each module fits its
+interfaces. It leaves out a module whose code does not fit, but **not a mandatory one: `colors` is
+mandatory, so the start stops** with `module.code_mismatch`. This happens only if a later kernel no longer
+offers the module interface this package was built against. Find out before the upgrade: run
+`i3cm-server module check` of the new kernel image on the package
+(`<modules dir>/.packages/*.tar.gz`). If it reports `module.code_mismatch`, install a version of
+`colors` that fits both kernels first, or upgrade the module together with the kernel.
 
 ### What an upgrade brings in detail
 

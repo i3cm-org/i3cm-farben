@@ -2131,8 +2131,9 @@ fn unreadable_content_passes_a_png_by_its_media_type_and_refuses_an_svg() {
 #[test]
 fn a_person_without_write_on_the_scheme_adds_no_logo() {
     let (f, a) = with_scheme();
+    // the logo is created in a room the profiles of the module do not read
     let e = order(&f, READER, logo_ops(&a, "image/png", &png(64))).unwrap_err();
-    assert_eq!(e["error_id"], "rights.denied");
+    assert_eq!(e["error_id"], "room.unknown");
     // nor to a built-in scheme, which a designer may not write
     let std1 = id(&f, ROOM_BUILTIN, "standard-1");
     let e = order(&f, PERSON, logo_ops(&std1, "image/png", &png(64))).unwrap_err();

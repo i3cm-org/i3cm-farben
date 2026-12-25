@@ -1122,7 +1122,7 @@ fn the_fake_kernel_refuses_and_rolls_back_like_the_kernel() {
     };
     assert_eq!(
         refused(&person, json!([scheme_create("a", "x-1", ROOM_BUILTIN)])),
-        "rights.denied"
+        "room.unknown"
     );
     let freeze = json!([scheme_create("a", "x-1", ROOM_CUSTOM), { "op": "freeze", "id": "a" }]);
     assert_eq!(refused(&person, freeze), "rights.denied");
