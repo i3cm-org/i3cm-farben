@@ -74,10 +74,10 @@
 //!   `part`. Hooks of other phases do not run on the scheme for it. Write locks are not modelled.
 //! - **Deleting an object** something else still names is refused at the end of the order or transaction, after
 //!   the hooks of phase `commit`, with `object.referenced` (kernel 0.13.0-beta.1): every reference counts that is
-//!   held by an object neither frozen nor deleted by then. Its parts go with it.
-//!   `blockers` names every holder here, whoever asks. Differences: the links go at the delete already and their
-//!   holders get a version, so an `unlink` has to come before the `delete`, and a link pending in another
-//!   transaction is not seen.
+//!   held by an object neither frozen nor deleted by then, and not ended in the order, before the `delete` or
+//!   after it. A new link beside it does not end it. Its parts go with it.
+//!   `blockers` names every holder here, whoever asks. Differences: views and hooks see the links gone from the
+//!   delete on, their holders get a version, and a link pending in another transaction is not seen.
 //! - **Parts inherit rights.** A `colors:Logo` (`@partOf @inheritsRights`) may be read by whoever
 //!   may read the scheme it belongs to, as the kernel lets a part take the rights of its whole. Not
 //!   modelled: a part also lies in every room of its whole, so rights in those rooms reach its other types.
@@ -2455,7 +2455,7 @@ impl Fake {
                     let name = op["reference"].as_str().unwrap_or_default();
                     if name == CLONED_FROM {
                         let params = json!({ "reference": name });
-                        return Err(kernel_error("reference.kernel_managed", 409, params));
+                        return Err(kernel_error("reference.kernel_managed", 400, params));
                     }
                     let Some((_, holder, target, ..)) =
                         REFERENCES.iter().find(|r| r.0 == name).copied()
@@ -2541,6 +2541,7 @@ impl Fake {
                             let o = s.objects.get_mut(&id).expect("object");
                             o.links.remove(CLONED_FROM);
                             o.version = txn;
+                            s.cut.retain(|(h, name, _)| *h != id || name != CLONED_FROM);
                             s.note(&id, from_types, "unlink", &self.me);
                         }
                         continue;
@@ -2568,7 +2569,18 @@ impl Fake {
                         .get(name)
                         .and_then(|ts| ts.iter().position(|t| *t == to));
                     let Some(at) = at else {
-                        return Err(kernel_error("reference.not_found", 404, json!({})));
+                        // a target the order deleted before: only the holder lets go of it
+                        let named = (id.clone(), name.to_string(), to);
+                        let Some(cut) = s.cut.iter().position(|c| *c == named) else {
+                            return Err(kernel_error("reference.not_found", 404, json!({})));
+                        };
+                        if !s.frozen(&id, lifecycle)? {
+                            let at_from = Some((end.to_string(), named.2, name.into()));
+                            s.cut.remove(cut);
+                            s.note(&id, from_types.clone(), "unlink", &self.me);
+                            s.events.push((id, "unlink".into(), from_types, at_from));
+                        }
+                        continue;
                     };
                     if s.frozen(&id, lifecycle)? {
                         continue;

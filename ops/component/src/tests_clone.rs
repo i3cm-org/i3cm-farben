@@ -403,7 +403,10 @@ fn a_copy_protects_its_source() {
     assert_eq!(e["params"]["blockers"], json!([blocker]));
     let link = json!({ "op": "link", "reference": CLONED_FROM, "from": own, "to": c });
     let e = order(&f, PERSON, json!([link])).unwrap_err();
-    assert_eq!(error_id(&e), "reference.kernel_managed");
+    assert_eq!(
+        (error_id(&e), &e["status"]),
+        ("reference.kernel_managed", &json!(400))
+    );
     // the source with its copy, or without it once the link is ended
     let ended = json!({ "op": "unlink", "id": c, "end": "clonedFrom" });
     let mut other = f.clone();

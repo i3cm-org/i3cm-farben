@@ -401,7 +401,7 @@ order); this operation adds the title and a given key. A clone ordered
 - **Errors:** a given `key` that violates the key pattern is rejected with `colors.key`; so is a source whose family is too long for `<family>-copy` (60 characters or more), with a hint to pass a key. Source, title and key are checked before anything is written, so `clone` can answer with any of the [`validate` errors](#validate-errors) (a `title` longer than 120 characters gives `colors.text_length`). A missing `source` or `title`, a `key` that is not a string, or a `source` that is no scheme gives `colors.params`.
 - **What the copy takes over:** all notated values, also `format`. With data format 1, the only one so far, this has no effect. From a frozen source, a built-in scheme for example, everything comes as it was when it was frozen, the `summary` too.
 - **What changes:** `builtin` becomes `false` and `edition` becomes `0`. `family` is set to the new key, and `supersedes` is cleared.
-- **The source:** the copy names it at the kernel's reference end `clonedFrom`; from the source, `clones` lists the copies. Copies made before 0.16.0 name it at `origin` instead (from the source: `originOf`), which is no longer written. A client that shows the source reads both; no scheme has both. Only the kernel sets `clonedFrom`: an order that links `base:clonedFrom` is refused (`reference.kernel_managed`), ending the link is allowed.
+- **The source:** the copy names it at the kernel's reference end `clonedFrom`; from the source, `clones` lists the copies. Copies made before 0.16.0 name it at `origin` instead (from the source: `originOf`), which is no longer written. A client that shows the source reads both; no scheme has both. Only the kernel sets `clonedFrom`: an order that links `base:clonedFrom` is refused (`reference.kernel_managed`, 400), ending the link is allowed.
 - **Room:** the copy is created in the room named `colors`; the kernel takes the name of a room of the module in place of its id.
 - **`key`:** the given key, or `<family of the source>-copy`. If that key is taken in the room `colors`, the copy gets a running number (`-copy-2`, `-copy-3`, …), at most 100 times, so the last key tried is `-copy-101`. If that is taken too, the kernel refuses the request with `integrity.not_unique` and nothing is created. A given key is kept as it is: if it is taken, the kernel refuses the request the same way.
 - **Deleting the source later:** the copy's reference to it [stands in the way](#deleting-a-scheme-in-use) until it is ended.
@@ -409,8 +409,8 @@ order); this operation adds the title and a given key. A clone ordered
 - **Result:** `{ "id": "<id of the copy>", "key": "<its key>", "link": "#a=_id&n=o:<id>" }` (TypeScript `CloneResult`).
   - `key` is missing when it was generated and the caller may create in `colors` but not read there.
   - `omitted` is there only when the kernel left something out, as it reports it: `{ "unreadable": 1, "deletedLinks": [], "noClone": [] }`,
-    the number of types and parts the caller cannot read (the logo, a type of another module), ends whose target is
-    deleted, and types their module keeps out of clones.
+    the number of types, parts and link targets the caller cannot read (the logo, a type of another module), ends
+    whose target is deleted, and types their module keeps out of clones.
 
 Base and signal schemes are cloned the same way.
 
@@ -1027,7 +1027,7 @@ scheme these are
 
 | Reference | Held by | Way out |
 |---|---|---|
-| `colorScheme`, `allowed`, `signal`, `contrastScheme` | the configuration of this module; `colorScheme` that of any module | choose another scheme, in the same order if you like. `allowed`, `contrastScheme` and the `colorScheme` of another module can also just be ended; this module's `colorScheme` and `signal` need a scheme |
+| `colorScheme`, `allowed`, `signal`, `contrastScheme` | the configuration of this module; `colorScheme` that of any module | choose another scheme: end the link to this one and make the new one, in the same order if you like. `allowed`, `contrastScheme` and the `colorScheme` of another module can also just be ended; this module's `colorScheme` and `signal` need a scheme |
 | `scheme` | the settings of a person who chose it, whether the choice applies or not | the person chooses something else or ends the choice; nobody else can write their settings |
 | `clonedFrom`, for copies made before 0.16.0 `origin` | each copy of the scheme | end the link at the copy (`{"op": "unlink", "id": "<copy>", "end": "clonedFrom"}`, needs `write` on it), or delete the copy in the same order |
 
