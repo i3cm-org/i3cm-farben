@@ -7,7 +7,7 @@ import type { ProfileDef, CarrierDef, PageDef, OperationDef, HookDef } from "@i3
  * person's settings in calls from other modules, a new configuration after a deleted one. Kernels
  * from 0.12.2 to 0.13.0-alpha.1 cannot read a pre-release here and refuse the package with
  * `module.bad_part`. */
-export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.15.0", minKernel: "0.13.0-alpha.2" };
+export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.15.1", minKernel: "0.13.0-alpha.2" };
 
 /** The module's place on the color wheel (see docs/developer/color-rules.md, start numbers). */
 export const color = { start: 22 };
