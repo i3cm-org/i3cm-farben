@@ -72,7 +72,9 @@
 //! - **A change of a part is a change of its whole** (kernel 0.13): creating a logo's link, changing,
 //!   deleting or unlinking the logo gives its scheme a new version, unless it is frozen, and the kind
 //!   `part`. Hooks of other phases do not run on the scheme for it. Write locks are not modelled.
-//! - **Deleting an object** ends the links to it, and the objects that held them get a version.
+//! - **Deleting an object** ends the links to it, and the objects that held them get a version, as in kernels
+//!   before 0.13.0-beta.1. That kernel keeps the links and refuses a delete a live reference stands in the
+//!   way of (`object.referenced`), after the hooks of phase `commit`: not modelled, no code here depends on it.
 //! - **Parts inherit rights.** A `colors:Logo` (`@partOf @inheritsRights`) may be read by whoever
 //!   may read the scheme it belongs to, as the kernel lets a part take the rights of its whole. Not
 //!   modelled: a part also lies in every room of its whole, so rights in those rooms reach its other types.

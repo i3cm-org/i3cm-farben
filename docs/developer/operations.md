@@ -104,7 +104,7 @@ Who reads what, in this order:
 3. **The tenant's choice**, as the module's system account: the configuration and the schemes it
    and the person chose, for the [effective choice](../tenant-admin/README.md#effective-choice)
    and the tenant's signal scheme. A reference whose scheme the system account cannot read
-   (deleted, moved out of the module's rooms, hidden) counts as ended: a person's choice then gives
+   (moved out of the module's rooms, hidden, or deleted under a kernel before 0.13.0-beta.1) counts as ended: a person's choice then gives
    way to the default, and a tenant default that cannot be read to the newest edition of
    `standard`; a contrast scheme that cannot be read, or that is no base scheme, counts as none,
    and the person's choice applies. A reference to an older edition of a built-in scheme resolves
@@ -404,6 +404,7 @@ order); this operation adds the title and a given key. A clone ordered
 - **The source:** the copy names it at the kernel's reference end `clonedFrom`; from the source, `clones` lists the copies. Copies made before 0.16.0 name it at `origin` instead (from the source: `originOf`), which is no longer written. A client that shows the source reads both; no scheme has both.
 - **Room:** the copy is created in the room named `colors`; the kernel takes the name of a room of the module in place of its id.
 - **`key`:** the given key, or `<family of the source>-copy`. If that key is taken in the room `colors`, the copy gets a running number (`-copy-2`, `-copy-3`, …), at most 100 times, so the last key tried is `-copy-101`. If that is taken too, the kernel refuses the request with `integrity.not_unique` and nothing is created. A given key is kept as it is: if it is taken, the kernel refuses the request the same way.
+- **Deleting the source later:** the copy's reference to it [stands in the way](#deleting-a-scheme-in-use) until it is ended.
 - **Logos:** the logo of a base scheme is copied with it, as an object of its own: a change of one does not touch the other. It is checked like a new logo, so a stored one that breaks the [rules](types.md#colorslogo) stops the copy with the error of the logo: replace or delete it first. A logo the caller cannot read is left out.
 - **Result:** `{ "id": "<id of the copy>", "key": "<its key>", "link": "#a=_id&n=o:<id>" }` (TypeScript `CloneResult`).
 
@@ -708,8 +709,9 @@ own configuration it runs once more at the end of a transaction. A refusal is
   did not, and an object stored that way stays. The hook runs once for such an object, and the types of all events decide what
   it checks: the configuration, the choice, or both, in either order. The choice of settings outside a
   person's own room applies to nobody.
-- **A default that ended.** In kernel 0.12.8 deleting a scheme ends the links to it without an event
-  of the configuration, so this hook does not run. A configuration that lost its default that way
+- **A default that ended.** Before kernel 0.13.0-beta.1, deleting a scheme ended the links to it without an event
+  of the configuration. Since then the kernel refuses to delete a scheme a configuration names
+  ([deleting a scheme](#deleting-a-scheme-in-use)). A configuration that lost its default earlier
   stays as it is, and [`resolve`](#resolve) takes the newest built-in `standard`. The next change of
   the configuration is refused until the same order also names a default.
 
@@ -779,8 +781,8 @@ first.
   turned into a signal scheme before 0.14.0 stays as it is: `resolve` takes the newest built-in
   `standard`, and the next change of the module's configuration is refused until it names a base
   scheme.
-- Deleting a scheme a configuration names is not refused by the module. Kernel 0.12.8 refuses it for
-  the tenant's signal scheme, which is required (`integrity.violated`); the other references end.
+- Deleting a scheme a configuration names is refused by the kernel, not by this hook
+  ([deleting a scheme](#deleting-a-scheme-in-use)).
 - A reference that was there before the order and whose target the system account cannot read is
   not told from an empty one: `colorScheme` and `signal` are then refused as missing, an entry of
   `allowed` or `contrastScheme` passes. `resolve` ignores such a scheme.
@@ -789,8 +791,8 @@ first.
   module's own configuration; in another module's it looks empty and passes.
 - A configuration that neither the system account nor the writer can read passes unchecked, for
   example one in a park room, created by an account that holds `create` there but not `read`.
-- An order that links a scheme and deletes the same scheme is refused, although the link is gone at
-  its end: end the link in the order, or leave it out.
+- An order that links a scheme and deletes the same scheme is refused, by this hook or by the kernel
+  (`object.deleted`, `object.referenced`): leave the link out.
 - Moving a scheme or a configuration (`move`, `place`, `remove`) runs no hook. A scheme moved out of the
   module's rooms no longer applies. One that is also the logo of a scheme in them cannot be moved out
   entirely: a part keeps lying in every room of its whole, so the system account still reads it and
@@ -851,7 +853,7 @@ allowed or refused; long lists add up to five. One when the order also ended the
 - A choice is checked when it is made. If the tenant later withdraws the permission, or another default
   takes the place of the chosen one, the choice stays stored and `resolve` no longer applies it. The same
   holds for choices stored before 0.13.0.
-- A scheme the order links and the person cannot read at its end, because the order also deleted, hid
+- A scheme the order links and the person cannot read at its end, because the order also hid
   or moved it, does not show in the settings and passes. `resolve` does not apply it.
 - Settings that got the settings type of another module from a kernel before 0.12.10 were not checked
   then. The next new choice is.
@@ -909,6 +911,9 @@ In the first row the configuration may be that of any module.
   through another account (module code that writes as its carrier), even if the caller cannot read it; and, for
   a link at the module's configuration made by someone who cannot read it, that its `colorScheme` names
   no base scheme the system account can read.
+- **Deleting a scheme an open transaction has linked** is refused with `object.referenced`, the entry with the
+  id of the `transaction` (before kernel 0.13.0-beta.1 `lock.held`). It is possible again when the transaction ended
+  without the link or was rolled back.
 - **A person's choice** is not checked again: if the tenant withdraws a permission while the choice is
   pending, the choice is stored, and `resolve` does not apply it.
 
@@ -975,7 +980,7 @@ and for a missing `signal`. `colorScheme` takes any object, so the hook alone de
 same holds for a person's `scheme`: a signal scheme gives `reference.wrong_type`.
 
 The texts of the module also hold `colors.in_use` (a scheme still chosen in a configuration). No
-operation answers it at present.
+operation answers it: the kernel refuses such a delete with [`object.referenced`](#deleting-a-scheme-in-use).
 
 The data-source operations reject:
 
@@ -1002,10 +1007,37 @@ In addition the kernel's own errors apply: `config.exists` (a second `colors:Con
 `settings.exists` and `object.frozen` (a frozen built-in scheme). Every error carries a `hint`
 with the next step.
 
-A person's reference to a scheme may end: if a chosen custom scheme is deleted or taken out of
+A person's choice may stop to apply: if the chosen scheme is taken out of
 `allowed`, the tenant default applies to that person again
 ([effective choice](../tenant-admin/README.md#effective-choice)). Nothing is rewritten, and the old
-choice stands in the way of no other setting ([`checkChoice`](#the-choice-of-a-person)).
+choice stands in the way of no other setting ([`checkChoice`](#the-choice-of-a-person)). It does stand in the
+way of deleting the scheme:
+
+## Deleting a scheme in use
+
+From kernel 0.13.0-beta.1 on, a reference protects its target: at the end of an order the kernel refuses to
+delete an object that a live reference from outside still names, with `object.referenced` (409). For a custom
+scheme these are
+
+| Reference | Held by | Way out |
+|---|---|---|
+| `colorScheme`, `allowed`, `signal`, `contrastScheme` | the configuration of this module; `colorScheme` that of any module | choose another scheme, or end the link; in the same order if you like |
+| `scheme` | the settings of a person who chose it, whether the choice applies or not | the person chooses something else or ends the choice; nobody else can write their settings |
+| `clonedFrom`, for copies made before 0.16.0 `origin` | each copy of the scheme | end the link at the copy (`{"op": "unlink", "id": "<copy>", "end": "clonedFrom"}`, needs `write` on it), or delete the copy in the same order |
+
+- **The answer** lists the references in `params.blockers` (`object`, `type`, `field`, `target`), as far as the caller
+  may read their holders. `more_hidden` says that there are others, `hidden_settings` that persons are
+  among them: nobody but the person reads their settings, a tenant administrator neither.
+  `GET /v1/objects/{id}/blockers` gives the same list without a delete, to an account that may delete the
+  scheme; so does the delete with `dry_run`.
+- **To stop offering a scheme there is no need to delete it:** take it out of `allowed`. Whoever chose it gets the
+  default.
+- **The logo counts too.** The logo of a copy names the logo it was cloned from. Deleting the logo of the source, or the
+  source with it, needs that link ended as well (`clonedFrom` at the logo of the copy). Writing new content to the
+  logo needs nothing.
+- **References held by frozen or deleted objects** do not count.
+- **Built-in schemes** cannot be deleted at all ([`validate`](#validate)).
+- References that ended because an earlier kernel deleted the scheme stay ended.
 
 ## Error form
 

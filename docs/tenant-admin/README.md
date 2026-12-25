@@ -40,11 +40,12 @@ text contrast, surfaces and module colors still work. Check results never preven
 choosing a scheme.
 
 The configuration always names a default scheme and a signal scheme, and every setting takes only a
-scheme of its kind ([`checkChoice`](../developer/operations.md#checkchoice)). Before you delete a
-custom scheme, look whether the configuration still names it: with kernel 0.12.8 the tenant's signal
-scheme cannot be deleted, but from the other settings a deleted scheme disappears without a message.
-If it was the default, the newest edition of `standard` applies, and the next change of the
-configuration asks for a new default. A scheme that breaks a rule of the module, for example one moved in from
+scheme of its kind ([`checkChoice`](../developer/operations.md#checkchoice)). A custom scheme can be
+deleted only when nothing names it any more: no configuration, no copy made from it, and no person who chose
+it. Otherwise the kernel refuses with `object.referenced` and names what is in the way, as far as you may read
+it. You cannot see or end the choice of a person: ask people to choose something else, or
+leave the scheme and only take it out of the allowed alternatives, which is enough to stop offering it
+([deleting a scheme in use](../developer/operations.md#deleting-a-scheme-in-use)). A scheme that breaks a rule of the module, for example one moved in from
 another room, cannot be newly chosen (`colors.scheme_unusable`): run [`check`](../developer/operations.md#check) on it
 and repair it first. Do not delete the configuration itself: until there is a new one
 the newest `standard` applies to everyone and nobody can choose another scheme, the tenant's choice is
@@ -101,7 +102,7 @@ The route `PUT /v1/settings/colors` writes mode and high contrast. The scheme is
 an order on the settings object ([`checkChoice`](../developer/operations.md#the-choice-of-a-person)).
 
 What can be chosen is what then applies: built-in schemes count by their family, so any edition of an
-allowed family can be chosen. If the default scheme has ended, the newest edition of `standard` takes
+allowed family can be chosen. If the default scheme is missing or out of the module's reach, the newest edition of `standard` takes
 its place here too, and without a configuration it is the only choice. Only a new choice is checked. When
 you take a scheme out of the allowed alternatives, nobody has to act: whoever chose it gets the
 default, and can still change mode and high contrast.
@@ -131,9 +132,9 @@ when a person's choice is compared with the default and the allowed alternatives
 chose one edition of a family while `allowed` names another keeps the choice. The reference
 itself is not rewritten; the `choice` and `tenant` pages show it.
 
-If a person's chosen scheme is deleted or taken out of the allowed alternatives, step 3 (or
+If a person's chosen scheme is taken out of the allowed alternatives, step 3 (or
 step 1) applies to that person by itself; the page `choice` shows that the earlier choice no
-longer applies. Nothing is written. The same holds for a scheme moved where the module's own
+longer applies. Nothing is written, and the stored choice still keeps the scheme from being deleted. The same holds for a scheme moved where the module's own
 account cannot read it, and for a person who may no longer read the scheme they chose (without
 the profile `colors:reader`, for example). A contrast scheme out of the module's reach, or one
 that is no base scheme, counts as none: step 2 applies. A default scheme out of its reach counts

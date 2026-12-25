@@ -40,7 +40,7 @@ A color scheme is either a base scheme or a signal scheme; the kind is the subty
 | `format` | `Int` | version of the data format, currently 1 (see [operation](../operator/README.md#what-an-upgrade-brings-in-detail)) |
 | `builtin` | `boolean`, indexed | built in and read-only |
 | `edition` | `Int` | edition of a built-in scheme, 1 or higher (`colors.value_range` otherwise); 0 for custom schemes |
-| `origin?` | `Ref<Scheme, "originOf">` | the scheme this one was cloned from, for copies made before 0.16.0. No longer written: later copies carry the kernel's `clonedFrom` ([`clone`](operations.md#clone)) |
+| `origin?` | `Ref<Scheme, "originOf">` | the scheme this one was cloned from, for copies made before 0.16.0. No longer written: later copies carry the kernel's `clonedFrom` ([`clone`](operations.md#clone)). Both keep the source from being deleted ([deleting a scheme](operations.md#deleting-a-scheme-in-use)) |
 | `supersedes?` | `Ref<Scheme, "supersededBy", "0..1">` | the previous edition of the same built-in scheme |
 
 A clone does not take over `origin` and `supersedes` (`@noClone`), nor the `key`, which is unique in the room.

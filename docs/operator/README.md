@@ -208,7 +208,7 @@ answers `colors.builtin_readonly`, for a tenant administrator too. An account wi
 `place` and `remove` (the guardian role `base:admin` holds them) moves the object into another room
 instead, where no scheme has the same key: `{"op": "move", "id": "<id>", "room": "<room>"}`. Moving
 works for a frozen object as well, and it is enough for `setup`. Afterwards the object can be deleted
-there. If it carries `builtin: true`, the module still refuses that. First take the marks off: end its
+there, unless something still names it ([deleting a scheme in use](../developer/operations.md#deleting-a-scheme-in-use)). If it carries `builtin: true`, the module still refuses that. First take the marks off: end its
 `supersedes` link if it has one, before the update or in the same order, and set `builtin` to `false`,
 `edition` to 0 and `family` to the value of `key` in one update. That update is checked like any
 other, so wrong values in a hand-made object have to be put right in the same order; otherwise it is
@@ -222,7 +222,8 @@ An object can carry both scheme types only if it was stored before 0.11.0; the m
 save one since. `check` cannot read it and answers `colors.kernel_answer` with its id in `target`,
 and as the tenant's default it stops `resolve` the same way for everyone. Remedy: detach the type
 that is wrong (`{"op": "detach", "id": "<id>", "type": "colors:SignalScheme"}`), or choose another
-scheme in the configuration and delete the object. With `builtin: true` the module refuses both
+scheme in the configuration and delete the object, which the kernel allows once
+[nothing names it any more](../developer/operations.md#deleting-a-scheme-in-use). With `builtin: true` the module refuses both
 alone; set `builtin` to `false` and detach the type in one order. A frozen object cannot be changed:
 choose another scheme in the configuration, then delete the object (from kernel 0.13.0-alpha.2 on; not
 with `builtin: true`, which the module refuses). While a configuration names the object
@@ -391,7 +392,10 @@ version of `colors` you installed over the one of the image; otherwise the new i
     ([what cannot be cloned](../developer/operations.md#what-cannot-be-cloned)).
   - The attempt to delete a built-in scheme is refused as before (`colors.builtin_readonly`), now with a hint for
     it: how to stop offering the scheme.
-  - With kernel 0.13.0-beta.1, `delete` on one type an object has had since its creation deletes the whole object:
+  - With kernel 0.13.0-beta.1, a custom scheme that something still names cannot be deleted: a configuration, a copy,
+    or a person who chose it (`object.referenced`). Until then such a reference simply ended, except the
+    tenant's signal scheme. See [deleting a scheme in use](../developer/operations.md#deleting-a-scheme-in-use).
+  - With the same kernel, `delete` on one type an object has had since its creation deletes the whole object:
     a custom scheme that was created with a type of another module goes with `delete` on that type. Built-in
     schemes stay.
 - **Higher data format:** the hook lifts custom schemes to the new format (`format`). Frozen built-in schemes are skipped and stay in the format they were created in. The module therefore reads every format from 1 up to its current one, permanently. Only a scheme whose format is newer than the module (for example after going back to an older module release) or below 1 is rejected, with `colors.format`. A format change alone needs no new edition of the built-in schemes.
