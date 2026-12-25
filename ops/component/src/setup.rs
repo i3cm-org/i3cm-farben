@@ -34,6 +34,12 @@
 //!   the tenant after this run. If one of them has no edition, it refuses with
 //!   `colors.builtin_missing` rather than create a configuration with a reference missing. An
 //!   existing configuration is left as it is.
+//! - A configuration outside the room `colors` (moved there, or made before the hook `checkChoice`
+//!   looked at the room) is not the one `resolve` reads, but holds the one place the kernel has: a
+//!   second one would be `config.exists` and keep the module held in the tenant. `setup` leaves it
+//!   alone, creates none and names it under `configElsewhere`. It finds it by the part
+//!   `base:ModuleConfig`, which the system account reads in every room below the root; one that is
+//!   hidden, or lies in a park room or a person's own, it cannot see.
 //!
 //! Everything happens as the module's carrier and in one `order` call; a run that finds nothing
 //! to do writes nothing. Running it twice has the effect of running it once.
@@ -43,8 +49,10 @@ use std::collections::BTreeMap;
 use colors_logic::Scheme;
 use serde_json::{Map, Value, json};
 
+use crate::choice::MODULE_CONFIG;
 use crate::error::{error, kernel_answer};
 use crate::host::Host;
+use crate::validate::carries;
 
 /// The module's carrier, as `impersonate` takes it.
 pub const CARRIER: &str = "system";
@@ -438,11 +446,39 @@ fn builtins<H: Host>(
     }
 }
 
+/// The configuration of this module among those of all modules, for a tenant with none in the room
+/// `colors`: the system account reads the part `base:ModuleConfig` of each, and with it the types.
+fn config_elsewhere<H: Host>(sys: &H) -> Result<Option<String>, String> {
+    let bad = || kernel_answer("query");
+    let mut after: Option<String> = None;
+    loop {
+        let mut filter = json!({ "limit": PAGE });
+        if let Some(a) = &after {
+            filter["after"] = json!(a);
+        }
+        let page = parse(&sys.query(MODULE_CONFIG, &filter.to_string())?, "query")?;
+        let items = page
+            .get("items")
+            .and_then(Value::as_array)
+            .ok_or_else(bad)?;
+        if let Some(v) = items.iter().find(|v| carries(v, CONFIG)) {
+            let id = v.get("id").and_then(Value::as_str).ok_or_else(bad)?;
+            return Ok(Some(id.to_string()));
+        }
+        match page.get("next") {
+            None | Some(Value::Null) => return Ok(None),
+            Some(Value::String(n)) if after.as_deref() != Some(n) => after = Some(n.clone()),
+            _ => return Err(bad()),
+        }
+    }
+}
+
 /// The hook: `params` are the kernel's (`on`, `module`, `version` or `from` and `to`), `package`
 /// the built-in schemes the package carries. Answers
 /// `{"created": [keys], "skipped": [{"key", "reason"}], "unfrozen": [keys], "config": bool}`, and
 /// `foreign: [{"key", "id", "reason"}]` when objects in `colors-builtin` that the system account did
-/// not create carry `builtin: true` or hold the key of an edition to create.
+/// not create carry `builtin: true` or hold the key of an edition to create, and
+/// `configElsewhere: id` when the configuration lies outside the room `colors`.
 pub fn setup<H: Host>(conn: &H, params: &Value, package: &[Scheme]) -> Result<String, String> {
     let on = params.get("on").and_then(Value::as_str).unwrap_or_default();
     if on != "activate" && on != "upgrade" {
@@ -491,7 +527,13 @@ pub fn setup<H: Host>(conn: &H, params: &Value, package: &[Scheme]) -> Result<St
         .and_then(Value::as_array)
         .ok_or_else(|| kernel_answer("query"))?
         .is_empty();
-    let links = if has_config {
+    let elsewhere = if has_config {
+        None
+    } else {
+        config_elsewhere(&sys)?
+    };
+    let create_config = !has_config && elsewhere.is_none();
+    let links = if !create_config {
         None
     } else {
         Some(config_links(&plan)?)
@@ -517,8 +559,11 @@ pub fn setup<H: Host>(conn: &H, params: &Value, package: &[Scheme]) -> Result<St
         .map(|e| e.key.as_str())
         .collect();
     let mut out = json!({
-        "created": created, "skipped": skipped, "unfrozen": unfrozen, "config": !has_config,
+        "created": created, "skipped": skipped, "unfrozen": unfrozen, "config": create_config,
     });
+    if let Some(id) = elsewhere {
+        out["configElsewhere"] = json!(id);
+    }
     if !foreign.is_empty() {
         out["foreign"] = json!(foreign);
     }

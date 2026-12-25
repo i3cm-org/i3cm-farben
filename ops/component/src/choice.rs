@@ -8,6 +8,8 @@
 //!   at `colorScheme`, `allowed`, `signal` and `contrastScheme`): the whole end state counts,
 //!   whichever event came first. `colorScheme` is a base scheme, every entry of `allowed` and
 //!   `contrastScheme` (which may be missing) too, `signal` a signal scheme.
+//!   It comes into being in the room `colors` only, where the module looks for it: a `create` or an
+//!   attached type anywhere else is `colors.config_room`, with the object as `target`.
 //! - **The configuration of any other module** (a subtype of `base:ModuleConfig`; on `link` and
 //!   `unlink` at `colorScheme`): `colorScheme` is empty or a base scheme. Which one has no effect
 //!   on the colors.
@@ -143,10 +145,32 @@ fn transaction<H: Host>(conn: &H, params: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether the object became the module's configuration in this order: created as one, or the type
+/// attached, an event `create` of it as well.
+fn became_config(params: &Value) -> bool {
+    has(params, |e| {
+        let is = |name: &str, value: &str| e.get(name).and_then(Value::as_str) == Some(value);
+        is("type", CONFIG) && is("on", "create")
+    })
+}
+
 /// A configuration on the end state of the order.
 fn configuration<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
     let sys = conn.impersonate(CARRIER)?;
-    let (view, reader) = match get(&sys, id)? {
+    let seen = get(&sys, id)?;
+    // the module finds its configuration by the right to read `colors:Config`, which the system
+    // account holds in the room `colors` only: where it does not see that part, the object lies
+    // elsewhere, whoever may read it. One the same order deleted again, or took the type off, looks
+    // the same and is refused too. An existing configuration elsewhere can be changed and put right.
+    if became_config(params)
+        && conn.me() != sys.me()
+        && !seen
+            .as_ref()
+            .is_some_and(|v| part_types(v).any(|t| t == CONFIG))
+    {
+        return Err(error("colors.config_room", None, Some(id), Map::new()));
+    }
+    let (view, reader) = match seen {
         Some(view) => (view, &sys),
         None => match get(conn, id)? {
             Some(view) => (view, conn),
@@ -329,10 +353,7 @@ fn own_config<H: Host>(
     let ends = [COLOR_SCHEME, ALLOWED, "contrastScheme", "signal"];
     // an object that became the configuration in this order (`create`, also for an attached type) may
     // have had a `colorScheme` before, which no event names: all it names is new
-    let created = has(params, |e| {
-        let is = |name: &str, value: &str| e.get(name).and_then(Value::as_str) == Some(value);
-        is("type", CONFIG) && is("on", "create")
-    });
+    let created = became_config(params);
     let newly = |end: &str| match end {
         _ if !created => added(params, end),
         COLOR_SCHEME => choice.color_scheme.iter().cloned().collect(),

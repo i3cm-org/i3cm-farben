@@ -99,7 +99,8 @@ export const operations: OperationDef[] = [
  * at the end of an order that created it, wrote its content or linked it to a scheme. A link is
  * an event at both of its ends; the end `supersedes` is the holder's, so every link of it runs
  * the hook on the scheme that carries it. `checkChoice` checks at the end of an order that a
- * configuration it created, or linked or unlinked, names schemes of the right kind; the hook on
+ * configuration it created, or linked or unlinked, names schemes of the right kind, and that the
+ * module's own comes into being in the room `colors`; the hook on
  * `base:ModuleConfig` holds for the configurations of all modules, so also for `colorScheme` of
  * `colors:Config`. At the end of an order that linked a scheme in a person's settings it checks that
  * the person may choose it. A scheme an order newly names in the module's own configuration or in a

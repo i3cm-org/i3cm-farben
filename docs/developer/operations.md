@@ -641,13 +641,14 @@ there the hook gives this answer in every case below.
 only what the tenant allows. It runs in phase `commit`, once per configuration or settings object at
 the end of an order, in the identity of the order, and writes nothing; for `colorScheme` of the module's
 own configuration it runs once more at the end of a transaction. A refusal is
-`colors.config_scheme` for a configuration, `colors.not_allowed` for a person's choice and
+`colors.config_scheme` for a configuration, `colors.config_room` for one that comes into being
+[outside the room `colors`](#the-room-of-the-configuration), `colors.not_allowed` for a person's choice and
 `colors.scheme_unusable` for a new choice of either that [cannot be computed](#new-choices-and-their-values)
 ([below](#validate-errors)); it takes the whole order back.
 
 | Hook on | Event | Checks |
 |---|---|---|
-| `colors:Config` | `create`; `link` and `unlink` at `allowed`, `signal` and `contrastScheme` | the module's own configuration |
+| `colors:Config` | `create`, also for an attached type; `link` and `unlink` at `allowed`, `signal` and `contrastScheme` | the module's own configuration; on `create` also its room |
 | `base:ModuleConfig` | `link` and `unlink` at `colorScheme` | the configuration of any module, this one included |
 | `colors:Config` | `link`, phase `transaction` | `colorScheme` of the module's own configuration, if the transaction linked it, on the end state ([explicit transactions](#explicit-transactions)) |
 | `colors:Settings` | `link` at `scheme` | a person's new choice ([below](#the-choice-of-a-person)) |
@@ -656,6 +657,16 @@ own configuration it runs once more at the end of a transaction. A refusal is
   event came first: `colorScheme` names a base scheme, `signal` a signal scheme, every entry of
   `allowed` a base scheme, and `contrastScheme` one too, if it is set. To replace a scheme, end the
   old link and make the new one in the same order.
+- <a id="the-room-of-the-configuration"></a>**The room of the configuration.** The module's own configuration
+  comes into being only in the room `colors`. The system account reads `colors:Config` there and nowhere
+  else, so `resolve` would not find one in another room, and the tenant could make no second one
+  (`config.exists`). A `create` elsewhere, and `colors:Config` attached to an object elsewhere, for example to
+  another module's configuration, is refused with `colors.config_room`. What counts is whether the system
+  account sees the part `colors:Config` at the end of the order. So an object made elsewhere may be moved into
+  the room in the same order, a hidden one is refused, and so is a configuration the same order deletes again.
+  Only the beginning is checked: `move`, `place` and `remove` run no hook, so an account with `place` and
+  `remove` can still move the configuration out. One that lies elsewhere can be changed, taken apart, deleted and
+  [moved back](../operator/README.md#a-configuration-outside-the-room-colors).
 - **The configuration of another module** may leave `colorScheme` empty; what it names is a base
   scheme. Which one has no effect on the colors
   ([decision 0014](../decisions/0014-one-base-scheme-per-frame.md)): `resolve` never reads it, so its values are
@@ -916,6 +927,7 @@ Check results never block a save ([decision 0008](../decisions/0008-checks-are-l
 | Error | When |
 |---|---|
 | `colors.config_scheme` | the tenant's `colorScheme` is empty or not a base scheme; an entry of `allowed` or `contrastScheme` that is not a base scheme; a `signal` that is empty or not a signal scheme. `field` names the reference (`allowed[<i>]` with the index of the entry), `target` the object of the wrong kind where there is one, also one the system account cannot read. For the configuration of another module: a `colorScheme` that is not a base scheme. At the end of a transaction, only for the module's own configuration and also when the system account can no longer read the scheme it names, `field` is `colorScheme` and `object` the configuration, without `target` |
+| `colors.config_room` | `colors:Config` was created or attached [outside the room `colors`](#the-room-of-the-configuration). `target` is the object; there is no `field` |
 | `colors.not_allowed` | a person's new `scheme` is neither the default that applies nor allowed. `field` is `scheme`, `target` the default scheme if the person may read it |
 | `colors.scheme_unusable` | a scheme newly named in the module's own configuration, or newly chosen by a person, [breaks a rule or does not read as a scheme](#new-choices-and-their-values), so `resolve` would fail with it. `field` names the reference (`allowed[<i>]`, `scheme`), `target` the scheme the order named. A writer who may read all values of the scheme at fault also gets `cause`, the error `resolve` would give, `place`, the field in the scheme, where there is one, and `applied`, the scheme at fault, where that is the newest edition of the family and not `target`; never a value |
 
@@ -982,7 +994,7 @@ Every error of the module is a JSON object in the kernel's form:
   `colors.builtin_conflict`), 404 when something
   cannot be found or read (`colors.no_access`, `colors.unreadable`, `colors.unknown_operation`, as the kernel answers
   an unknown operation), 422 for values that break a rule (every other validation error,
-  `colors.config_scheme`, `colors.not_allowed`, `colors.scheme_unusable`, `colors.format`), and 400, the kernel's default,
+  `colors.config_scheme`, `colors.config_room`, `colors.not_allowed`, `colors.scheme_unusable`, `colors.format`), and 400, the kernel's default,
   for everything else: a definition that cannot be read or is too large (`colors.definition`,
   `colors.too_large`), a parameter of the wrong kind (`colors.params`) and a fault in the
   interplay with the kernel (`colors.lifecycle_event`, `colors.kernel_answer`). A test keeps
@@ -1088,7 +1100,8 @@ How it runs, in this order:
    named.) An edition without a readable `key`, `family` or `edition` stops the run with
    `colors.kernel_answer`, contradictory editions with `colors.builtin_conflict`, instead of
    being passed over.
-3. One query asks whether a `colors:Config` lives.
+3. One query asks whether a `colors:Config` lives in `colors`. If none does, a paged query on
+   `base:ModuleConfig` looks for one among the configurations of all modules in other rooms.
 4. If anything is missing, one order creates each missing edition in `colors-builtin` with the
    attributes of the package unchanged, links `supersedes` where the tenant had an earlier
    edition, freezes it, and creates the configuration with its links (`colorScheme`, `allowed`,
@@ -1097,6 +1110,12 @@ How it runs, in this order:
 
 States it does not repair, and says so:
 
+- **Configuration elsewhere.** A configuration outside the room `colors` is neither used by `resolve` nor
+  replaced: the kernel allows one per tenant. The run succeeds, creates no configuration and names it under
+  `configElsewhere`. The way out is to
+  [move it back](../operator/README.md#a-configuration-outside-the-room-colors). One the system account cannot
+  see at all (hidden, or in a park room or a person's own room) is not found; the kernel then refuses the
+  order with `config.exists`.
 - **Key taken.** If an unfrozen built-in object in `colors-builtin` already holds the key of the
   edition to create, the edition is not created and the answer names it under `skipped` with the
   reason `key taken`. The same holds for any object in `colors-builtin` with that key that the
@@ -1127,7 +1146,8 @@ that reports `frozenSkipped` for `colors` points to a fault of the module. The a
 always has the same form, empty lists included:
 `{"created": ["<key>", …], "skipped": [{"key": "<key>", "reason": "key taken"}, …],
 "unfrozen": ["<key>", …], "config": true | false}`, and `"foreign": [{"key", "id", "reason"}, …]`
-only when there are foreign objects. The kernel reads only `more` and `state` from
+only when there are foreign objects, and `"configElsewhere": "<id>"` only when the configuration lies
+outside the room `colors`. The kernel reads only `more` and `state` from
 a hook's answer and discards the rest. A package built with the feature
 `test-package` (runtime tests on throwaway tenants only, never released) adds
 `"testPackage": true`.

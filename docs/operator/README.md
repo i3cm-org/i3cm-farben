@@ -71,7 +71,9 @@ lists objects in `colors-builtin` that the module did not create (`key`, `id`) a
 `builtin: true` or hold the key of an edition to create: moved there, or made by hand before the
 module checked writes. None of them counts as an edition. If one holds the key of an edition to
 create, that key is also under `skipped`: the edition is not created, and its family keeps its
-previous edition; the run itself succeeds. Remedy: [move the object out](#moving-an-object-out-of-colors-builtin);
+previous edition; the run itself succeeds. `configElsewhere`, present only then, is the id of a
+[configuration outside the room `colors`](#a-configuration-outside-the-room-colors). Remedy for a key that is
+taken: [move the object out](#moving-an-object-out-of-colors-builtin);
 the next version of the module that reaches the tenant then creates the edition. An answer with `"testPackage": true` comes
 from a test build: such a package belongs on throwaway tenants only and is never released; a
 tenant that has seen it keeps its test edition and is to be discarded.
@@ -91,10 +93,12 @@ that: the kernel keeps the data of a frozen object, and the module's hook refuse
 The usual causes:
 
 - **`config.exists`:** the tenant has a configuration of the module that the module's system
-  account cannot see, because it was moved out of the room `colors` or hidden. `setup` then finds
-  none, creates one, and the kernel refuses the second. Remedy: move the configuration back into
-  the room `colors`, or make it visible to the module again; the next start completes the run.
-  Deleting it is the last resort: see [Deleting the configuration](#deleting-the-configuration).
+  account cannot see at all, because it is hidden or was made in a park room or a person's own room.
+  `setup` then finds none, creates one, and the kernel refuses the second. One that was moved into an ordinary
+  room does [not stop the run](#a-configuration-outside-the-room-colors). Remedy: show a hidden one again
+  (`{"op": "unhide", "id": "<id>"}`); the next start completes the run. The kernel moves nothing out of a park
+  room or a person's own room, so one there has to be deleted.
+  Deleting loses the tenant's choice: see [Deleting the configuration](#deleting-the-configuration).
 - **`colors.builtin_missing`:** the tenant has no configuration yet, and an object in
   `colors-builtin` that is no edition (not created by the module, or not frozen) holds the key of
   the only edition of a family the configuration needs (`params.family`). Only an account with
@@ -120,6 +124,26 @@ The usual causes:
 - **`colors.kernel_answer`:** a kernel older than the module requires, or a built-in scheme
   without its key, family or edition. Remedy: check the kernel version against `minKernel`,
   otherwise report it to the maintainers of the module with both versions.
+
+### A configuration outside the room `colors`
+
+The module reads its configuration in the room `colors` only. Creating one elsewhere is refused
+(`colors.config_room`), but an account with the rights `place` and `remove` (the guardian role
+`base:admin` holds them) can move it out later: the kernel runs no hook for that. Then:
+
+- Everyone gets the newest `standard` and `signal-standard`, and nobody can choose another scheme, as
+  without a configuration. Choices people stored stay stored.
+- `setup` leaves the configuration alone, creates none and completes; the module is not held.
+- A new one cannot be created: the kernel allows one per tenant (`config.exists`).
+
+No error reports this state. To check, read `GET /v1/modules/colors/config` as a tenant administrator: it
+gives the id and the `rooms` of the configuration. Remedy: move it back with
+`{"op": "move", "id": "<id>", "room": "<id of the room colors>"}`; the tenant's choice applies again at
+once. If it lies in several rooms, that is enough as long as `colors` is one of them; otherwise add `"from"`
+to the move. If `colors:Config` was attached to another module's configuration (possible before 0.15.0), do
+not move that object: end its links at `allowed`, `signal` and `contrastScheme`, detach `colors:Config`, and
+[create a new one](#deleting-the-configuration). It keeps `colorScheme`, which the other module's
+configuration has as well.
 
 ### Deleting the configuration
 
@@ -314,7 +338,7 @@ Remedy for all of it: upgrade the kernel to 0.13.0-alpha.2 or later.
     the end ([explicit transactions](../developer/operations.md#order-retry-at-the-end)). A scheme type
     taken off and attached again starts empty: give all its values.
 
-  Three more changes come with the module, on every kernel:
+  Four more changes come with the module, on every kernel:
   - The result of `resolve` has a new field `settings`, which says whether the person's stored settings
     count ([above](#if-a-persons-own-colors-do-not-apply)).
   - An account that holds `delete` but not `read` on `colors:Scheme` can no longer delete a scheme outside the
@@ -324,6 +348,10 @@ Remedy for all of it: upgrade the kernel to 0.13.0-alpha.2 or later.
     (`colors.scheme_unusable`, [new choices](../developer/operations.md#new-choices-and-their-values)). Choices
     stored earlier stay as they are and hinder no other change; the upgrade does not look at them. If `resolve`
     fails for a chosen scheme, repair the scheme or choose another one.
+  - The configuration of the module comes into being only in the room `colors` (`colors.config_room`), also when
+    its type is attached to an object. One that already lies elsewhere stays, can be changed, and no longer
+    stops the upgrade; it still has no effect. Look with `GET /v1/modules/colors/config` whether its `rooms` name
+    `colors`, and [move it back](#a-configuration-outside-the-room-colors) if not.
 
   Apart from a configuration created that way nothing stored changes, and no rights, types or profiles of the module change.
   Upgrading the kernel alone runs no `setup`; the new module version does, and otherwise finds everything in

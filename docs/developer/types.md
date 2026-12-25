@@ -359,7 +359,7 @@ export class Config extends ModuleConfig {   // inherits colorScheme: the tenant
 ```
 
 At most one `colors:Config` exists per tenant, in the room `colors`. The hook
-[`checkChoice`](operations.md#checkchoice) keeps its references to schemes of the right kind and
+[`checkChoice`](operations.md#checkchoice) refuses to create one in another room, keeps its references to schemes of the right kind and
 `colorScheme` set, and checks `colorScheme` in the configurations of the other modules. Its meaning and defaults are
 in [tenant-admin/README.md](../tenant-admin/README.md#what-a-tenant-decides).
 

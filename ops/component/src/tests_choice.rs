@@ -403,7 +403,7 @@ fn an_attached_configuration_is_checked_as_a_new_one() {
     let f = tenant();
     let old = config(&f);
     f.state.borrow_mut().store.objects.remove(&old);
-    let other = f.put(OTHER_CONFIG, ROOM_OTHER, json!({}), false);
+    let other = f.put(OTHER_CONFIG, ROOM_CUSTOM, json!({}), false);
     let std1 = builtin(&f, "standard-1");
     let sig = builtin(&f, "signal-standard-2");
     let attach = json!({ "op": "attach", "id": other, "type": "colors:Config", "values": {} });
@@ -426,7 +426,7 @@ fn an_attached_configuration_brings_no_broken_scheme() {
     let f = tenant();
     let old = config(&f);
     f.state.borrow_mut().store.objects.remove(&old);
-    let other = f.put(OTHER_CONFIG, ROOM_OTHER, json!({}), false);
+    let other = f.put(OTHER_CONFIG, ROOM_CUSTOM, json!({}), false);
     let own = copy(&f, "office", "own", ROOM_CUSTOM);
     passes(&f, GUARDIAN, json!([link(LINK_COLOR_SCHEME, &other, &own)]));
     let length = f.store().objects[&own].attrs["length"].clone();
@@ -939,6 +939,121 @@ fn a_configuration_in_another_room_is_checked_as_the_modules_own() {
     let std1 = builtin(&f, "standard-1");
     let off = unlink(&c, "colorScheme", &std1);
     refused(&f, GUARDIAN, json!([off]), "colorScheme", None);
+}
+
+/// The order is refused by the hook because a configuration would come into being outside `colors`.
+#[track_caller]
+fn refused_room(f: &Fake, who: &str, ops: Value, target: Option<&str>) {
+    let before = f.store().objects.len();
+    let e = order(f, who, ops).expect_err("refused");
+    assert_eq!(e["error_id"], "colors.config_room", "{e}");
+    assert_eq!(e["status"], 422);
+    assert_eq!(e["params"]["hook"], "colors:checkChoice");
+    assert_eq!(e["params"]["field"], Value::Null, "{e}");
+    match target {
+        Some(t) => assert_eq!(e["params"]["target"], t),
+        None => assert!(e["params"]["target"].is_string()),
+    }
+    assert!(e["hint"].as_str().unwrap().contains("room colors"));
+    assert_eq!(f.store().objects.len(), before);
+}
+
+/// The links a configuration needs, from `c`.
+fn needed(f: &Fake, c: &str) -> [Value; 2] {
+    [
+        link(LINK_COLOR_SCHEME, c, &builtin(f, "standard-1")),
+        link(LINK_SIGNAL, c, &builtin(f, "signal-standard-2")),
+    ]
+}
+
+/// A configuration is created in the room `colors` only: in any other room the module would not find
+/// it, whether its system account sees the kernel's part there, or nothing, or the writer neither.
+#[test]
+fn a_configuration_comes_into_being_only_in_the_room_colors() {
+    let f = tenant();
+    let old = config(&f);
+    f.state.borrow_mut().store.objects.remove(&old);
+    let park = personal_room(READER);
+    // `create` alone: the writer reads nothing of what it made; links would need more
+    let rights =
+        |arts: &[&str], room: &str| Right::new(arts, &["colors:Config", MODULE_CONFIG], room);
+    let create = |room: &str| {
+        let [default, signal] = needed(&f, "c");
+        json!([
+            { "op": "create", "ref": "c", "room": room, "types": { "colors:Config": {} } },
+            default,
+            signal,
+        ])
+    };
+    for room in [ROOM_OTHER, ROOM_BUILTIN] {
+        refused_room(&f, GUARDIAN, create(room), None);
+    }
+    f.state.borrow_mut().extra_rights =
+        vec![(OUTSIDER.into(), rights(&["create", "read", "write"], &park))];
+    let bare = |room: &str| json!([create(room)[0]]);
+    refused_room(&f, OUTSIDER, bare(&park), None);
+    for room in [ROOM_OTHER, park.as_str()] {
+        f.state.borrow_mut().extra_rights = vec![(OUTSIDER.into(), rights(&["create"], room))];
+        refused_room(&f, OUTSIDER, bare(room), None);
+    }
+    passes(&f, GUARDIAN, create(ROOM_CUSTOM));
+    assert_eq!(f.store().objects[&config(&f)].room, ROOM_CUSTOM);
+}
+
+/// The type attached to an object elsewhere is refused the same way, before its schemes are looked at.
+#[test]
+fn a_configuration_is_not_attached_outside_the_room_colors() {
+    let f = tenant();
+    let old = config(&f);
+    f.state.borrow_mut().store.objects.remove(&old);
+    let other = f.put(OTHER_CONFIG, ROOM_OTHER, json!({}), false);
+    let attach = json!({ "op": "attach", "id": other, "type": "colors:Config", "values": {} });
+    refused_room(&f, GUARDIAN, json!([attach]), Some(&other));
+    let [default, signal] = needed(&f, &other);
+    let ops = json!([attach, default, signal]);
+    refused_room(&f, GUARDIAN, ops.clone(), Some(&other));
+    // moved into the room first, it becomes the configuration
+    let move_to = |room: &str| {
+        let mut s = f.state.borrow_mut();
+        s.store.objects.get_mut(&other).unwrap().room = room.into();
+    };
+    move_to(ROOM_CUSTOM);
+    passes(&f, GUARDIAN, ops);
+}
+
+/// A configuration that lies elsewhere already can be changed, put right, taken apart and deleted.
+#[test]
+fn a_configuration_in_another_room_can_be_put_right() {
+    let f = tenant();
+    let c = config(&f);
+    let moved = |f: &Fake| {
+        let mut s = f.state.borrow_mut();
+        s.store.objects.get_mut(&c).unwrap().room = ROOM_OTHER.into();
+    };
+    moved(&f);
+    let office = builtin(&f, "office-1");
+    let std1 = builtin(&f, "standard-1");
+    let swap = [
+        unlink(&c, "colorScheme", &std1),
+        link(LINK_COLOR_SCHEME, &c, &office),
+    ];
+    passes(&f, GUARDIAN, json!(swap));
+    passes(&f, GUARDIAN, json!([unlink(&c, "allowed", &office)]));
+    let before = f.store().clone();
+    passes(&f, GUARDIAN, json!([{ "op": "delete", "id": c }]));
+    f.state.borrow_mut().store = before;
+    // the type of another module on it, and its own taken off
+    let detach = json!({ "op": "detach", "id": c, "type": "colors:Config" });
+    let types = json!({ "op": "attach", "id": c, "type": OTHER_CONFIG, "values": {} });
+    let signal = f.store().objects[&c].links[LINK_SIGNAL][0].clone();
+    let contrast = f.store().objects[&c].links[LINK_CONTRAST][0].clone();
+    let allowed = f.store().objects[&c].links[LINK_ALLOWED].clone();
+    let mut ops = vec![types, unlink(&c, "signal", &signal)];
+    ops.push(unlink(&c, "contrastScheme", &contrast));
+    ops.extend(allowed.iter().map(|a| unlink(&c, "allowed", a)));
+    ops.push(detach);
+    passes(&f, GUARDIAN, json!(ops));
+    assert!(f.store().ids_of("colors:Config").is_empty());
 }
 
 /// The hook reads as the system account and writes nothing; the right to change the configuration

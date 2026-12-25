@@ -188,7 +188,7 @@ fn setup_works_as_the_carrier_in_one_order() {
     let functions: Vec<&str> = calls[1..].iter().map(|c| c.function).collect();
     // `me` tells the system account, whose own objects alone count as editions; then the
     // built-in objects, one query per key to create (is it held in colors-builtin?), the
-    // configuration
+    // configuration, and as there is none, those of all modules
     let p = package();
     let mut families: Vec<&str> = p.iter().map(|s| s.family()).collect();
     families.sort_unstable();
@@ -196,12 +196,13 @@ fn setup_works_as_the_carrier_in_one_order() {
     let keys = families.len();
     let mut expected = vec!["rooms", "me", "query"];
     expected.extend(std::iter::repeat_n("query", keys));
-    expected.extend(["query", "order"]);
+    expected.extend(["query", "query", "order"]);
     assert_eq!(functions, expected);
     assert!(calls[3].arg.starts_with("colors:Scheme "));
     assert!(calls[3].arg.contains(r#""where":"builtin = true""#));
     assert!(calls[4].arg.contains(r#""where":"key = '"#));
     assert!(calls[4 + keys].arg.starts_with("colors:Config "));
+    assert!(calls[5 + keys].arg.starts_with("base:ModuleConfig "));
 }
 
 #[test]
@@ -798,6 +799,55 @@ fn a_deleted_configuration_is_created_again_by_the_next_run() {
     );
 }
 
+/// A configuration that lies outside the room `colors` is left alone and named, and the run goes on:
+/// a new edition is created all the same. Back in the room, it is the tenant's choice again.
+#[test]
+fn a_configuration_in_another_room_does_not_stop_the_run() {
+    let firsts = first_editions();
+    let f = tenant_with(&firsts.iter().collect::<Vec<_>>());
+    run_setup(&f, "upgrade", &firsts).unwrap();
+    let c = configs(&f)[0].clone();
+    let move_to = |room: &str| {
+        let mut s = f.state.borrow_mut();
+        s.store.objects.get_mut(&c).unwrap().room = room.into();
+    };
+    move_to(ROOM_OTHER);
+    let version = obj(&f, &c).version;
+    let mut expected = answer(&["signal-standard-2"], false);
+    expected["configElsewhere"] = json!(c);
+    assert_eq!(run_setup(&f, "upgrade", &package()).unwrap(), expected);
+    expected["created"] = json!([]);
+    assert_eq!(run_setup(&f, "upgrade", &package()).unwrap(), expected);
+    assert_eq!(configs(&f), [c.as_str()]);
+    assert_eq!(obj(&f, &c).version, version);
+    // the tenant's choice is not found there, and is again once it lies in `colors`
+    let sys = f.as_(CARRIER);
+    assert!(crate::resolve::config(&sys).unwrap().is_none());
+    move_to(ROOM_CUSTOM);
+    assert_eq!(crate::resolve::config(&sys).unwrap().unwrap().id, c);
+    assert_eq!(
+        run_setup(&f, "upgrade", &package()).unwrap(),
+        answer(&[], false)
+    );
+    // where the system account sees nothing of it, the kernel refuses the second one
+    move_to(&crate::fake::personal_room(crate::fake::READER));
+    let e = run_setup(&f, "upgrade", &package()).unwrap_err();
+    assert!(e.contains("config.exists"), "{e}");
+}
+
+/// The configuration of another module is none of this module's, however many there are.
+#[test]
+fn configurations_of_other_modules_do_not_count_as_the_modules_own() {
+    let f = Fake::tenant(CARRIER);
+    for _ in 0..3 {
+        f.put(crate::fake::OTHER_CONFIG, ROOM_OTHER, json!({}), false);
+    }
+    f.state.borrow_mut().page_cap = Some(2);
+    let out = run_setup(&f, "activate", &package()).unwrap();
+    assert_eq!(out["config"], json!(true));
+    assert_eq!(out["configElsewhere"], Value::Null);
+}
+
 #[test]
 fn unfrozen_built_in_schemes_are_no_editions_and_are_named_where_the_room_is_known() {
     let firsts = first_editions();
@@ -1092,7 +1142,9 @@ fn the_fake_kernel_answers_only_what_the_identity_may_read() {
     let f = Fake::tenant(CARRIER);
     let (ty, attrs) = setup::attributes(&package()[0]);
     let hidden = f.put(&ty, ROOM_OTHER, attrs, false);
-    let config = f.put("colors:Config", ROOM_OTHER, json!({}), false);
+    // in the room of a person, which no right at the root reaches
+    let room = crate::fake::personal_room(crate::fake::READER);
+    let config = f.put("colors:Config", &room, json!({}), false);
     for who in [CARRIER, PERSON] {
         let h = Fake {
             state: f.state.clone(),
