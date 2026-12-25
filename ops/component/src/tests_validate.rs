@@ -875,7 +875,8 @@ fn unseen(f: &Fake, a: &str, ops: Value) -> String {
 
 /// A writer who cannot read an object learns nothing from `attach` and `detach` of a scheme type:
 /// a base scheme, a signal scheme, a built-in one, a default, one with a logo type and an id that
-/// names nothing all give the same answer, for each operation, with and without the right to do it.
+/// names nothing all give the same answer, for each operation, with and without the right to do it. The
+/// kernel gives it before the hook; before 0.13.0-alpha.2 the hook does.
 #[test]
 fn an_attach_or_detach_tells_nothing_about_an_unreadable_object() {
     let (f, _, both) = with_both();
@@ -892,8 +893,16 @@ fn an_attach_or_detach_tells_nothing_about_an_unreadable_object() {
         id(&f, ROOM_BUILTIN, "standard-1"),
         id(&f, ROOM_BUILTIN, "signal-standard-2"),
     ];
-    for arts in [&["place"][..], &["create", "delete"]] {
+    let place: &[&str] = &["place"];
+    let change: &[&str] = &["create", "delete"];
+    for (arts, late) in [
+        (place, false),
+        (change, false),
+        (place, true),
+        (change, true),
+    ] {
         blind(&f, arts, "root");
+        f.state.borrow_mut().read_late = late;
         for op in [
             |a: &str| json!([attach(a, &base("k", |_| {}))]),
             |a: &str| json!([attach(a, &signal("k", |_| {}))]),
@@ -903,17 +912,19 @@ fn an_attach_or_detach_tells_nothing_about_an_unreadable_object() {
             let answers = ids.each_ref().map(|a| unseen(&f, a, op(a)));
             assert!(answers.iter().all(|e| *e == answers[0]), "{answers:?}");
             assert!(!answers[0].contains("colors."), "{}", answers[0]);
+            assert_eq!(answers[0].contains("hook"), late, "{}", answers[0]);
         }
     }
 }
 
-/// The kernel asks for `create` and `delete` on the type, not for `read`: without the hook an account
+/// Before 0.13.0-alpha.2 the kernel asks for `create` and `delete` on the type, not for `read`: without the hook an account
 /// that holds only these turns a base scheme into a signal scheme. The hook stops it, and an attach to an
 /// object the same order created as well. A logo a designer creates and has not linked yet, which they
 /// cannot read, takes a scheme type.
 #[test]
 fn rights_to_attach_without_read_do_not_change_the_kind() {
     let (f, a) = with_scheme();
+    f.state.borrow_mut().read_late = true;
     blind(&f, &["create", "delete"], ROOM_CUSTOM);
     let turn = json!([attach_signal(&a), detach(&a, BASE)]);
     f.state.borrow_mut().hooks = false;
@@ -961,6 +972,30 @@ fn rights_to_attach_without_read_do_not_change_the_kind() {
     // creating alone needs no `read`
     let ops = json!([create("n", &base("new", |_| {}), ROOM_CUSTOM)]);
     order(&f, OUTSIDER, ops).unwrap();
+}
+
+/// The kernel asks for `read` once per object and order. The hook asks on the state each operation meets: once
+/// the only type the writer reads is off, a scheme type is not attached any more.
+#[test]
+fn the_hook_asks_for_read_again_within_the_order() {
+    let (f, a) = with_scheme();
+    {
+        let mut s = f.state.borrow_mut();
+        let o = s.store.objects.get_mut(&a).unwrap();
+        o.also.insert(OTHER_SETTINGS.into(), Default::default());
+    }
+    let types = ["colors:Scheme", BASE, SIGNAL];
+    let mut rights = vec![Right::new(&["read"], &[OTHER_SETTINGS], ROOM_CUSTOM)];
+    rights.push(Right::new(
+        &["create", "delete"],
+        &[types[0], BASE, SIGNAL, OTHER_SETTINGS],
+        ROOM_CUSTOM,
+    ));
+    let rights = rights.into_iter().map(|r| (OUTSIDER.to_string(), r));
+    f.state.borrow_mut().extra_rights = rights.collect();
+    let ops = json!([detach(&a, OTHER_SETTINGS), attach_signal(&a)]);
+    let e = refused(&f, OUTSIDER, ops, "object.not_found", "");
+    assert_eq!(e["params"]["hook"], "colors:validate", "{e}");
 }
 
 /// A local name may look like an id. The kernel takes it for the object the order created, also when an
@@ -1070,7 +1105,8 @@ fn deleting_an_unreadable_built_in_scheme_is_refused_and_told_nothing() {
     f.state.borrow_mut().extra_rights.clear();
     unseen(&f, &std1, delete(&std1));
     ours(delete(&std1));
-    // a custom scheme may still be deleted without `read`: the kernel decides
+    // a custom scheme is the kernel's to decide: without `read` it is not there, before 0.13.0-alpha.2 the
+    // right to delete it was enough
     let a = {
         order(
             &f,
@@ -1082,7 +1118,14 @@ fn deleting_an_unreadable_built_in_scheme_is_refused_and_told_nothing() {
     };
     unseen(&f, &a, delete(&a));
     blind(&f, &["delete"], ROOM_CUSTOM);
+    let e = unseen(&f, &a, delete(&a));
+    assert_eq!(e, nothing);
+    f.state.borrow_mut().read_late = true;
     order(&f, OUTSIDER, delete(&a)).unwrap();
+    // there the hook refuses for a built-in one
+    blind(&f, &["delete"], "root");
+    let e = unseen(&f, &std1, delete(&std1));
+    assert!(e.contains("colors:validate"), "{e}");
     // the fake deletes frozen objects as the kernel does from 0.13.0-alpha.2 on, so the refusals above
     // are the hook's
     f.state.borrow_mut().hooks = false;
@@ -1106,8 +1149,12 @@ fn a_scheme_out_of_reach_for_both_is_not_deleted() {
     let theirs = unseen(&f, &std1, delete.clone());
     assert!(!theirs.contains("hook"), "{theirs}");
     blind(&f, &["create", "delete"], ROOM_OTHER);
+    assert_eq!(unseen(&f, &std1, delete.clone()), theirs);
+    // before 0.13.0-alpha.2 the hook answers
+    f.state.borrow_mut().read_late = true;
     let ours = unseen(&f, &std1, delete.clone());
     assert!(ours.contains("colors:validate"), "{ours}");
+    f.state.borrow_mut().read_late = false;
     // who reads it is told why
     refused(&f, GUARDIAN, delete, "colors.builtin_readonly", "builtin");
     let ops = json!([create("b", &base("own", |_| {}), ROOM_OTHER), { "op": "delete", "id": "b" }]);

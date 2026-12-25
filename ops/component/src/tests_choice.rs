@@ -1579,7 +1579,8 @@ fn without_the_right_to_read_schemes_only_the_mode_can_be_set() {
     let s = settings(&f, OUTSIDER);
     for key in ["standard-1", "duet-1"] {
         let e = order(&f, OUTSIDER, choose(&f, &s, &builtin(&f, key))).unwrap_err();
-        assert_eq!(e["error_id"], "rights.denied");
+        assert_eq!(e["error_id"], "object.not_found");
+        assert!(e["params"].get("hook").is_none(), "{e}");
         assert_eq!(e["status"], 404);
     }
     put_settings(

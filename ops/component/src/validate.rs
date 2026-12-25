@@ -47,7 +47,10 @@
 //!   state a transaction ends with ([`transaction`]). Phase `before` sees one request; an explicit
 //!   transaction has several, and other orders end between them. Every order runs it, and an object
 //!   the system account cannot read afterwards is refused too.
-//! - **What phase `before` tells.** It runs before the kernel checks any right. An `attach` or
+//! - **What phase `before` tells.** From kernel 0.13.0-alpha.2 on, the kernel first asks every operation on an
+//!   existing object for `read` on one of its types and answers `object.not_found` itself, before any
+//!   hook. The hook asks again: the kernel keeps its answer for later operations of the order, also
+//!   when one of them took the readable type off, and earlier kernels ask for no `read`. An `attach` or
 //!   `detach` of a scheme type on an object the writer cannot read gets the kernel's
 //!   `object.not_found`, whatever the object is; an object the same order created is exempt
 //!   ([`known`]). On a delete the hook leaves an object the writer
@@ -176,9 +179,9 @@ fn kind_fixed(field: &str, target: Option<&str>) -> String {
 /// scheme type keeps it. The kernel gives an `attach` in the form of a create, the type as the key
 /// of `op.types`. A type the object has already is left to the kernel (`type.already_attached`).
 ///
-/// The writer has to read the object. The kernel asks an `attach` for `create` on the type only, so
-/// an account that holds it without `read` could attach the second type unseen: leaving the
-/// operation to the kernel would let it through, and refusing only the wrong kind would tell the kind.
+/// The writer has to read the object, on the state this operation meets. Kernels before 0.13.0-alpha.2 ask
+/// an `attach` for `create` on the type only, and later ones not again in the same order, so an account
+/// could attach the second type unseen: leaving the operation to the kernel would let it through, and refusing only the wrong kind would tell the kind.
 /// Every object the writer cannot read, and every id that names nothing, gets the same answer
 /// ([`known`]).
 fn attach<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
@@ -463,8 +466,8 @@ fn scheme<H: Host>(writer: &Writer<H>, view: &Value) -> Result<(), String> {
 }
 
 /// Delete of a scheme or `detach` of a scheme type (`op` of `params` tells which), on the state
-/// before it. A `detach` needs an object the writer reads, as an [`attach`] does: the kernel asks for
-/// `delete` on the type only.
+/// before it. A `detach` needs an object the writer reads, as an [`attach`] does, for the same
+/// reasons.
 fn delete<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), String> {
     let detach = op_text(params, "op") == Some("detach");
     if detach {

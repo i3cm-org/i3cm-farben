@@ -767,10 +767,11 @@ fn any_link_at_a_configuration_without_a_default_is_refused() {
     );
 }
 
-/// A known limit: two ends that overlap, one for each side. Each runs its hooks before the
-/// other commits, so neither sees the other. One after the other, the second is refused.
+/// Two transactions, one for each side: the kernel locks what an end wrote and links to before its hooks,
+/// so one end follows the other, and the second is refused. An end that ran into a lock
+/// (`order.retry`) leaves its transaction open: the repeated end is checked on the state it then meets.
 #[test]
-fn known_limit_two_ends_that_overlap_do_not_see_each_other() {
+fn of_two_ends_on_the_same_scheme_the_second_is_refused() {
     let open = || {
         let (f, s, _) = tenant();
         let c = config(&f);
@@ -779,19 +780,48 @@ fn known_limit_two_ends_that_overlap_do_not_see_each_other() {
         names.request(&f, GUARDIAN, name(&f, &c, &s)).unwrap();
         (f, s, c, takes_off, names)
     };
-    let (f, _, _, takes_off, names) = open();
-    takes_off.check(&f).unwrap();
-    names.check(&f).unwrap();
-    takes_off.commit(&f);
-    names.commit(&f);
-    assert!(!sound(&f));
+    for first_try in [false, true] {
+        let (f, _, c, takes_off, names) = open();
+        if first_try {
+            names.check(&f).unwrap();
+        }
+        takes_off.end(&f).unwrap();
+        refused(&f, names, "colors.config_scheme", &c);
+        assert!(sound(&f));
+        let (f, s, _, takes_off, names) = open();
+        if first_try {
+            takes_off.check(&f).unwrap();
+        }
+        names.end(&f).unwrap();
+        refused(&f, takes_off, "colors.kind_fixed", &s);
+        assert!(sound(&f));
+    }
+}
 
-    let (f, _, c, takes_off, names) = open();
-    takes_off.end(&f).unwrap();
-    refused(&f, names, "colors.config_scheme", &c);
-    assert!(sound(&f));
-    let (f, s, _, takes_off, names) = open();
-    names.end(&f).unwrap();
-    refused(&f, takes_off, "colors.kind_fixed", &s);
-    assert!(sound(&f));
+/// An object that was the module's configuration and lost that type in the order is none at the end: a
+/// link the order made there before asks for no default.
+#[test]
+fn a_former_configuration_needs_no_default_at_the_end() {
+    let (f, s, _) = tenant();
+    let c = config(&f);
+    let links = f.store().objects[&c].links.clone();
+    let mut ops = vec![attach(&c, OTHER_CONFIG)];
+    ops.extend(name(&f, &c, &s).as_array().unwrap().clone());
+    let end = |reference: &str, to: &str| {
+        let end = reference.rsplit('.').next().unwrap();
+        json!({ "op": "unlink", "id": c, "end": end, "target": to })
+    };
+    ops.push(end(LINK_COLOR_SCHEME, &s));
+    for (reference, targets) in links.iter().filter(|(r, _)| *r != LINK_COLOR_SCHEME) {
+        ops.extend(targets.iter().map(|t| end(reference, t)));
+    }
+    ops.push(detach(&c, "colors:Config")[0].clone());
+    f.state.borrow_mut().hook_calls.clear();
+    let mut tx = Tx::default();
+    tx.request(&f, GUARDIAN, json!(ops)).unwrap();
+    f.state.borrow_mut().hook_calls.clear();
+    tx.end(&f).unwrap();
+    // the hook did run
+    assert!(!f.state.borrow().hook_calls.is_empty());
+    assert_eq!(f.store().objects[&c].types(), [OTHER_CONFIG]);
 }

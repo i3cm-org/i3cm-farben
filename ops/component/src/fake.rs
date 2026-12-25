@@ -97,16 +97,22 @@
 //!   end puts it over what is committed by then and runs the hooks of phase `transaction` on the
 //!   changes of all requests; the checks at the end of an order run there too, after the hooks, and
 //!   not at a request. Locks are not modelled: an order that writes an object the open
-//!   transaction wrote, which the kernel refuses with `lock.held`, makes the fake panic. The end has
-//!   two steps, [`Tx::check`] and [`Tx::commit`], since the kernel lets two ends overlap: neither
-//!   sees the other between its hooks and its commit.
+//!   transaction wrote, which the kernel refuses with `lock.held`, makes the fake panic. The end is one
+//!   step ([`Tx::end`]): the kernel (0.13.0-alpha.2) locks what the transaction wrote and what it links
+//!   to before the hooks and holds it until the commit, so ends and orders on the same objects follow
+//!   each other. An end that runs into a lock (`order.retry`) is rolled back and leaves the
+//!   transaction open; [`Tx::check`] followed by [`Tx::end`] stands for the repeated end.
 //!
 //! - **Objects with several types.** An object carries one or more explicit types ([`Obj::ty`], and
 //!   [`Obj::also`] for the others with the attributes they declare): `create` with several types,
-//!   `attach` and `detach`, as the kernel's order. Both run their hooks before
-//!   anything else, also for an id that names nothing, and ask for no `read`: only where the right
-//!   itself is missing does an identity that cannot read the object get `object.not_found` (as for a
-//!   `delete`). `attach` needs `create` on the type, refuses one
+//!   `attach` and `detach`, as the kernel's order. Every operation on an
+//!   existing object asks for `read` on it first (one readable type is enough), before the hooks, the
+//!   rights and the state: `object.not_found` as for an id that names nothing, without `params.hook`;
+//!   `link` asks at both ends, `unlink` by the link's id at one of them (`reference.not_found`). What
+//!   the order created counts as readable, and an answer is kept until an operation that can change it
+//!   (a `delete` or `unlink` here), not asked again after a `detach`. With [`State::read_late`] the fake is a
+//!   kernel before 0.13.0-alpha.2: hooks run first, also for an id that names nothing, and only where the right
+//!   itself is missing does an identity that cannot read the object get `object.not_found`. `attach` needs `create` on the type, refuses one
 //!   the object has (`type.already_attached`), the abstract `colors:Scheme` (`type.abstract`) and a
 //!   frozen object, and is an event `create` of the attached type alone, in phase `before` with the
 //!   id of the object and `op` as `{"op": "attach", "id", "types": {type: values}}`. `detach` needs `delete` on
@@ -446,6 +452,8 @@ pub struct State {
     pub hook_calls: Vec<Call>,
     /// the running request belongs to an open transaction: its hooks of phase `transaction` wait
     pub in_tx: bool,
+    /// a kernel before 0.13.0-alpha.2, which does not ask for `read` before the hooks and the rights
+    pub read_late: bool,
 }
 
 /// A hook of the manifest on a type: type, event (in phase `transaction` its kinds of change,
@@ -1679,7 +1687,7 @@ impl Tx {
         answer
     }
 
-    /// The first step of the end, also the whole of a dry run: the hooks of phase `transaction` on
+    /// The end without its commit, a dry run or one that ran into a lock: the hooks of phase `transaction` on
     /// what is committed now with the work of the transaction over it, then the kernel's checks at
     /// the end of an order over every object the transaction wrote.
     pub fn check(&self, f: &Fake) -> Result<(), Value> {
@@ -1707,16 +1715,11 @@ impl Tx {
         r.map_err(|e| serde_json::from_str(&e).expect("JSON"))
     }
 
-    /// The second step of the end: the work of the transaction is committed.
-    pub fn commit(self, f: &Fake) {
-        let end = self.view(&f.store());
-        f.state.borrow_mut().store = end;
-    }
-
     /// The end: refused by a hook, nothing of the transaction stays.
     pub fn end(self, f: &Fake) -> Result<(), Value> {
         self.check(f)?;
-        self.commit(f);
+        let end = self.view(&f.store());
+        f.state.borrow_mut().store = end;
         Ok(())
     }
 }
@@ -2032,8 +2035,39 @@ impl Fake {
             false if !s.created.contains(id) => not_found(id),
             _ => denied(art, id),
         };
+        let read_first = !self.state.borrow().read_late;
+        // what the order found readable so far (the kernel's `check_visible`)
+        let mut seen: BTreeSet<String> = BTreeSet::new();
         for op in ops {
-            match op["op"].as_str().unwrap_or_default() {
+            let kind = op["op"].as_str().unwrap_or_default();
+            if read_first {
+                let keep = !matches!(kind, "delete" | "unlink");
+                if !keep {
+                    seen.clear();
+                }
+                let reads = |x: &str| s.created.contains(x) || s.can(&rights, "read", x);
+                let by_link = op["id"].as_str().and_then(|x| x.split_once('/'));
+                let named = match kind {
+                    "create" => vec![],
+                    "link" => vec![resolve(&local, &op["from"]), resolve(&local, &op["to"])],
+                    "unlink" if by_link.is_some() => {
+                        if !by_link.is_some_and(|(a, b)| reads(a) || reads(b)) {
+                            return Err(kernel_error("reference.not_found", 404, json!({})));
+                        }
+                        vec![]
+                    }
+                    _ => vec![resolve(&local, &op["id"])],
+                };
+                for x in named {
+                    if !seen.contains(&x) && !reads(&x) {
+                        return Err(not_found(&x));
+                    }
+                    if keep {
+                        seen.insert(x);
+                    }
+                }
+            }
+            match kind {
                 "create" => {
                     let room = room_id(&resolve(&local, &op["room"]));
                     let types = op["types"].as_object().cloned().unwrap_or_default();

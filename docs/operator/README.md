@@ -126,7 +126,10 @@ The usual causes:
 From kernel 0.13.0-alpha.2 on, a deleted configuration makes room for a new one. **With an earlier
 kernel, 0.13.0-alpha.1 included, do not delete it:** its place stays taken, no new one can be created, and the next upgrade of the
 module fails with `config.exists`, without a remedy in the tenant. The kernel upgrade frees the
-places of configurations deleted before.
+places of configurations deleted before, and so does a restore of a backup taken before the upgrade. The
+kernel cannot bring back a single deleted object, so a deleted configuration or scheme never meets the one
+that has its place or its `key` by now. The module marks no value as `@identifying`, which would keep it taken
+after the delete.
 
 Changing the configuration is still the better way, because deleting it loses the tenant's choice:
 
@@ -223,9 +226,14 @@ remedies:
 | Cause | Remedy |
 |---|---|
 | another module's code called `resolve`, and the kernel is older than 0.13.0-alpha.2 | upgrade the kernel |
-| the right the person holds in their own room (`base:self`) was ended or blocked there | assign it again, or lift the block |
-| the settings object is hidden | an account with `hide` on it shows it again (`{"op": "unhide", "id": "<id>"}`) |
+| the right the person holds in their own room (`base:self`) is missing or blocked there, or the settings object is hidden | none within the tenant, see below |
 | the account ended while the call ran | none needed |
+
+The kernel's interfaces let nobody bring about the second cause, and nobody undo it, a tenant administrator
+included: rights at the root do not reach a person's own room, and the assignments there are the kernel's. It
+therefore points to a change made in the database itself, or to a faulty restore. That is a matter for the
+operator of the instance: restore the tenant from a backup taken before, or report it to the maintainers of the
+kernel. Saving the settings again does not help; the kernel assigns `base:self` only when it creates the room.
 
 ### On kernel 0.13.0-alpha.1
 
@@ -288,7 +296,7 @@ Remedy for all of it: upgrade the kernel to 0.13.0-alpha.2 or later.
   `transaction`. As long as an active module does, the kernel keeps a list of the changed objects for
   every order of the tenant, of all modules; `colors` is active in every tenant. Before the upgrade, look at the
   `colorScheme` of the configuration of `colors`: if it is empty or names no base scheme in the module's two rooms, that configuration takes no new
-  link until it is put right. Three things come with kernel 0.13.0-alpha.2 itself:
+  link until it is put right. Five things come with kernel 0.13.0-alpha.2 itself:
   - A person's choice of colors also counts when another module calls `resolve` for them. Until then such a
     call answered with the tenant's default.
   - A deleted configuration no longer blocks its place. If a tenant has none because it was deleted under an
@@ -297,6 +305,14 @@ Remedy for all of it: upgrade the kernel to 0.13.0-alpha.2 or later.
     new one, as before.
   - Frozen objects can be deleted. The module still refuses to delete its built-in schemes, for every
     account but its own; schemes a tenant froze itself are no longer protected against deleting.
+
+  - An operation on an object, also deleting a custom scheme in `colors`, needs `read` on the object; without it
+    the kernel answers `object.not_found` before any hook. The module's profiles hold `read` with every other
+    right. Profiles of your own that grant `create` or `delete` on scheme types alone need it too
+    ([order of the checks](../developer/operations.md#what-a-writer-without-read-is-told)).
+  - An end of a transaction that runs into a lock answers `order.retry` and leaves the transaction open: repeat
+    the end ([explicit transactions](../developer/operations.md#order-retry-at-the-end)). A scheme type
+    taken off and attached again starts empty: give all its values.
 
   Three more changes come with the module, on every kernel:
   - The result of `resolve` has a new field `settings`, which says whether the person's stored settings

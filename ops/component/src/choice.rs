@@ -125,7 +125,9 @@ pub fn check_choice<H: Host>(conn: &H, params: &Value) -> Result<String, String>
 /// the schemes. The refusal names the configuration alone ([`at_end`]).
 fn transaction<H: Host>(conn: &H, params: &Value) -> Result<(), String> {
     for (id, _) in changes(params)? {
-        let Some(view) = get(conn, id)? else {
+        // the kernel lists an object by the types it had in the order; one that lost `colors:Config` since
+        // is no configuration any more
+        let Some(view) = get(conn, id)?.filter(|v| carries(v, CONFIG)) else {
             continue;
         };
         let named = targets(&view, COLOR_SCHEME);

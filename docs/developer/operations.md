@@ -468,7 +468,8 @@ the order is refused with [`colors.unreadable`](#validate-errors) (the object in
   client that sends `image/svg+xml; charset=utf-8` stores `image/svg+xml`, which passes when the
   content is a clean SVG. The module's user interface sends `image/svg+xml` and `image/png` without
   parameters.
-- **Rights.** Phase `before` runs before the kernel checks any right:
+- **Rights.** Phase `before` runs before the kernel checks the right of the operation, but from 0.13.0-alpha.2
+  on after its check that the writer reads the object:
   [what a writer without `read` is told](#what-a-writer-without-read-is-told).
 - **Errors of the interplay.** Hook parameters of another type, phase or without `id` (in phase
   `transaction` without a list `changed`) give `colors.params` (`field`: `type`, `phase`, `on`, `id`
@@ -554,8 +555,7 @@ Limits:
   is checked by [`checkChoice`](#checkchoice), also when the same order ended the old one before.
 - An object the order itself created, and that neither the system account nor the writer can read, is
   not checked.
-- Two transactions whose ends overlap can pass each other, and the configuration of another module is
-  not looked at again when a transaction ends: [explicit transactions](#explicit-transactions).
+- The configuration of another module is not looked at again when a transaction ends: [explicit transactions](#explicit-transactions).
 
 #### What has to stay readable
 
@@ -581,42 +581,51 @@ keep content of another module, create a new object for it.
 
 #### What a writer without `read` is told
 
-An `attach` needs only `create` on the type and a `detach` only `delete`; the kernel does not ask for
-`read`. An account that holds these rights without `read` could change the kind of a scheme it cannot
-see. The hook therefore asks for `read`:
+From kernel 0.13.0-alpha.2 on, the kernel itself asks for `read` first. Every operation on an existing object
+(`attach`, `detach`, `delete`, `update`, a link at both of its ends) needs `read` on one of the object's types,
+whatever other rights the writer holds. Without it the answer is `object.not_found`, the same as for an
+unknown id. It comes before the right of the operation, before the state of the object and before the
+hooks of phase `before`, so no hook of this module runs and the answer has no `params.hook`. An object the
+same order created counts as readable. The order in which the checks come is therefore: the kernel's
+`read`, this module's hook, the kernel's right (`rights.denied`) and the state of the object.
 
-- **Attaching or detaching a scheme type** on an object the writer cannot read gives the kernel's
-  `object.not_found`, whatever the object is, whether it exists and whatever rights the writer
+The hook still asks for `read` itself, because the kernel's check leaves two things open: one readable type
+is enough for it, and it keeps its answer for later operations of the same order. A refusal
+of the hook is the same `object.not_found`, with `params.hook`. Kernel 0.13.0-alpha.1 has no check of its own;
+there the hook gives this answer in every case below.
+
+- **Attaching or detaching a scheme type** on an object the writer cannot read gives `object.not_found`,
+  whatever the object is, whether it exists and whatever rights the writer
   holds. The answer does not tell a base scheme from a signal scheme, from another object or from an
-  unknown id; it carries `params.hook` in every one of these cases, which therefore says nothing
-  either. An account that is to attach or detach scheme types needs `read` on them
+  unknown id. An account that is to attach or detach scheme types needs `read` on them
   too, as in the module's profiles. An object the same order created, named by its local name, is
   exempt: its writer knows what it is. For an existing object the hook asks for `read` on the state
   the operation meets, so the order of the operations counts: one that makes the object readable for
   the writer comes before the `attach` or `detach`, one that takes `read` away after it. Example:
   `[detach colors:BaseScheme, attach colors:SignalScheme]` on an object whose remaining type the
-  writer cannot read is refused at the `attach`.
-- **Deleting a built-in scheme** gives `colors.builtin_readonly` to a writer who reads it. A writer
-  who may neither read nor delete it gets the kernel's own `object.not_found`, as for an unknown id.
-  A writer who may delete but not read it gets `object.not_found` from the hook, which its
-  `params.hook` shows. Freezing is no second protection here: from 0.13.0-alpha.2 on the kernel deletes
+  writer cannot read is refused at the `attach`, by the hook.
+- **Deleting a built-in scheme** gives `colors.builtin_readonly` to a writer who reads it, with or without the
+  right to delete it, and `object.not_found` from the kernel to one who does not. Freezing is no second
+  protection here: from 0.13.0-alpha.2 on the kernel deletes
   frozen objects too, so this hook alone keeps built-in schemes from an account that holds `delete`.
 - **Deleting a scheme that neither the writer nor the system account can read** (moved to a room
-  outside the module's, for example) is answered the same way: the hook cannot tell whether it is a
-  built-in one, so the right to delete it is not enough; the writer needs `read` as well. What counts is
+  outside the module's, for example) is refused as well: nobody can tell whether it is a
+  built-in one, so the right to delete it is not enough. What counts is
   `read` on `colors:Scheme`, the part with the mark: a writer who reads the object through
-  `colors:BaseScheme` or another type alone gets `object.not_found` with a `hint` that says so, for a delete
+  `colors:BaseScheme` or another type alone passes the kernel's check and gets the hook's `object.not_found`
+  with a `hint` that says so, for a delete
   and for a `detach` of a scheme type. An object the same order created is exempt.
 - **Changing such a scheme, or attaching a scheme type there,** is refused at the end of the order with
-  `colors.unreadable`, which names only the id the writer sent. A `write` covers `read`: a change is refused
+  `colors.unreadable`, which names only the id the writer sent. This concerns a writer who reads the object
+  through another of its types; one who reads none gets the kernel's `object.not_found`. A `write` covers `read`: a change is refused
   to a writer who holds `write` on a subtype alone, or whose `read` on `colors:Scheme` a block takes away. An order that attaches a scheme type to a logo and detaches it again is refused the
   same way, and so is one that updates a scheme outside the module's rooms and then detaches its scheme type:
   the hook cannot tell a type that is gone from one nobody here may read.
 - **A gap that stays:** a new object in a room outside the module's that neither its writer nor the system
   account may read passes unchecked, because for the hook it is the same as an object deleted in the same
   order. It never counts as an edition, and `colors-builtin` is not affected. The same holds for a change of
-  an object that is a scheme and a logo at once and lies in such a room, by a writer who holds `write` on
-  `colors:Scheme` while a block takes `read` away: the system account sees the logo only, as after an order
+  an object that is a scheme and a logo at once and lies in such a room, by a writer who reads the
+  logo and holds `write` on `colors:Scheme` while a block takes `read` on it away: the system account sees the logo only, as after an order
   that changed the scheme and detached its type.
   The consequence: such a scheme can hold values that were never checked, and moving it to `colors` runs no
   hook. [`checkChoice`](#checkchoice) then refuses to choose it (`colors.scheme_unusable`). What stays is a scheme a
@@ -774,7 +783,8 @@ choice that is refused would have no effect.
 their settings. With that handle it reads the settings, because the system account does not reach
 the room of a person. The configuration and the schemes it reads as the system account, so the answer
 does not depend on what the person may read. To link a scheme at all, the person needs to read it: without
-`colors:reader` the kernel refuses the link first (`rights.denied`), for the default too.
+`colors:reader` the kernel refuses the link first (`object.not_found`; before 0.13.0-alpha.2 `rights.denied`),
+for the default too.
 
 **What a refusal tells.** `field` is `scheme`. `target` is the default scheme that applies, only if the
 person may read it, and missing otherwise. The error names no entry of `allowed` and nothing else of the
@@ -804,7 +814,7 @@ The kernel lets a client or a module spread one change over several requests
 (`POST /v1/transactions`). The hooks of phases `before` and `commit` run for each request, on what is
 committed plus what the transaction has written so far. Other orders do not see that work until the
 transaction ends, and they end in between. A refusal in any request, and one at the end, aborts the
-whole transaction.
+whole transaction. Only an end that runs into a lock leaves it open ([`order.retry`](#order-retry-at-the-end)).
 
 Most rules hold per request, because the kernel keeps what they rest on: nobody else writes an object
 the transaction wrote, and an end with a missing target, or one without the type its reference
@@ -821,8 +831,22 @@ committed until then:
 In the first row the configuration may be that of any module.
 
 - **What counts is the end.** A scheme that has its type again or is deleted, and a configuration that
-  names another base scheme by then, hold nothing up. A dry run of the end
+  names another base scheme by then, hold nothing up. An object that lost `colors:Config` in the transaction
+  is no configuration any more and is not looked at. A dry run of the end
   (`{"dry_run": true}`) shows the answer without aborting.
+- **Ends on the same objects follow each other.** From kernel 0.13.0-alpha.2 on, an end first locks the
+  objects the transaction wrote and those it links to, and holds them through its checks and hooks until it
+  commits. Of two transactions, one that takes the type off and one that names the scheme, the
+  second end waits for the first, its hooks see what the first one left, and it is refused, whichever
+  of the two it is. The same holds for an end and a simple order on the scheme. A client needs no lock of its own for this.
+- <a id="order-retry-at-the-end"></a>**`order.retry` at the end** (409) is no refusal by this module: the end ran into a lock. Everything the end did is
+  undone, the transaction is still open, and the client repeats the end, with the same `expect` if it gave one. The
+  hooks then run again on the state of that moment, so a repeated end can be refused although the first try
+  would not have been. The one exception: if module code committed something of its own during the end (a request of
+  another transaction, or `fail`), `order.retry` aborts the transaction. The hooks of this module only read; those
+  of another module may do it. The state of the transaction (`GET /v1/transactions/{id}`: `open` or `aborted`)
+  tells which it was. The kernel waits up to 5 seconds for each object, not for the end as a whole: an end that
+  meets several busy objects can take a multiple of that before it answers.
 - **Every order runs these hooks at its end**, also a simple one without a transaction, where they
   repeat what the other phases found, but for one thing: a scheme that lost its type has to
   [stay readable](#what-has-to-stay-readable). The kernel lists the changed objects in pages of 100; the
@@ -842,17 +866,6 @@ In the first row the configuration may be that of any module.
 
 Limits:
 
-- **Two ends that overlap.** One transaction takes the type off, another names the scheme, and each runs
-  its hooks before the other has committed: neither sees the other, and both pass. The window reaches from
-  the hooks of an end to its commit, which can take seconds for a large transaction. The same holds for the end of a transaction and a simple order. The kernel locks neither the
-  scheme nor the configuration between the hooks and the commit; two simple orders wait for each other
-  and are safe. For the module's own configuration `resolve` then takes the newest built-in `standard`, and
-  the next link there is refused (`colors.config_scheme`) until the same order names a base scheme,
-  which repairs it. A client that must rule this out locks the object at the other end for its transaction, before
-  it writes (`POST /v1/transactions/{id}/locks` with `{"objects": ["<id>"], "mode": "read"}`; it takes
-  `write` on that object): the scheme when it sets `colorScheme`, the configuration when it takes the type
-  off. Until the end, everybody else's change of that object is refused with `lock.held`. One of the two
-  sides is enough. An expected version (`expect`) is not: it is compared before the hooks run.
 - **The configuration of another module gets no second look.** If a transaction names a scheme there and
   the scheme loses `colors:BaseScheme` outside before the end, the end passes, and `colorScheme` names what is
   no base scheme until the reference changes. It has no effect on the colors. The kernel names no
