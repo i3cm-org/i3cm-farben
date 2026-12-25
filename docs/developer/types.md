@@ -413,7 +413,7 @@ The manifest `i3cm/module.ts` declares:
 
 | Entry | Value |
 |---|---|
-| `module` | `{ name: "colors", requires: ["base"], mandatory: true, version, minKernel: "0.13.0" }`; `version` equals the Cargo workspace version and the release tag. A pre-release kernel counts as its release, so `minKernel` does not refuse 0.13.0-alpha.1, although the module needs alpha.2 or later ([operation](../operator/README.md#on-kernel-0130-alpha1)) |
+| `module` | `{ name: "colors", requires: ["base"], mandatory: true, version, minKernel: "0.13.0-alpha.2" }`; `version` equals the Cargo workspace version and the release tag. Kernels from 0.12.2 to 0.13.0-alpha.1 cannot read a pre-release in `minKernel` and refuse the package with `module.bad_part` ([operation](../operator/README.md#on-an-older-kernel)) |
 | `color` | `{ start: 22 }`, the module's [start number](color-rules.md#start-numbers) |
 | `rooms` | `colors` and `colors-builtin` ([rooms](#rooms)) |
 | `profiles` | `colors:reader`, `colors:designer`, `colors:admin` (assigned to persons) and `colors:keeper` (for the module's own account only); see [profiles](../tenant-admin/README.md#profiles) |

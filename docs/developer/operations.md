@@ -591,8 +591,7 @@ same order created counts as readable. The order in which the checks come is the
 
 The hook still asks for `read` itself, because the kernel's check leaves two things open: one readable type
 is enough for it, and it keeps its answer for later operations of the same order. A refusal
-of the hook is the same `object.not_found`, with `params.hook`. Kernel 0.13.0-alpha.1 has no check of its own;
-there the hook gives this answer in every case below.
+of the hook is the same `object.not_found`, with `params.hook`.
 
 - **Attaching or detaching a scheme type** on an object the writer cannot read gives `object.not_found`,
   whatever the object is, whether it exists and whatever rights the writer

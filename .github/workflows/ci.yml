@@ -28,17 +28,14 @@ jobs:
       tag-runner: github
       rust-toolchain: stable
       typecat: true
-      # The kernel the module is checked against: provisionally a fixed commit of the branch
-      # integrate/alpha2b of i3cm-org/i3cm-base, the integration of 0.13.0-alpha.2 (ends of
-      # transactions lock their objects, deleting frees unique values, a person's settings in nested
-      # calls, icons of work pages). Before this is merged, the commit of
-      # the tag v0.13.0-alpha.2 goes here, with the tag in the comment. The job pins checks
+      # The kernel the module is checked against: the commit of the kernel tag named in the comment,
+      # the oldest kernel the module runs on (minKernel in i3cm/module.ts). The job pins checks
       # that this kernel still runs the module world the component is built against and, on main and
       # on a tag, that the commit is the one of a kernel tag. That step does not run on other
       # branches: set the commit of the tag on the branch already, before the merge, and check it by
       # hand (git ls-remote --tags), or the first run on main fails. Move it on purpose, never to a
       # moving branch.
-      kernel-ref: 23e7b31911cf440976d750b2e1d9bc7f9baabc55        # integrate/alpha2b, no tag yet
+      kernel-ref: b641eca0cc5a2adfe13abf0ec33e28e97be79735        # integrate/alpha2c, no tag yet
       rust-targets: wasm32-wasip2
       # the component the package carries (module.wasm)
       module-wasm: colors_component.wasm

@@ -26,7 +26,7 @@ have content, the package goes into no image.
 
 | Need | Value |
 |---|---|
-| Kernel | 0.13.0 or later; of its pre-releases **0.13.0-alpha.2 or later**. `minKernel` is `0.13.0`: kernel 0.12 and older refuse the package with `module.kernel_too_old`, but a pre-release counts as its release, so **0.13.0-alpha.1 takes the package without a word** ([what happens there](#on-kernel-0130-alpha1)) |
+| Kernel | **0.13.0-alpha.2 or later** (`minKernel`). Older kernels refuse the package with `module.bad_part` and start without the module if it lies in the modules directory ([on an older kernel](#on-an-older-kernel)) |
 | Required modules | `base` |
 | Secrets, external services | none |
 | Network access | none |
@@ -121,7 +121,7 @@ The usual causes:
   edition twice), which only a hand-made object frozen in the room `colors-builtin` can cause
   (one in `colors` never counts as built in). Nothing in the tenant can fix
   it: report it to the maintainers of the module with the key and id from the error.
-- **`colors.kernel_answer`:** a kernel older than the module requires, or a built-in scheme
+- **`colors.kernel_answer`:** an answer of the kernel the module does not know, or a built-in scheme
   without its key, family or edition. Remedy: check the kernel version against `minKernel`,
   otherwise report it to the maintainers of the module with both versions.
 
@@ -249,28 +249,32 @@ remedies:
 
 | Cause | Remedy |
 |---|---|
-| another module's code called `resolve`, and the kernel is older than 0.13.0-alpha.2 | upgrade the kernel |
 | the right the person holds in their own room (`base:self`) is missing or blocked there, or the settings object is hidden | none within the tenant, see below |
 | the account ended while the call ran | none needed |
 
-The kernel's interfaces let nobody bring about the second cause, and nobody undo it, a tenant administrator
+The kernel's interfaces let nobody bring about the first cause, and nobody undo it, a tenant administrator
 included: rights at the root do not reach a person's own room, and the assignments there are the kernel's. It
 therefore points to a change made in the database itself, or to a faulty restore. That is a matter for the
 operator of the instance: restore the tenant from a backup taken before, or report it to the maintainers of the
 kernel. Saving the settings again does not help; the kernel assigns `base:self` only when it creates the room.
 
-### On kernel 0.13.0-alpha.1
+### On an older kernel
 
-This version of the module is made for 0.13.0-alpha.2 or later. Kernel 0.13.0-alpha.1 does not refuse it;
-if it runs there all the same:
+The module needs kernel 0.13.0-alpha.2 or later. What a kernel that is too old does with the package:
 
-- When another module calls `resolve` for a person who stored settings, the kernel refuses these settings:
-  the answer is the tenant's default with `settings.state` `refused`. Direct calls are not affected.
-- A deleted configuration keeps its place: `setup` then fails with `config.exists` and the module stays
-  held in that tenant until the kernel is upgraded. Do not delete the configuration there.
-- The kernel itself still refuses to delete frozen objects.
+| Kernel | Installing the package | Package in the modules directory at the start, for example from an image |
+|---|---|---|
+| 0.12.2 to 0.13.0-alpha.1 | refused with `module.bad_part` | the server starts **without the module** |
+| before 0.12.2 | not refused for this: it does not know `minKernel` | not left out for this either; do not run the module there |
 
-Remedy for all of it: upgrade the kernel to 0.13.0-alpha.2 or later.
+- **`module.bad_part` means "kernel too old" here.** These kernels read `minKernel` only as
+  `MAJOR.MINOR.PATCH` and cannot read `0.13.0-alpha.2`. Their message asks to install the module again; that does
+  not help. Upgrade the kernel.
+- **The start does not stop, although `colors` is mandatory.** The server leaves the module out, together with
+  every module that requires it, and serves all tenants with the others. The log says `module not loaded`
+  with `module.bad_part`, and `GET /v1/modules` lists the module with `"loaded": false` and the error. A server
+  that runs is therefore no proof that the module does: look there after a change of the image or the
+  package. Remedy: upgrade the kernel; the next start loads the module and runs [`setup`](#if-setup-fails).
 
 ### What an upgrade brings in detail
 
@@ -306,8 +310,9 @@ Remedy for all of it: upgrade the kernel to 0.13.0-alpha.2 or later.
   far-reaching rights could attach another module's settings type to a scheme, whose changes were then
   not checked. The upgrade notes of kernel 0.12.10 and 0.13.0 contain a query that lists such objects. The kernel
   changes none of them, but the module checks them again from their next change on; detach the settings type.
-- **To 0.15.0:** the module needs kernel 0.13.0, of its pre-releases alpha.2 or later. Upgrade the kernel first: kernel 0.12 refuses the
-  package (`module.kernel_too_old`), 0.13.0-alpha.1 does not and runs it [with gaps](#on-kernel-0130-alpha1). With kernel 0.13 a change can span several requests
+- **To 0.15.0:** the module needs kernel 0.13.0-alpha.2 or later. Upgrade the kernel first, or both in one image: kernels from 0.12.2 to
+  0.13.0-alpha.1 refuse the package with `module.bad_part`, not with `module.kernel_too_old`, and with the package in
+  the modules directory they start without the module ([on an older kernel](#on-an-older-kernel)). With kernel 0.13 a change can span several requests
   ([explicit transactions](../developer/operations.md#explicit-transactions)): the end of such a
   transaction is refused with `colors.kind_fixed` or `colors.config_scheme` if a configuration would then name
   something other than a base scheme as `colorScheme`; for the configuration of another module one of
@@ -337,7 +342,7 @@ Remedy for all of it: upgrade the kernel to 0.13.0-alpha.2 or later.
     the end ([explicit transactions](../developer/operations.md#order-retry-at-the-end)).
   - A scheme type taken off and attached again starts empty: give all its values.
 
-  Four more changes come with the module, on every kernel:
+  Four more changes come with the module:
   - The result of `resolve` has a new field `settings`, which says whether the person's stored settings
     count ([above](#if-a-persons-own-colors-do-not-apply)).
   - An account that holds `delete` but not `read` on `colors:Scheme` can no longer delete a scheme outside the
