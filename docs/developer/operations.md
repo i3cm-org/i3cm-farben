@@ -714,11 +714,12 @@ which no right at the root reaches, is read with the writer's access. A view lea
 reader may not read; the hook therefore also takes the targets of the links the order made, which
 the kernel names in the events.
 
-**Host calls.** Four for the module's own configuration: the identity, the configuration, and one
-query each for the ids of the base schemes and the signal schemes, per 500 schemes. The kernel
-builds the full view of every scheme for these queries, so the cost grows with all schemes of the
-tenant, not with the choice: nothing to notice up to some hundred schemes, and a matter of the
-order's time limit with several thousand. The values of newly named schemes cost no further read, however many
+**Host calls.** Usually five for the module's own configuration: the identity, the configuration, and
+three queries that tell which of the schemes it names are base schemes and which signal schemes. The kernel
+builds the full view of every scheme a query answers, so the hook asks for pages of the size of the choice
+that start at the schemes named. Schemes that lie far apart among many others take more queries: at most one
+query and four views per scheme named and kind. The cost follows the choice, not the schemes of the tenant (up to 0.15.0
+every change read them all). The values of newly named schemes cost no further read, however many
 there are: these queries have answered them already. A frozen one among them, also one
 the tenant froze, adds the room, once per run; a built-in one also the list of built-in schemes, one `may` per
 edition looked at, and the newest edition where another one was named. A refusal reads the scheme at fault once
