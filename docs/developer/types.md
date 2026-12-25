@@ -31,13 +31,13 @@ A color scheme is either a base scheme or a signal scheme; the kind is the subty
 
 | Attribute | Type | Meaning |
 |---|---|---|
-| `key` | `string`, indexed, searchable, unique in the room | technical name, `[a-z][a-z0-9-]*`, at most 64 characters. For a built-in scheme it is `<family>-<edition>` (`standard-1`) |
+| `key` | `string`, indexed, searchable, unique in the room (among the schemes that are not deleted: a deleted one frees its key) | technical name, `[a-z][a-z0-9-]*`, at most 64 characters. For a built-in scheme it is `<family>-<edition>` (`standard-1`) |
 | `family` | `string`, indexed, searchable | name of the scheme family (`standard`); several editions of a built-in scheme share it; for custom schemes equal to `key` ([decision 0018](../decisions/0018-families-and-editions.md)) |
 | `title` | `string`, indexed, searchable | display name, 1 to 120 characters |
 | `summary?` | `Text<"MD">` | description, at most 4,000 characters. The kernel answers it as `{"format": "MD", "content"}`; the module reads it as that object or as a plain string (in stored schemes and in definitions sent to [`preview`](operations.md#preview)), refuses another format, and writes it as a plain string, for example in [`clone`](operations.md#clone) |
 | `colorModel` | `Enum<"oklch">` | color model of the notated values |
 | `derivation` | `Enum<"srgb">` | target space of the derived values |
-| `format` | `Int` | version of the data format, currently 1 (see [operation](../operator/README.md#upgrades)) |
+| `format` | `Int` | version of the data format, currently 1 (see [operation](../operator/README.md#what-an-upgrade-brings-in-detail)) |
 | `builtin` | `boolean`, indexed | built in and read-only |
 | `edition` | `Int` | edition of a built-in scheme, 1 or higher (`colors.value_range` otherwise); 0 for custom schemes |
 | `origin?` | `Ref<Scheme, "clones">` | the scheme this one was cloned from |
@@ -214,8 +214,8 @@ the allowed formats are those of [decision 0019](../decisions/0019-logos-may-als
   change or delete the scheme may do so with its logo; creating a logo needs create on
   `colors:Logo`.
 - Built-in schemes carry no logo.
-- With kernel 0.13 (pre-release) every change of a logo gives its scheme a new version
-  ([what a client does then](operations.md#kernel-013-pre-release)).
+- Every change of a logo gives its scheme a new version
+  ([what a client does then](operations.md#logos-and-versions)).
 - The logo that is shown is that of the effective base scheme; if it has none, that of the
   tenant's default scheme; else none ([`resolve`](operations.md#resolve) names it).
 
@@ -359,7 +359,7 @@ export class Config extends ModuleConfig {   // inherits colorScheme: the tenant
 ```
 
 At most one `colors:Config` exists per tenant, in the room `colors`. The hook
-[`checkChoice`](operations.md#checkchoice) keeps its references to schemes of the right kind and
+[`checkChoice`](operations.md#checkchoice) refuses to create one in another room, keeps its references to schemes of the right kind and
 `colorScheme` set, and checks `colorScheme` in the configurations of the other modules. Its meaning and defaults are
 in [tenant-admin/README.md](../tenant-admin/README.md#what-a-tenant-decides).
 
@@ -413,14 +413,14 @@ The manifest `i3cm/module.ts` declares:
 
 | Entry | Value |
 |---|---|
-| `module` | `{ name: "colors", requires: ["base"], mandatory: true, version, minKernel: "0.12.8" }`; `version` equals the Cargo workspace version and the release tag |
+| `module` | `{ name: "colors", requires: ["base"], mandatory: true, version, minKernel: "0.13.0-alpha.2" }`; `version` equals the Cargo workspace version and the release tag. Kernels from 0.12.2 to 0.13.0-alpha.1 cannot read a pre-release in `minKernel` and refuse the package with `module.bad_part` ([operation](../operator/README.md#on-an-older-kernel)) |
 | `color` | `{ start: 22 }`, the module's [start number](color-rules.md#start-numbers) |
 | `rooms` | `colors` and `colors-builtin` ([rooms](#rooms)) |
 | `profiles` | `colors:reader`, `colors:designer`, `colors:admin` (assigned to persons) and `colors:keeper` (for the module's own account only); see [profiles](../tenant-admin/README.md#profiles) |
 | `carriers` | `system`, the module's own account, with the profile `colors:keeper` |
-| `pages` | `main`, `choice` and `tenant` (below) |
+| `pages` | `main`, `choice` and `tenant` (below); `main` carries the icon `i3cm/ui/icons/colors.svg`, which the kernel's `typecat` asks of a `work` page from 0.13.0-alpha.2 on; the `typecat` of earlier kernels refuses the field (`page.unknown_field`) |
 | `operations` | `resolve` (`dataSource`, `impersonates: ["system"]`: the tenant's choice is read as the module's own account, read only); `check` and `preview` (`dataSource`), `clone` (writing), all three as the caller; `validate`, `checkChoice` and `setup` (`hookOnly`, `impersonates: ["system"]`) ([operations](operations.md)) |
-| `hooks` | `validate` on `colors:Scheme` (`create`, `update` and `link` at the end `supersedes` in phase `commit`, `create` (for an attach) and `delete` in phase `before`) and on `colors:Logo` (`create`, `content` and `link` at the end `scheme` in phase `commit`) ([validate](operations.md#validate)); `checkChoice` on `colors:Config` (`create`, and `link` and `unlink` at the ends `allowed`, `signal` and `contrastScheme`), on `base:ModuleConfig` (`link` and `unlink` at the end `colorScheme`) and on `colors:Settings` (`link` at the end `scheme`), all in phase `commit` ([checkChoice](operations.md#checkchoice)); `activate` and `upgrade`, both run `setup` ([setup](operations.md#setup)) |
+| `hooks` | `validate` on `colors:Scheme` (`create`, `update` and `link` at the end `supersedes` in phase `commit`, `create` (for an attach) and `delete` in phase `before`, `detach` in phase `transaction`) and on `colors:Logo` (`create`, `content` and `link` at the end `scheme` in phase `commit`) ([validate](operations.md#validate)); `checkChoice` on `colors:Config` (`create`, and `link` and `unlink` at the ends `allowed`, `signal` and `contrastScheme`), on `base:ModuleConfig` (`link` and `unlink` at the end `colorScheme`) and on `colors:Settings` (`link` at the end `scheme`), all in phase `commit`, and on `colors:Config` (`link`) in phase `transaction` ([checkChoice](operations.md#checkchoice)); `activate` and `upgrade`, both run `setup` ([setup](operations.md#setup)) |
 
 A right in the kernel covers only the part of a type it names. The profiles therefore name the
 abstract `colors:Scheme` beside `colors:BaseScheme` and `colors:SignalScheme`, and

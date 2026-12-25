@@ -118,7 +118,20 @@ export interface ResolvedValues {
   clipped: ClipEntry[];
 }
 
-/** What the operation `resolve` answers: the values, with ids, versions, etag, mode and logo. */
+/**
+ * Whether the person's stored settings went into a result of `resolve`:
+ * - `read`: they were read and count;
+ * - `none`: there are none: the person never stored any, the caller is no person or runs outside a
+ *   request of one, or the call said `person: false`;
+ * - `refused`: the kernel refused the person their own settings, in the host function `function`; the
+ *   result is the tenant's default, not the person's choice.
+ */
+export type SettingsState =
+  | { state: "read" }
+  | { state: "none" }
+  | { state: "refused"; function: "person-settings" | "get" };
+
+/** What the operation `resolve` answers: the values, with ids, versions, etag, mode, logo and settings. */
 export interface ResolvedScheme extends ResolvedValues {
   etag: string;
   base: { id: string; version: number; key: string; title: string; length: number };
@@ -127,6 +140,8 @@ export interface ResolvedScheme extends ResolvedValues {
   mode: ModeSetting;
   /** null without a logo or without the right to read it */
   logo: { id: string; version: number } | null;
+  /** whether the person's stored settings count in this result */
+  settings: SettingsState;
 }
 
 /** The answer to a call with an `etag` that still holds. */

@@ -9,8 +9,11 @@
 //!    (`settings.not_person`: an agent, a drone, a carrier) or code outside a request of the person
 //!    (`settings.not_requested`) has no settings, and step 3 of the effective choice applies.
 //!    `person: false` skips this step. The settings are read before the carrier is taken: the
-//!    carrier does not reach the person's room. A settings object `get` refuses counts as no
-//!    choice; so does a chosen scheme the person may no longer read, which the view leaves out.
+//!    carrier does not reach the person's room. A chosen scheme the person may no longer read, which
+//!    the view leaves out, counts as no choice. A person always reads their own settings, also when
+//!    another module calls `resolve` (kernel 0.13.0-alpha.2 or later). If the kernel refuses them
+//!    all the same, the tenant's default applies and the result says so: `settings.state` is
+//!    `refused`, never `none`.
 //! 2. Schemes named in `base` and `signal`, with the caller's access: what the caller may not read
 //!    comes back as the kernel's `object.not_found`, an object of the other kind as
 //!    `colors.params`. A named scheme is used as it is, also an older built-in edition.
@@ -30,9 +33,9 @@
 //!    for its logo never fails the call.
 //!
 //! The `etag` is a hash of what the result depends on: the version of the module, `calc`, id and
-//! version of both schemes, of the configuration, of the person's settings and of the logo. When
-//! the `etag` passed in equals it, the answer is `{ "etag", "unchanged": true }` and nothing is
-//! computed.
+//! version of both schemes, of the configuration, of the person's settings and of the logo, and the
+//! state of the settings. When the `etag` passed in equals it, the answer is
+//! `{ "etag", "unchanged": true }` and nothing is computed.
 
 use colors_logic::CALC;
 use colors_logic::rules::TenantChoice;
@@ -76,9 +79,41 @@ pub fn error_id(e: &str) -> String {
         .unwrap_or_default()
 }
 
+/// Whether the settings of a person went into a result: its field `settings`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum State {
+    /// the person's stored settings were read
+    Read,
+    /// there are none: the person never stored any, the caller is no person or runs outside a
+    /// request of one, or the call said `person: false`
+    None,
+    /// the kernel refused the person's own settings, in the host function named
+    Refused(&'static str),
+}
+
+impl State {
+    /// The name in the result.
+    pub fn name(self) -> &'static str {
+        match self {
+            State::Read => "read",
+            State::None => "none",
+            State::Refused(_) => "refused",
+        }
+    }
+
+    /// The field `settings` of the result.
+    pub fn json(self) -> Value {
+        match self {
+            State::Refused(function) => json!({ "state": self.name(), "function": function }),
+            _ => json!({ "state": self.name() }),
+        }
+    }
+}
+
 /// The person's settings of the module.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
+    pub state: State,
     /// the settings object and its version; `None` before the person first wrote them
     pub object: Option<(String, u64)>,
     pub mode: String,
@@ -91,23 +126,37 @@ impl Settings {
     /// No settings: mode `system`, no high contrast, no scheme.
     pub fn none() -> Settings {
         Settings {
+            state: State::None,
             object: None,
             mode: MODES[0].into(),
             high_contrast: false,
             scheme: None,
         }
     }
+
+    /// The settings the kernel refused in `function`: the values of [`Settings::none`], also when
+    /// `mode` and `highContrast` were read before, so that the state has one meaning.
+    fn refused(function: &'static str) -> Settings {
+        Settings {
+            state: State::Refused(function),
+            ..Settings::none()
+        }
+    }
 }
 
 /// The settings of the person who made the request, read with the caller's access.
+///
+/// The kernel has none for the callers of [`NO_SETTINGS`], and a person who never wrote any gets an
+/// empty entry. An `object.*` is neither: the kernel refuses a person their own settings. That happens
+/// in calls from another module's code with a kernel before 0.13.0-alpha.2, when the person's right in
+/// their own room was ended or blocked, when the settings object is hidden, and when the account ends
+/// during the call. The person cannot mend any of it, so the call goes on without the settings and says
+/// so ([`State::Refused`]). Other errors are errors of the call.
 pub fn settings<H: Host>(conn: &H) -> Result<Settings, String> {
-    // the kernel may also refuse the caller's own settings object (`object.*`), as it does in
-    // some nested calls: that counts as no settings too
     let text = match conn.person_settings() {
         Ok(t) => t,
-        Err(e) if NO_SETTINGS.contains(&error_id(&e).as_str()) || refused(&e) => {
-            return Ok(Settings::none());
-        }
+        Err(e) if NO_SETTINGS.contains(&error_id(&e).as_str()) => return Ok(Settings::none()),
+        Err(e) if refused(&e) => return Ok(Settings::refused("person-settings")),
         Err(e) => return Err(e),
     };
     let bad = || kernel_answer("person-settings");
@@ -129,20 +178,26 @@ pub fn settings<H: Host>(conn: &H) -> Result<Settings, String> {
         Some(Value::String(id)) => Some((id.clone(), version)),
         Some(_) => return Err(bad()),
     };
-    // the reference `scheme`: named in the view of the settings when the person may read it; a
-    // settings object the kernel refuses to show holds no choice
+    // the reference `scheme`: named in the view of the settings when the person may read it
     let scheme = match &object {
-        Some((id, _)) => match conn.get(id) {
-            Ok(t) => parse(&t, "get")?
+        Some((id, _)) => {
+            let view = match conn.get(id) {
+                Ok(view) => view,
+                Err(e) if refused(&e) => return Ok(Settings::refused("get")),
+                Err(e) => return Err(e),
+            };
+            parse(&view, "get")?
                 .pointer("/references/scheme/0")
                 .and_then(Value::as_str)
-                .map(str::to_string),
-            Err(e) if refused(&e) => None,
-            Err(e) => return Err(e),
-        },
+                .map(str::to_string)
+        }
         None => None,
     };
     Ok(Settings {
+        state: match object {
+            Some(_) => State::Read,
+            None => State::None,
+        },
         object,
         mode: mode.to_string(),
         high_contrast,
@@ -437,6 +492,9 @@ pub struct Stamp {
     pub base: (String, u64),
     pub signal: (String, u64),
     pub config: Option<(String, u64)>,
+    /// [`State::name`] of the settings: a result without refused settings never passes for one with
+    /// them, nor the other way round
+    pub state: String,
     pub settings: Option<(String, u64)>,
     pub logo: Option<(String, u64)>,
 }
@@ -449,7 +507,7 @@ impl Stamp {
             None => "-".into(),
         };
         format!(
-            "colors {}\ncalc {}\nbase {} {}\nsignal {} {}\nconfig {}\nsettings {}\nlogo {}\n",
+            "colors {}\ncalc {}\nbase {} {}\nsignal {} {}\nconfig {}\nsettings {} {}\nlogo {}\n",
             self.module,
             self.calc,
             self.base.0,
@@ -457,6 +515,7 @@ impl Stamp {
             self.signal.0,
             self.signal.1,
             part(&self.config),
+            self.state,
             part(&self.settings),
             part(&self.logo),
         )
@@ -526,6 +585,7 @@ pub fn resolve<H: Host>(conn: &H, params: &Value) -> Result<String, String> {
         base: (base.id.clone(), base.version),
         signal: (signal.id.clone(), signal.version),
         config: tenant.config.as_ref().map(|c| (c.id.clone(), c.version)),
+        state: settings.state.name().into(),
         settings: settings.object.clone(),
         logo: logo.clone(),
     }
@@ -545,6 +605,7 @@ pub fn resolve<H: Host>(conn: &H, params: &Value) -> Result<String, String> {
     v["signal"]["id"] = json!(signal.id);
     v["signal"]["version"] = json!(signal.version);
     v["mode"] = json!(settings.mode);
+    v["settings"] = settings.state.json();
     v["logo"] = match logo {
         Some((id, version)) => json!({ "id": id, "version": version }),
         None => Value::Null,

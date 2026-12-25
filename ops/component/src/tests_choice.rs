@@ -116,6 +116,10 @@ fn the_manifest_declares_the_hooks_of_check_choice() {
             h("colors:Config", "unlink", Some("contrastScheme")),
             h(MODULE_CONFIG, "link", Some("colorScheme")),
             h(MODULE_CONFIG, "unlink", Some("colorScheme")),
+            HookEntry {
+                phase: "transaction".into(),
+                ..h("colors:Config", "link", None)
+            },
             // of a person's settings only a new choice: no other event of them runs a hook
             h("colors:Settings", "link", Some("scheme")),
         ]
@@ -332,8 +336,11 @@ fn a_long_list_of_alternatives_is_checked_to_its_end() {
     passes(&f, ADMIN, json!([link(LINK_ALLOWED, &c, &last)]));
     let calls = f.state.borrow().hook_calls.clone();
     let of = |function: &str| calls.iter().filter(|x| x.function == function).count();
-    assert_eq!((of("ends"), of("query"), of("get")), (3, 3, 1));
-    assert_eq!(calls.len(), 8, "{:?}", calls.len());
+    // two of the reads at the end of the transaction, for the default alone
+    assert_eq!((of("ends"), of("query"), of("get")), (3, 3, 3));
+    // and who writes, to leave out the orders of `setup`
+    assert_eq!(of("me"), 2);
+    assert_eq!(calls.len(), 12, "{:?}", calls.len());
     let wrong = copy(&f, "signal-standard", "wrong", ROOM_CUSTOM);
     f.put_link(LINK_ALLOWED, &c, &wrong);
     let contrast = builtin(&f, "contrast-1");
@@ -361,21 +368,32 @@ fn an_ended_default_is_asked_for_with_the_next_change() {
 }
 
 #[test]
-fn a_configuration_deleted_in_the_same_order_passes() {
+fn a_deleted_configuration_makes_room_for_a_new_one() {
     let f = tenant();
     let c = config(&f);
     let std1 = builtin(&f, "standard-1");
     let ops = json!([unlink(&c, "colorScheme", &std1), { "op": "delete", "id": c }]);
     passes(&f, GUARDIAN, ops);
-    // the kernel keeps its place taken: no new one, whatever it names
+    // a new one is checked as any other
     let sig = builtin(&f, "signal-standard-2");
     let ops = json!([
         { "op": "create", "ref": "c", "room": ROOM_CUSTOM, "types": { "colors:Config": {} } },
         link(LINK_COLOR_SCHEME, "c", &std1),
         link(LINK_SIGNAL, "c", &sig),
     ]);
-    let e = order(&f, GUARDIAN, ops).unwrap_err();
+    let bare = json!([ops[0], ops[2]]);
+    refused(&f, GUARDIAN, bare, "colorScheme", None);
+    passes(&f, GUARDIAN, ops.clone());
+    let new = config(&f);
+    assert_ne!(new, c);
+    // a second live one is still refused, unless the same order deletes the first
+    let e = order(&f, GUARDIAN, ops.clone()).unwrap_err();
     assert_eq!(e["error_id"], "config.exists");
+    let mut swap = ops.as_array().unwrap().clone();
+    swap.insert(0, json!({ "op": "delete", "id": new }));
+    passes(&f, GUARDIAN, json!(swap));
+    assert_eq!(f.store().ids_of("colors:Config").len(), 1);
+    assert_ne!(config(&f), new);
 }
 
 /// `colors:Config` attached to an object that has another type already: an event `create` of that
@@ -385,7 +403,7 @@ fn an_attached_configuration_is_checked_as_a_new_one() {
     let f = tenant();
     let old = config(&f);
     f.state.borrow_mut().store.objects.remove(&old);
-    let other = f.put(OTHER_CONFIG, ROOM_OTHER, json!({}), false);
+    let other = f.put(OTHER_CONFIG, ROOM_CUSTOM, json!({}), false);
     let std1 = builtin(&f, "standard-1");
     let sig = builtin(&f, "signal-standard-2");
     let attach = json!({ "op": "attach", "id": other, "type": "colors:Config", "values": {} });
@@ -399,6 +417,34 @@ fn an_attached_configuration_is_checked_as_a_new_one() {
     // now it is the module's own: its default can no longer be empty
     let off = unlink(&other, "colorScheme", &std1);
     refused(&f, GUARDIAN, json!([off]), "colorScheme", None);
+}
+
+/// The configuration of another module that becomes the module's own brings a `colorScheme` no event of
+/// the order names: it counts as new, like every other reference.
+#[test]
+fn an_attached_configuration_brings_no_broken_scheme() {
+    let f = tenant();
+    let old = config(&f);
+    f.state.borrow_mut().store.objects.remove(&old);
+    let other = f.put(OTHER_CONFIG, ROOM_CUSTOM, json!({}), false);
+    let own = copy(&f, "office", "own", ROOM_CUSTOM);
+    passes(&f, GUARDIAN, json!([link(LINK_COLOR_SCHEME, &other, &own)]));
+    let length = f.store().objects[&own].attrs["length"].clone();
+    break_scheme(&f, &own, "length", json!(3));
+    let sig = builtin(&f, "signal-standard-2");
+    let attach = json!({ "op": "attach", "id": other, "type": "colors:Config", "values": {} });
+    let ops = json!([attach, link(LINK_SIGNAL, &other, &sig)]);
+    let e = unusable(
+        &f,
+        GUARDIAN,
+        ops.clone(),
+        "colorScheme",
+        &own,
+        "colors.length",
+    );
+    assert_eq!(e["params"]["applied"], Value::Null);
+    break_scheme(&f, &own, "length", length);
+    passes(&f, GUARDIAN, ops);
 }
 
 /// `unlink` by the id of the link runs the hook like `unlink` by the end.
@@ -416,6 +462,340 @@ fn a_link_ended_by_its_id_is_checked() {
     let new = link(LINK_COLOR_SCHEME, &c, &office);
     passes(&f, ADMIN, json!([off, new, by_id(LINK_ALLOWED, &office)]));
     assert_eq!(f.store().objects[&c].links[LINK_COLOR_SCHEME], [office]);
+}
+
+/// Changes stored values past every hook, frozen or not.
+fn break_scheme(f: &Fake, id: &str, name: &str, value: Value) {
+    let mut s = f.state.borrow_mut();
+    let o = s.store.objects.get_mut(id).unwrap();
+    o.attrs.insert(name.into(), value);
+}
+
+/// The order is refused with `colors.scheme_unusable` for `target` at `field`.
+#[track_caller]
+fn unusable(f: &Fake, who: &str, ops: Value, field: &str, target: &str, cause: &str) -> Value {
+    let e = order(f, who, ops).expect_err("refused");
+    assert_eq!(e["error_id"], "colors.scheme_unusable", "{e}");
+    assert_eq!(e["status"], 422);
+    assert_eq!(e["params"]["hook"], "colors:checkChoice");
+    assert_eq!(e["params"]["field"], field, "{e}");
+    assert_eq!(e["params"]["target"], target, "{e}");
+    assert_eq!(e["params"]["cause"], cause, "{e}");
+    assert!(e["hint"].as_str().unwrap().contains("check"), "{e}");
+    e
+}
+
+/// A scheme stored with values nobody checked can be moved to `colors`, but no reference can newly name
+/// it: `resolve` would fail for everyone who gets it. Once it is put right it can be chosen.
+#[test]
+fn a_broken_scheme_cannot_be_chosen_for_the_tenant() {
+    let f = tenant();
+    let own = copy(&f, "office", "own", ROOM_OTHER);
+    let signal = copy(&f, "signal-standard", "sig", ROOM_CUSTOM);
+    let length = f.store().objects[&own].attrs["length"].clone();
+    let surface = f.store().objects[&signal].attrs["surfaceLight"].clone();
+    break_scheme(&f, &own, "length", json!(3));
+    break_scheme(&f, &signal, "surfaceLight", json!("7"));
+    // the move
+    let moved = |s: &mut crate::fake::State| {
+        s.store.objects.get_mut(&own).unwrap().room = ROOM_CUSTOM.into();
+    };
+    moved(&mut f.state.borrow_mut());
+    let c = config(&f);
+    let swap = |reference: &str, end: &str, from: &str, to: &str| {
+        json!([unlink(&c, end, &builtin(&f, from)), link(reference, &c, to)])
+    };
+    let orders = [
+        (
+            "colorScheme",
+            swap(LINK_COLOR_SCHEME, "colorScheme", "standard-1", &own),
+        ),
+        ("allowed[2]", json!([link(LINK_ALLOWED, &c, &own)])),
+        (
+            "contrastScheme",
+            swap(LINK_CONTRAST, "contrastScheme", "contrast-1", &own),
+        ),
+        (
+            "signal",
+            swap(LINK_SIGNAL, "signal", "signal-standard-2", &signal),
+        ),
+    ];
+    let before = f.store().objects[&c].links.clone();
+    for (field, ops) in &orders {
+        let (target, cause) = match *field {
+            "signal" => (&signal, "colors.value_range"),
+            _ => (&own, "colors.length"),
+        };
+        let e = unusable(&f, ADMIN, ops.clone(), field, target, cause);
+        assert!(e["params"]["place"].is_string(), "{e}");
+    }
+    assert_eq!(f.store().objects[&c].links, before);
+    crate::run(&f.as_(READER), "resolve", "{}").unwrap();
+    // attributes that are no scheme, and a format of a newer module
+    break_scheme(&f, &own, "colors", json!("none"));
+    unusable(
+        &f,
+        ADMIN,
+        orders[0].1.clone(),
+        "colorScheme",
+        &own,
+        "colors.kernel_answer",
+    );
+    break_scheme(&f, &own, "format", json!(99));
+    unusable(
+        &f,
+        ADMIN,
+        orders[0].1.clone(),
+        "colorScheme",
+        &own,
+        "colors.format",
+    );
+    // put right
+    let good = copy(&f, "office", "good", ROOM_CUSTOM);
+    let good = f.store().objects[&good].attrs.clone();
+    for name in ["colors", "format"] {
+        break_scheme(&f, &own, name, good[name].clone());
+    }
+    break_scheme(&f, &own, "length", length);
+    break_scheme(&f, &signal, "surfaceLight", surface);
+    for (_, ops) in orders {
+        passes(&f, ADMIN, ops);
+    }
+    assert_eq!(resolved(&f, READER), own);
+}
+
+/// A configuration that names broken schemes already, at every reference: whatever else changes passes,
+/// also a list saved as a whole, and each broken scheme can be replaced alone, in any order.
+#[test]
+fn a_configuration_with_broken_schemes_can_be_changed_and_repaired() {
+    let names = ["colorScheme", "allowed", "contrastScheme", "signal"];
+    for first in 0..names.len() {
+        let f = tenant();
+        let c = config(&f);
+        let own = copy(&f, "office", "own", ROOM_CUSTOM);
+        let signal = copy(&f, "signal-standard", "sig", ROOM_CUSTOM);
+        break_scheme(&f, &own, "length", json!(3));
+        break_scheme(&f, &signal, "surfaceLight", json!("7"));
+        for reference in [LINK_COLOR_SCHEME, LINK_ALLOWED, LINK_CONTRAST] {
+            set_config(&f, reference, &[&own]);
+        }
+        set_config(&f, LINK_SIGNAL, &[&signal]);
+        assert!(crate::run(&f.as_(READER), "resolve", "{}").is_err());
+        let (duet, vivid) = (builtin(&f, "duet-1"), builtin(&f, "vivid-1"));
+        passes(&f, ADMIN, json!([link(LINK_ALLOWED, &c, &duet)]));
+        passes(&f, ADMIN, json!([unlink(&c, "allowed", &duet)]));
+        let whole = json!([
+            unlink(&c, "allowed", &own),
+            link(LINK_ALLOWED, &c, &own),
+            link(LINK_ALLOWED, &c, &vivid),
+        ]);
+        passes(&f, ADMIN, whole);
+        // a second place for the broken scheme is a new choice
+        let again = json!([
+            unlink(&c, "colorScheme", &own),
+            link(LINK_COLOR_SCHEME, &c, &vivid)
+        ]);
+        let std1 = builtin(&f, "standard-1");
+        let sig = builtin(&f, "signal-standard-2");
+        for i in 0..names.len() {
+            let ops = match names[(first + i) % names.len()] {
+                "colorScheme" => again.clone(),
+                "allowed" => json!([unlink(&c, "allowed", &own), link(LINK_ALLOWED, &c, &std1)]),
+                "contrastScheme" => json!([
+                    unlink(&c, "contrastScheme", &own),
+                    link(LINK_CONTRAST, &c, &std1)
+                ]),
+                _ => json!([unlink(&c, "signal", &signal), link(LINK_SIGNAL, &c, &sig)]),
+            };
+            passes(&f, ADMIN, ops);
+        }
+        assert_eq!(resolved(&f, READER), vivid);
+        unusable(
+            &f,
+            ADMIN,
+            json!([link(LINK_ALLOWED, &c, &own)]),
+            "allowed[2]",
+            &own,
+            "colors.length",
+        );
+    }
+}
+
+/// For a built-in edition the newest of its family is checked, which is what `resolve` applies: an old
+/// one that no longer holds today's rules can be chosen, and one whose newest edition is broken cannot.
+#[test]
+fn a_built_in_scheme_is_checked_as_its_newest_edition() {
+    let f = tenant();
+    f.state.borrow_mut().lifecycle = true;
+    let upgrade = json!({ "on": "upgrade", "module": "colors", "from": "0.12.0", "to": "0.13.0" });
+    let package = crate::with_second_standard(colors_logic::builtin());
+    f.end(setup::setup(&f, &upgrade, &package)).unwrap();
+    f.state.borrow_mut().lifecycle = false;
+    let (std1, std2) = (builtin(&f, "standard-1"), builtin(&f, "standard-2"));
+    let length = f.store().objects[&std1].attrs["length"].clone();
+    let c = config(&f);
+    let s = settings(&f, READER);
+    set_config(&f, LINK_COLOR_SCHEME, &[&builtin(&f, "office-1")]);
+    set_config(&f, LINK_ALLOWED, &[]);
+    let allow = json!([link(LINK_ALLOWED, &c, &std1)]);
+    break_scheme(&f, &std1, "length", json!(3));
+    passes(&f, ADMIN, allow.clone());
+    passes(&f, READER, choose(&f, &s, &std1));
+    assert_eq!(resolved(&f, READER), std2);
+    // the other way round
+    break_scheme(&f, &std1, "length", length);
+    break_scheme(&f, &std2, "length", json!(3));
+    assert!(crate::run(&f.as_(READER), "resolve", "{}").is_err());
+    // the answer names the edition at fault beside the one chosen
+    let e = unusable(
+        &f,
+        READER,
+        choose(&f, &s, &std1),
+        "scheme",
+        &std1,
+        "colors.length",
+    );
+    assert_eq!(e["params"]["applied"], std2);
+    set_config(&f, LINK_ALLOWED, &[]);
+    let e = unusable(
+        &f,
+        ADMIN,
+        allow.clone(),
+        "allowed[0]",
+        &std1,
+        "colors.length",
+    );
+    assert_eq!(e["params"]["applied"], std2);
+    // also one that does not read as a scheme of this version
+    break_scheme(&f, &std2, "format", json!(99));
+    let e = unusable(&f, ADMIN, allow, "allowed[0]", &std1, "colors.format");
+    assert_eq!(e["params"]["applied"], std2);
+}
+
+/// `setup` never fails for a built-in scheme `resolve` cannot use: a tenant without a configuration gets
+/// one all the same, and the module is not held.
+#[test]
+fn setup_names_built_in_schemes_unchecked() {
+    let f = tenant();
+    let old = config(&f);
+    f.state.borrow_mut().store.objects.remove(&old);
+    for key in ["standard-1", "signal-standard-2", "office-1", "contrast-1"] {
+        let name = if key.starts_with("signal") {
+            "surfaceLight"
+        } else {
+            "length"
+        };
+        break_scheme(&f, &builtin(&f, key), name, json!(7));
+    }
+    f.state.borrow_mut().lifecycle = true;
+    let upgrade = json!({ "on": "upgrade", "module": "colors", "from": "0.14.1", "to": "0.15.0" });
+    f.end(setup::setup(&f, &upgrade, colors_logic::builtin()))
+        .unwrap();
+    f.state.borrow_mut().lifecycle = false;
+    assert_ne!(config(&f), old);
+}
+
+/// A person's choice: an allowed scheme and the default are checked, an old choice is not, and a broken
+/// default does not keep anyone from an allowed scheme.
+#[test]
+fn a_person_chooses_no_broken_scheme() {
+    let f = tenant();
+    let s = settings(&f, READER);
+    let own = copy(&f, "office", "own", ROOM_CUSTOM);
+    let duet = builtin(&f, "duet-1");
+    set_config(&f, LINK_ALLOWED, &[&own, &duet]);
+    break_scheme(&f, &own, "length", json!(3));
+    unusable(
+        &f,
+        READER,
+        choose(&f, &s, &own),
+        "scheme",
+        &own,
+        "colors.length",
+    );
+    assert_eq!(chosen(&f, &s), Vec::<String>::new());
+    put_choice(&f, &s, &own);
+    put_settings(&f, READER, json!({ "mode": "light" })).unwrap();
+    passes(&f, READER, choose(&f, &s, &duet));
+    set_config(&f, LINK_COLOR_SCHEME, &[&own]);
+    set_config(&f, LINK_ALLOWED, &[&duet]);
+    unusable(
+        &f,
+        READER,
+        choose(&f, &s, &own),
+        "scheme",
+        &own,
+        "colors.length",
+    );
+    passes(&f, READER, json!([unlink(&s, "scheme", &duet)]));
+    passes(&f, READER, choose(&f, &s, &duet));
+    assert_eq!(resolved(&f, READER), duet);
+}
+
+/// Who may not read the values of the scheme, or only a part of them, is told the reference and the id the
+/// order named, nothing about what is stored. An error that is not about the scheme stays as it is.
+#[test]
+fn a_refusal_names_the_cause_only_to_who_reads_the_scheme() {
+    use crate::{choice::usable, read::stored};
+    let f = tenant();
+    let own = copy(&f, "office", "own", ROOM_OTHER);
+    break_scheme(&f, &own, "length", json!(3));
+    let refusal = |who: &str| {
+        let scheme = stored(&f.as_(GUARDIAN), &own, "scheme");
+        let e = usable(&f.as_(who), "scheme", &own, scheme).unwrap_err();
+        serde_json::from_str::<Value>(&e).unwrap()["params"].clone()
+    };
+    let told = json!({ "field": "scheme", "target": own });
+    assert_eq!(refusal(OUTSIDER), told);
+    let reads = |types: &[&str]| {
+        let right = Right::new(&["read"], types, ROOM_OTHER);
+        f.state.borrow_mut().extra_rights = vec![(OUTSIDER.into(), right)];
+    };
+    for part in ["colors:Scheme", "colors:BaseScheme"] {
+        reads(&[part]);
+        assert!(f.as_(OUTSIDER).get(&own).is_ok());
+        assert_eq!(refusal(OUTSIDER), told, "{part}");
+    }
+    let mut all = told;
+    all["cause"] = json!("colors.length");
+    all["place"] = json!("length");
+    assert_eq!(refusal(GUARDIAN), all);
+    reads(&["colors:Scheme", "colors:BaseScheme"]);
+    assert_eq!(refusal(OUTSIDER), all);
+    let down = json!({ "error_id": "store.unavailable" }).to_string();
+    let e = usable(&f.as_(GUARDIAN), "scheme", &own, Err(down.clone()));
+    assert_eq!(e, Err(down));
+}
+
+/// What the check of the values costs: nothing per custom scheme, whose view the check of the kind has
+/// read already; for built-in ones the room, one query and what tells the editions, once per run.
+#[test]
+fn the_values_of_many_new_schemes_cost_no_reads() {
+    let f = tenant();
+    let c = config(&f);
+    let own: Vec<String> = (0..600)
+        .map(|i| copy(&f, "vivid", &format!("own-{i}"), ROOM_CUSTOM))
+        .collect();
+    let cost = |ops: Value| {
+        quiet(&f);
+        passes(&f, ADMIN, ops);
+        let mut n = std::collections::BTreeMap::new();
+        for c in &f.state.borrow().hook_calls {
+            *n.entry(c.function).or_insert(0) += 1;
+        }
+        n
+    };
+    let links: Vec<Value> = own.iter().map(|x| link(LINK_ALLOWED, &c, x)).collect();
+    let reads = |n: &std::collections::BTreeMap<&'static str, i32>| {
+        ["get", "query", "ends", "rooms", "may"].map(|f| n.get(f).copied().unwrap_or(0))
+    };
+    // two of the three `get` are those at the end of the transaction
+    assert_eq!(reads(&cost(json!(links))), [3, 3, 3, 0, 0]);
+    let keys = ["duet-1", "vivid-1"];
+    let links = keys.map(|key| link(LINK_ALLOWED, &c, &builtin(&f, key)));
+    assert_eq!(reads(&cost(json!(links))), [3, 4, 3, 1, 2]);
+    let off = keys.map(|key| unlink(&c, "allowed", &builtin(&f, key)));
+    assert_eq!(reads(&cost(json!(off)))[3..], [0, 0]);
 }
 
 /// The default stays a base scheme: it neither becomes a signal scheme nor stops being a scheme
@@ -561,6 +941,121 @@ fn a_configuration_in_another_room_is_checked_as_the_modules_own() {
     refused(&f, GUARDIAN, json!([off]), "colorScheme", None);
 }
 
+/// The order is refused by the hook because a configuration would come into being outside `colors`.
+#[track_caller]
+fn refused_room(f: &Fake, who: &str, ops: Value, target: Option<&str>) {
+    let before = f.store().objects.len();
+    let e = order(f, who, ops).expect_err("refused");
+    assert_eq!(e["error_id"], "colors.config_room", "{e}");
+    assert_eq!(e["status"], 422);
+    assert_eq!(e["params"]["hook"], "colors:checkChoice");
+    assert_eq!(e["params"]["field"], Value::Null, "{e}");
+    match target {
+        Some(t) => assert_eq!(e["params"]["target"], t),
+        None => assert!(e["params"]["target"].is_string()),
+    }
+    assert!(e["hint"].as_str().unwrap().contains("room colors"));
+    assert_eq!(f.store().objects.len(), before);
+}
+
+/// The links a configuration needs, from `c`.
+fn needed(f: &Fake, c: &str) -> [Value; 2] {
+    [
+        link(LINK_COLOR_SCHEME, c, &builtin(f, "standard-1")),
+        link(LINK_SIGNAL, c, &builtin(f, "signal-standard-2")),
+    ]
+}
+
+/// A configuration is created in the room `colors` only: in any other room the module would not find
+/// it, whether its system account sees the kernel's part there, or nothing, or the writer neither.
+#[test]
+fn a_configuration_comes_into_being_only_in_the_room_colors() {
+    let f = tenant();
+    let old = config(&f);
+    f.state.borrow_mut().store.objects.remove(&old);
+    let park = personal_room(READER);
+    // `create` alone: the writer reads nothing of what it made; links would need more
+    let rights =
+        |arts: &[&str], room: &str| Right::new(arts, &["colors:Config", MODULE_CONFIG], room);
+    let create = |room: &str| {
+        let [default, signal] = needed(&f, "c");
+        json!([
+            { "op": "create", "ref": "c", "room": room, "types": { "colors:Config": {} } },
+            default,
+            signal,
+        ])
+    };
+    for room in [ROOM_OTHER, ROOM_BUILTIN] {
+        refused_room(&f, GUARDIAN, create(room), None);
+    }
+    f.state.borrow_mut().extra_rights =
+        vec![(OUTSIDER.into(), rights(&["create", "read", "write"], &park))];
+    let bare = |room: &str| json!([create(room)[0]]);
+    refused_room(&f, OUTSIDER, bare(&park), None);
+    for room in [ROOM_OTHER, park.as_str()] {
+        f.state.borrow_mut().extra_rights = vec![(OUTSIDER.into(), rights(&["create"], room))];
+        refused_room(&f, OUTSIDER, bare(room), None);
+    }
+    passes(&f, GUARDIAN, create(ROOM_CUSTOM));
+    assert_eq!(f.store().objects[&config(&f)].room, ROOM_CUSTOM);
+}
+
+/// The type attached to an object elsewhere is refused the same way, before its schemes are looked at.
+#[test]
+fn a_configuration_is_not_attached_outside_the_room_colors() {
+    let f = tenant();
+    let old = config(&f);
+    f.state.borrow_mut().store.objects.remove(&old);
+    let other = f.put(OTHER_CONFIG, ROOM_OTHER, json!({}), false);
+    let attach = json!({ "op": "attach", "id": other, "type": "colors:Config", "values": {} });
+    refused_room(&f, GUARDIAN, json!([attach]), Some(&other));
+    let [default, signal] = needed(&f, &other);
+    let ops = json!([attach, default, signal]);
+    refused_room(&f, GUARDIAN, ops.clone(), Some(&other));
+    // moved into the room first, it becomes the configuration
+    let move_to = |room: &str| {
+        let mut s = f.state.borrow_mut();
+        s.store.objects.get_mut(&other).unwrap().room = room.into();
+    };
+    move_to(ROOM_CUSTOM);
+    passes(&f, GUARDIAN, ops);
+}
+
+/// A configuration that lies elsewhere already can be changed, put right, taken apart and deleted.
+#[test]
+fn a_configuration_in_another_room_can_be_put_right() {
+    let f = tenant();
+    let c = config(&f);
+    let moved = |f: &Fake| {
+        let mut s = f.state.borrow_mut();
+        s.store.objects.get_mut(&c).unwrap().room = ROOM_OTHER.into();
+    };
+    moved(&f);
+    let office = builtin(&f, "office-1");
+    let std1 = builtin(&f, "standard-1");
+    let swap = [
+        unlink(&c, "colorScheme", &std1),
+        link(LINK_COLOR_SCHEME, &c, &office),
+    ];
+    passes(&f, GUARDIAN, json!(swap));
+    passes(&f, GUARDIAN, json!([unlink(&c, "allowed", &office)]));
+    let before = f.store().clone();
+    passes(&f, GUARDIAN, json!([{ "op": "delete", "id": c }]));
+    f.state.borrow_mut().store = before;
+    // the type of another module on it, and its own taken off
+    let detach = json!({ "op": "detach", "id": c, "type": "colors:Config" });
+    let types = json!({ "op": "attach", "id": c, "type": OTHER_CONFIG, "values": {} });
+    let signal = f.store().objects[&c].links[LINK_SIGNAL][0].clone();
+    let contrast = f.store().objects[&c].links[LINK_CONTRAST][0].clone();
+    let allowed = f.store().objects[&c].links[LINK_ALLOWED].clone();
+    let mut ops = vec![types, unlink(&c, "signal", &signal)];
+    ops.push(unlink(&c, "contrastScheme", &contrast));
+    ops.extend(allowed.iter().map(|a| unlink(&c, "allowed", a)));
+    ops.push(detach);
+    passes(&f, GUARDIAN, json!(ops));
+    assert!(f.store().ids_of("colors:Config").is_empty());
+}
+
 /// The hook reads as the system account and writes nothing; the right to change the configuration
 /// stays the kernel's.
 #[test]
@@ -621,6 +1116,7 @@ fn the_color_scheme_of_another_module_is_a_base_scheme() {
     passes(&f, GUARDIAN, json!([to(&office)]));
     let calls = f.state.borrow().hook_calls.clone();
     let made: Vec<&str> = calls.iter().map(|c| c.function).collect();
+    // nothing at the end of the transaction
     assert_eq!(made, ["impersonate", "get", "get"]);
     // the choice of the tenant is not touched by it
     let out = crate::run(&f.as_(READER), "resolve", "{}").unwrap();
@@ -1156,13 +1652,16 @@ fn a_configuration_that_is_settings_too_gets_both_checks() {
     // only a new choice is checked: an old one does not hinder the configuration
     put_choice(&f, &c, &duet);
     passes(&f, GUARDIAN, json!([link(LINK_ALLOWED, &c, &vivid)]));
-    // nor does an ended default hinder a choice
+    // an ended default does: the end of the order looks at it after any link at the configuration
     set_config(&f, LINK_COLOR_SCHEME, &[]);
-    passes(
-        &f,
-        GUARDIAN,
-        json!([unlink(&c, "scheme", &duet), choose(&office)]),
-    );
+    let ops = json!([unlink(&c, "scheme", &duet), choose(&office)]);
+    let e = order(&f, GUARDIAN, ops).unwrap_err();
+    assert_eq!(e["error_id"], "colors.config_scheme", "{e}");
+    assert_eq!(e["params"]["object"], json!(c));
+    let mut ops = json!([unlink(&c, "scheme", &duet), choose(&office)]);
+    let repair = link(LINK_COLOR_SCHEME, &c, &std1);
+    ops.as_array_mut().unwrap().push(repair);
+    passes(&f, GUARDIAN, ops);
 }
 
 /// The error names the default only to a person who may read it.
@@ -1195,7 +1694,8 @@ fn without_the_right_to_read_schemes_only_the_mode_can_be_set() {
     let s = settings(&f, OUTSIDER);
     for key in ["standard-1", "duet-1"] {
         let e = order(&f, OUTSIDER, choose(&f, &s, &builtin(&f, key))).unwrap_err();
-        assert_eq!(e["error_id"], "rights.denied");
+        assert_eq!(e["error_id"], "object.not_found");
+        assert!(e["params"].get("hook").is_none(), "{e}");
         assert_eq!(e["status"], 404);
     }
     put_settings(
@@ -1252,16 +1752,17 @@ fn an_error_of_the_tenants_choice_refuses_a_new_choice() {
     put_settings(&f, READER, json!({ "mode": "light" })).unwrap();
 }
 
-/// Known gaps: settings that also carry another module's settings type run no hook of this module, and
-/// a choice may lose its permission later. `resolve` applies neither.
+/// A known gap: a choice may lose its permission later. `resolve` does not apply it then. Settings that
+/// also carry another module's settings type are checked like any other.
 #[test]
 fn what_the_hook_does_not_see_resolve_does_not_apply() {
     let f = tenant();
     let s = settings(&f, READER);
     let (std1, duet) = (builtin(&f, "standard-1"), builtin(&f, "duet-1"));
     let attach = json!({ "op": "attach", "id": s, "type": OTHER_SETTINGS, "values": {} });
-    passes(&f, READER, json!([attach, link(LINK_CHOSEN, &s, &duet)]));
-    assert_eq!(hook_runs(&f), 0);
+    let e = order(&f, READER, json!([attach, link(LINK_CHOSEN, &s, &duet)])).unwrap_err();
+    assert_eq!(e["error_id"], "colors.not_allowed", "{e}");
+    passes(&f, READER, json!([attach]));
     assert_eq!(resolved(&f, READER), std1);
     // the person has no right to delete there and cannot take the type off again
     let detach = json!({ "op": "detach", "id": s, "type": OTHER_SETTINGS });

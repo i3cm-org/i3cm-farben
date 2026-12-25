@@ -50,7 +50,8 @@ TypeScript result types in [`i3cm/ui/resolved.ts`](i3cm/ui/resolved.ts) against 
 
 The crate [`colors-component`](ops/component) is the WebAssembly component the kernel runs, built
 against the kernel's WIT world `i3cm:module@0.12.0` in [`ops/wit/`](ops/wit) (pinned with its
-checksum; CI compares it with the kernel tag):
+checksum; CI compares it with the kernel tag v0.12.8, whose world it is; kernel 0.13 runs it as a
+compatible one):
 `cargo build --release --target wasm32-wasip2 -p colors-component` gives
 `target/wasm32-wasip2/release/colors_component.wasm`, which the package carries as its module code.
 `cargo test -p colors-component` runs its flows natively against a fake kernel, and pins the
@@ -59,13 +60,14 @@ which the TypeScript type check reads too;
 `--features test-package` adds a second edition of `standard` to the built-in schemes, for
 runtime tests of upgrades on throwaway tenants only; it is never released, CI never packs with
 it, and `setup` answers `"testPackage": true` with it. A tenant that has seen a test package keeps
-its test edition and is to be discarded. The module needs kernel 0.12.8 or later.
+its test edition and is to be discarded. The module needs kernel 0.13.0-alpha.2 or later;
+the first of them with published images is 0.13.0-alpha.3.
 
 The declarative part lives in [`i3cm/`](i3cm): the manifest [`module.ts`](i3cm/module.ts), the
 types in [`types/colors.ts`](i3cm/types/colors.ts), the view in
 [`aspects/colors.ts`](i3cm/aspects/colors.ts), the texts in [`i18n/`](i3cm/i18n) and the page
 templates in [`ui/colors.html`](i3cm/ui/colors.html). CI checks it with the kernel's `typecat`
-against kernel 0.12.8 (`node tools/typecat/typecat.mjs check types --module <this repo> --server none` in a
+against the kernel commit pinned as `kernel-ref` in [`ci.yml`](.github/workflows/ci.yml) (`node tools/typecat/typecat.mjs check types --module <this repo> --server none` in a
 checkout of the kernel; see the kernel's
 [module repos](https://github.com/i3cm-org/i3cm-base/blob/main/docs/developer/modules.md#building-against-the-kernel)).
 The server's own catalog check needs an `i3cm-server` binary (`--server`) and does not run in

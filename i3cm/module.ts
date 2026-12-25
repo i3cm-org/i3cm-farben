@@ -3,8 +3,11 @@ import type { ProfileDef, CarrierDef, PageDef, OperationDef, HookDef } from "@i3
 /** Mandatory module: active in every tenant, delivered with the module set of an image. Its
  * component is built against the module world 0.12.0, which kernel 0.12.7 introduced. `version` is
  * the version of the package: equal to the version of the Cargo workspace in ops/ and to the tag.
- * `minKernel` is the kernel the hooks (with their link ends) were checked against. */
-export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.14.1", minKernel: "0.12.8" };
+ * `minKernel` names the first kernel with all the module needs: hooks of phase `transaction`, the
+ * person's settings in calls from other modules, a new configuration after a deleted one. Kernels
+ * from 0.12.2 to 0.13.0-alpha.1 cannot read a pre-release here and refuse the package with
+ * `module.bad_part`. */
+export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.15.0", minKernel: "0.13.0-alpha.2" };
 
 /** The module's place on the color wheel (see docs/developer/color-rules.md, start numbers). */
 export const color = { start: 22 };
@@ -52,10 +55,11 @@ export const profiles: ProfileDef[] = [
 /** The module's own account. */
 export const carriers: CarrierDef[] = [ { name: "system", profiles: ["keeper"] } ];
 
-/** Pages of the module, per level, in this order. Their bodies are the templates in ui/colors.html. */
+/** Pages of the module, per level, in this order. Their bodies are the templates in ui/colors.html. A
+ * `work` page has an icon in the sidebar, a file of ui/icons/. */
 export const pages: PageDef[] = [
   /** The schemes with their checks; for designers (and admins, whose profile includes it). */
-  { name: "main", level: "work", title: "Color schemes", titleKey: "colors-page-main",
+  { name: "main", level: "work", title: "Color schemes", titleKey: "colors-page-main", icon: "colors.svg",
     requires: { profiles: ["designer"] } },
   /** A person's own choice: scheme, mode, high contrast. */
   { name: "choice", level: "self", title: "My colors", titleKey: "colors-page-choice",
@@ -75,7 +79,7 @@ export const pages: PageDef[] = [
  * account first (with the order's handle where that account cannot read), and compares both
  * identities to tell who writes. `checkChoice` runs only as a hook too, and reads the
  * configurations and the schemes they name as the module's own account, and the settings of a person
- * as that person. `setup` runs
+ * as that person; it also checks the values of a scheme newly named or chosen. `setup` runs
  * only as the lifecycle hook, as the module's own account. */
 export const operations: OperationDef[] = [
   { name: "resolve", dataSource: true, impersonates: ["system"] },
@@ -96,11 +100,19 @@ export const operations: OperationDef[] = [
  * at the end of an order that created it, wrote its content or linked it to a scheme. A link is
  * an event at both of its ends; the end `supersedes` is the holder's, so every link of it runs
  * the hook on the scheme that carries it. `checkChoice` checks at the end of an order that a
- * configuration it created, or linked or unlinked, names schemes of the right kind; the hook on
+ * configuration it created, or linked or unlinked, names schemes of the right kind, and that the
+ * module's own comes into being in the room `colors`; the hook on
  * `base:ModuleConfig` holds for the configurations of all modules, so also for `colorScheme` of
  * `colors:Config`. At the end of an order that linked a scheme in a person's settings it checks that
- * the person may choose it; changing the other settings or ending the link runs no hook, so nothing
- * stands in the way of either. On activation and on every upgrade `setup` creates
+ * the person may choose it. A scheme an order newly names in the module's own configuration or in a
+ * person's settings also has to be one `resolve` can compute with; `setup` is exempt. Changing the
+ * other settings or ending the link runs no hook, so nothing stands in the way of either. Both run
+ * once more in phase `transaction`, as the module's own account on the state a transaction ends with, because an explicit transaction spans several requests and
+ * other orders end between them: `validate` for a scheme that lost a type, `checkChoice` for a link at
+ * the module's own configuration only (the kernel names no end in this phase, so on
+ * `base:ModuleConfig` it would run for every link at any module's configuration). Any such
+ * hook makes the kernel record the changes of every order of the tenant, so each names one type and
+ * one kind of change. On activation and on every upgrade `setup` creates
  * the built-in schemes the tenant lacks, freezes them, and creates the tenant's configuration if
  * there is none; its writes pass through `validate` too. */
 export const hooks: HookDef[] = [
@@ -109,6 +121,7 @@ export const hooks: HookDef[] = [
   { type: "colors:Scheme", on: "link", end: "supersedes", phase: "commit", op: "validate" },
   { type: "colors:Scheme", on: "create", phase: "before", op: "validate" },
   { type: "colors:Scheme", on: "delete", phase: "before", op: "validate" },
+  { type: "colors:Scheme", on: "detach", phase: "transaction", op: "validate" },
   { type: "colors:Logo", on: "create", phase: "commit", op: "validate" },
   { type: "colors:Logo", on: "content", phase: "commit", op: "validate" },
   { type: "colors:Logo", on: "link", end: "scheme", phase: "commit", op: "validate" },
@@ -121,6 +134,7 @@ export const hooks: HookDef[] = [
   { type: "colors:Config", on: "unlink", end: "contrastScheme", phase: "commit", op: "checkChoice" },
   { type: "base:ModuleConfig", on: "link", end: "colorScheme", phase: "commit", op: "checkChoice" },
   { type: "base:ModuleConfig", on: "unlink", end: "colorScheme", phase: "commit", op: "checkChoice" },
+  { type: "colors:Config", on: "link", phase: "transaction", op: "checkChoice" },
   { type: "colors:Settings", on: "link", end: "scheme", phase: "commit", op: "checkChoice" },
   { on: "activate", op: "setup" },
   { on: "upgrade", op: "setup" },

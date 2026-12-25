@@ -7,6 +7,7 @@ import type {
   ResolvedScheme,
   ResolveResult,
   ResolveUnchanged,
+  SettingsState,
 } from "../../i3cm/ui/resolved";
 import signalCheck from "./generated/check-signal-standard";
 import standard from "./generated/resolve-standard-signal";
@@ -18,9 +19,20 @@ export const scheme = {
   signal: { ...standard.signal, id: "o2", version: 1 },
   mode: "system",
   logo: null,
+  settings: { state: "none" },
 } satisfies ResolvedScheme;
 
 export const withLogo = { ...scheme, mode: "dark", logo: { id: "o3", version: 2 } } satisfies ResolvedScheme;
+
+// the three states of the settings; `function` only where the kernel refused them
+export const withSettings = { ...scheme, settings: { state: "read" } } satisfies ResolvedScheme;
+export const refused = {
+  ...scheme,
+  settings: { state: "refused", function: "person-settings" },
+} satisfies ResolvedScheme;
+export function refusedIn(s: SettingsState): string | undefined {
+  return s.state === "refused" ? s.function : undefined;
+}
 
 export const unchanged = { etag: "e1", unchanged: true } satisfies ResolveUnchanged;
 

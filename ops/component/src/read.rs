@@ -309,21 +309,21 @@ pub fn scheme_type(view: &Value) -> Option<&'static str> {
         .find_map(|t| TYPES.iter().copied().find(|k| *k == t))
 }
 
-/// `colors.format` with the hint of the logic crate.
-fn format_error() -> String {
+/// `colors.format` for the object `target`, with the hint of the logic crate.
+fn format_error(target: Option<&str>) -> String {
     from_logic(&colors_logic::Error {
         error: "colors.format",
         hint: format!(
             "this module reads data formats 1 to {FORMAT}: a higher format needs a newer version of the module, a format below 1 is invalid"
         ),
         field: Some("format".into()),
-        target: None,
+        target: target.map(str::to_string),
     })
 }
 
 /// The scheme of an object view, `None` when the object is no scheme. `format` is read before
 /// any other attribute: a format this module does not read is `colors.format`, whatever else the
-/// object carries. Attributes that do not read as a scheme are `colors.kernel_answer` with the
+/// object carries. Attributes that do not read as a scheme are `colors.kernel_answer`. Both name the
 /// object's id as `target` (until the module checks what is stored, an object can carry them);
 /// the values are validated where they are used, with the errors of the logic crate.
 pub fn from_view(view: &Value) -> Result<Option<Stored>, String> {
@@ -348,7 +348,7 @@ pub fn from_view(view: &Value) -> Result<Option<Stored>, String> {
     }
     match attrs.get("format").and_then(Value::as_i64) {
         Some(f) if (1..=i64::from(FORMAT)).contains(&f) => {}
-        Some(_) => return Err(format_error()),
+        Some(_) => return Err(format_error(target)),
         None => return Err(bad()),
     }
     // references, not attributes: the computation does not read them

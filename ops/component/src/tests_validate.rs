@@ -145,6 +145,7 @@ fn the_manifest_declares_the_hooks_of_validate() {
             h("colors:Scheme", "link", "commit", Some("supersedes")),
             h("colors:Scheme", "create", "before", None),
             h("colors:Scheme", "delete", "before", None),
+            h("colors:Scheme", "detach", "transaction", None),
             h("colors:Logo", "create", "commit", None),
             h("colors:Logo", "content", "commit", None),
             h("colors:Logo", "link", "commit", Some("scheme")),
@@ -854,7 +855,7 @@ fn a_scheme_keeps_its_kind() {
     }
 }
 
-/// Rights of [`OUTSIDER`] on schemes and logos in `room`, never `read`.
+/// Rights of [`OUTSIDER`] on schemes and logos in `room`, never `read` (nor `write`, which covers it).
 fn blind(f: &Fake, arts: &[&str], room: &str) {
     let types = ["colors:Scheme", BASE, SIGNAL, "colors:Logo"];
     let right = Right::new(arts, &types, room);
@@ -874,7 +875,8 @@ fn unseen(f: &Fake, a: &str, ops: Value) -> String {
 
 /// A writer who cannot read an object learns nothing from `attach` and `detach` of a scheme type:
 /// a base scheme, a signal scheme, a built-in one, a default, one with a logo type and an id that
-/// names nothing all give the same answer, for each operation, with and without the right to do it.
+/// names nothing all give the same answer, for each operation, with and without the right to do it. The
+/// kernel gives it before the hook; before 0.13.0-alpha.2 the hook does.
 #[test]
 fn an_attach_or_detach_tells_nothing_about_an_unreadable_object() {
     let (f, _, both) = with_both();
@@ -891,8 +893,16 @@ fn an_attach_or_detach_tells_nothing_about_an_unreadable_object() {
         id(&f, ROOM_BUILTIN, "standard-1"),
         id(&f, ROOM_BUILTIN, "signal-standard-2"),
     ];
-    for arts in [&["place"][..], &["create", "write", "delete"]] {
+    let place: &[&str] = &["place"];
+    let change: &[&str] = &["create", "delete"];
+    for (arts, late) in [
+        (place, false),
+        (change, false),
+        (place, true),
+        (change, true),
+    ] {
         blind(&f, arts, "root");
+        f.state.borrow_mut().read_late = late;
         for op in [
             |a: &str| json!([attach(a, &base("k", |_| {}))]),
             |a: &str| json!([attach(a, &signal("k", |_| {}))]),
@@ -902,18 +912,20 @@ fn an_attach_or_detach_tells_nothing_about_an_unreadable_object() {
             let answers = ids.each_ref().map(|a| unseen(&f, a, op(a)));
             assert!(answers.iter().all(|e| *e == answers[0]), "{answers:?}");
             assert!(!answers[0].contains("colors."), "{}", answers[0]);
+            assert_eq!(answers[0].contains("hook"), late, "{}", answers[0]);
         }
     }
 }
 
-/// The kernel asks for `create` and `delete` on the type, not for `read`: without the hook an account
+/// Before 0.13.0-alpha.2 the kernel asks for `create` and `delete` on the type, not for `read`: without the hook an account
 /// that holds only these turns a base scheme into a signal scheme. The hook stops it, and an attach to an
 /// object the same order created as well. A logo a designer creates and has not linked yet, which they
 /// cannot read, takes a scheme type.
 #[test]
 fn rights_to_attach_without_read_do_not_change_the_kind() {
     let (f, a) = with_scheme();
-    blind(&f, &["create", "write", "delete"], ROOM_CUSTOM);
+    f.state.borrow_mut().read_late = true;
+    blind(&f, &["create", "delete"], ROOM_CUSTOM);
     let turn = json!([attach_signal(&a), detach(&a, BASE)]);
     f.state.borrow_mut().hooks = false;
     let before = f.store().clone();
@@ -962,6 +974,30 @@ fn rights_to_attach_without_read_do_not_change_the_kind() {
     order(&f, OUTSIDER, ops).unwrap();
 }
 
+/// The kernel asks for `read` once per object and order. The hook asks on the state each operation meets: once
+/// the only type the writer reads is off, a scheme type is not attached any more.
+#[test]
+fn the_hook_asks_for_read_again_within_the_order() {
+    let (f, a) = with_scheme();
+    {
+        let mut s = f.state.borrow_mut();
+        let o = s.store.objects.get_mut(&a).unwrap();
+        o.also.insert(OTHER_SETTINGS.into(), Default::default());
+    }
+    let types = ["colors:Scheme", BASE, SIGNAL];
+    let mut rights = vec![Right::new(&["read"], &[OTHER_SETTINGS], ROOM_CUSTOM)];
+    rights.push(Right::new(
+        &["create", "delete"],
+        &[types[0], BASE, SIGNAL, OTHER_SETTINGS],
+        ROOM_CUSTOM,
+    ));
+    let rights = rights.into_iter().map(|r| (OUTSIDER.to_string(), r));
+    f.state.borrow_mut().extra_rights = rights.collect();
+    let ops = json!([detach(&a, OTHER_SETTINGS), attach_signal(&a)]);
+    let e = refused(&f, OUTSIDER, ops, "object.not_found", "");
+    assert_eq!(e["params"]["hook"], "colors:validate", "{e}");
+}
+
 /// A local name may look like an id. The kernel takes it for the object the order created, also when an
 /// object with that id exists: the writer need not read the new one, and the other stays untouched.
 /// Without such a local name the same text is the existing object, which the writer has to read.
@@ -990,7 +1026,7 @@ fn a_local_name_in_the_form_of_an_id_is_the_new_object() {
         assert_eq!(f.store().objects[&other].types(), [BASE]);
         f.state.borrow_mut().store = kept.clone();
     }
-    blind(&f, &["create", "write", "delete"], ROOM_CUSTOM);
+    blind(&f, &["create", "delete"], ROOM_CUSTOM);
     let turn = [
         attach(&other, &signal("turned", |_| {})),
         detach(&other, BASE),
@@ -1041,7 +1077,8 @@ fn a_writer_who_reads_the_scheme_is_told_its_kind() {
 
 /// Deleting a built-in scheme: who reads it gets `colors.builtin_readonly`; who can neither read nor
 /// delete it gets the kernel's answer, the same as for an id that names nothing, and the hook none.
-/// Neither the right to delete nor a scheme that is not frozen opens a way around the hook.
+/// Neither the right to delete nor a scheme that is not frozen opens a way around the hook. The kernel
+/// deletes frozen objects too: the hook alone protects them.
 #[test]
 fn deleting_an_unreadable_built_in_scheme_is_refused_and_told_nothing() {
     let f = tenant();
@@ -1068,7 +1105,8 @@ fn deleting_an_unreadable_built_in_scheme_is_refused_and_told_nothing() {
     f.state.borrow_mut().extra_rights.clear();
     unseen(&f, &std1, delete(&std1));
     ours(delete(&std1));
-    // a custom scheme may still be deleted without `read`: the kernel decides
+    // a custom scheme is the kernel's to decide: without `read` it is not there, before 0.13.0-alpha.2 the
+    // right to delete it was enough
     let a = {
         order(
             &f,
@@ -1080,7 +1118,218 @@ fn deleting_an_unreadable_built_in_scheme_is_refused_and_told_nothing() {
     };
     unseen(&f, &a, delete(&a));
     blind(&f, &["delete"], ROOM_CUSTOM);
+    let e = unseen(&f, &a, delete(&a));
+    assert_eq!(e, nothing);
+    f.state.borrow_mut().read_late = true;
     order(&f, OUTSIDER, delete(&a)).unwrap();
+    // there the hook refuses for a built-in one
+    blind(&f, &["delete"], "root");
+    let e = unseen(&f, &std1, delete(&std1));
+    assert!(e.contains("colors:validate"), "{e}");
+    // the fake deletes frozen objects as the kernel does from 0.13.0-alpha.2 on, so the refusals above
+    // are the hook's
+    f.state.borrow_mut().hooks = false;
+    order(&f, GUARDIAN, delete(&std1)).unwrap();
+    assert!(f.store().by_key(ROOM_BUILTIN, "standard-1").is_none());
+}
+
+/// A scheme moved to a room where neither the system account nor the writer reads it: the hook cannot
+/// tell a built-in one, so the right to delete there is not enough. What the same order created is
+/// its writer's own.
+#[test]
+fn a_scheme_out_of_reach_for_both_is_not_deleted() {
+    let f = tenant();
+    let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+    {
+        let mut s = f.state.borrow_mut();
+        s.store.objects.get_mut(&std1).unwrap().room = ROOM_OTHER.into();
+    }
+    let delete = json!([{ "op": "delete", "id": std1 }]);
+    // without the right the kernel answers, as for an unknown id
+    let theirs = unseen(&f, &std1, delete.clone());
+    assert!(!theirs.contains("hook"), "{theirs}");
+    blind(&f, &["create", "delete"], ROOM_OTHER);
+    assert_eq!(unseen(&f, &std1, delete.clone()), theirs);
+    // before 0.13.0-alpha.2 the hook answers
+    f.state.borrow_mut().read_late = true;
+    let ours = unseen(&f, &std1, delete.clone());
+    assert!(ours.contains("colors:validate"), "{ours}");
+    f.state.borrow_mut().read_late = false;
+    // who reads it is told why
+    refused(&f, GUARDIAN, delete, "colors.builtin_readonly", "builtin");
+    let ops = json!([create("b", &base("own", |_| {}), ROOM_OTHER), { "op": "delete", "id": "b" }]);
+    order(&f, OUTSIDER, ops).unwrap();
+}
+
+/// A writer whose rights name a scheme type but not `colors:Scheme` sees the object without the part
+/// that holds `builtin`, and one who reads another type of it sees no scheme at all. Where the system
+/// account does not read the object either, the hook cannot tell a built-in scheme and refuses to
+/// delete it, to take the type off and to change it. With `read` on `colors:Scheme` it can tell.
+#[test]
+fn a_view_without_the_marks_does_not_open_a_built_in_scheme() {
+    let (f, a) = with_scheme();
+    let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+    {
+        let mut s = f.state.borrow_mut();
+        for x in [&std1, &a] {
+            s.store.objects.get_mut(x).unwrap().room = ROOM_OTHER.into();
+        }
+        // a second type, which its reader sees without the scheme's
+        let o = s.store.objects.get_mut(&std1).unwrap();
+        o.also.insert(OTHER_SETTINGS.into(), Default::default());
+    }
+    let rights = |list: &[(&[&str], &[&str])]| {
+        let rights = list.iter().map(|(arts, types)| {
+            let right = Right::new(arts, types, ROOM_OTHER);
+            (OUTSIDER.to_string(), right)
+        });
+        f.state.borrow_mut().extra_rights = rights.collect();
+    };
+    let delete = |x: &str| json!([{ "op": "delete", "id": x }]);
+    let every: &[&str] = &["colors:Scheme", BASE, OTHER_SETTINGS];
+    for seen in [BASE, OTHER_SETTINGS] {
+        // without the right to delete the kernel refuses itself
+        rights(&[(&["read"], &[seen])]);
+        let e = order(&f, OUTSIDER, delete(&std1)).unwrap_err();
+        assert!(!e.to_string().contains("colors:validate"), "{e}");
+        rights(&[(&["read"], &[seen]), (&["delete"], every)]);
+        for ops in [delete(&std1), json!([detach(&std1, BASE)])] {
+            let e = refused(&f, OUTSIDER, ops, "object.not_found", "");
+            assert_eq!(e["params"]["id"], json!(std1), "{e}");
+            assert_eq!(e["params"]["hook"], "colors:validate", "{e}");
+            assert!(e["hint"].as_str().unwrap().contains("colors:Scheme"), "{e}");
+        }
+    }
+    rights(&[(&["write"], &[BASE]), (&["delete"], every)]);
+    // a custom scheme there looks the same
+    refused(&f, OUTSIDER, delete(&a), "object.not_found", "");
+    let paper = json!([{ "op": "update", "id": a, "types": { BASE: { "paperLight": { "l": 1, "c": 0, "h": 0 } } } }]);
+    let e = refused(&f, OUTSIDER, paper, "colors.unreadable", "");
+    assert_eq!(e["params"]["target"], json!(a));
+
+    // `write` covers `read`
+    rights(&[(&["write", "delete"], every)]);
+    let title =
+        json!([{ "op": "update", "id": a, "types": { "colors:Scheme": { "title": "T" } } }]);
+    refused(
+        &f,
+        OUTSIDER,
+        delete(&std1),
+        "colors.builtin_readonly",
+        "builtin",
+    );
+    order(&f, OUTSIDER, title).unwrap();
+    order(&f, OUTSIDER, delete(&a)).unwrap();
+}
+
+/// A scheme type attached to an object whose scheme side neither the system account nor the writer
+/// reads: the order is refused at its end, whether the system account sees nothing of the object or
+/// its logo side only. Otherwise a mark of a built-in scheme could be written unseen.
+#[test]
+fn a_scheme_type_attached_out_of_sight_is_refused() {
+    let (f, a) = with_scheme();
+    order(&f, PERSON, logo_ops(&a, "image/png", &png(64))).unwrap();
+    let logo = logos(&f)[0].clone();
+    let other = f.put(OTHER_SETTINGS, ROOM_OTHER, json!({}), false);
+    {
+        let mut s = f.state.borrow_mut();
+        s.store.objects.get_mut(&logo).unwrap().room = ROOM_OTHER.into();
+        s.extra_rights = vec![
+            (
+                OUTSIDER.into(),
+                Right::new(&["read"], &["colors:Logo", OTHER_SETTINGS], ROOM_OTHER),
+            ),
+            (
+                OUTSIDER.into(),
+                Right::new(&["create"], &["colors:Scheme", BASE], ROOM_OTHER),
+            ),
+        ];
+    }
+    for x in [&logo, &other] {
+        let ops = json!([attach_forged(x)]);
+        let e = refused(&f, OUTSIDER, ops, "colors.unreadable", "");
+        // the id the writer named, and nothing about the object
+        assert_eq!(
+            e["params"],
+            json!({ "target": x, "hook": "colors:validate" })
+        );
+    }
+}
+
+/// The answer of the kernel counts as "cannot read" only when it is `object.not_found`: any other
+/// error refuses the delete, whatever rights the writer holds.
+#[test]
+fn an_error_that_is_no_refusal_stops_a_delete() {
+    let f = tenant();
+    let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+    let h = f.as_(OUTSIDER);
+    let error = |id: &str| json!({ "error_id": id }).to_string();
+    let answer = |e: &str| crate::validate::unseen(&h, &std1, error(e));
+    assert_eq!(answer("object.not_found"), Ok(()));
+    let down = error("store.unavailable");
+    assert_eq!(answer("store.unavailable"), Err(down.clone()));
+    assert_eq!(
+        crate::validate::unseen(&h, &std1, "no JSON".into()),
+        Err("no JSON".into())
+    );
+    // through the hook: the order fails and the scheme stays
+    f.state
+        .borrow_mut()
+        .failures
+        .insert(format!("get {std1}"), down);
+    let delete = json!([{ "op": "delete", "id": std1 }]);
+    refused(&f, GUARDIAN, delete, "store.unavailable", "");
+}
+
+/// `clone` takes a key again once its scheme is deleted, also a frozen one, which the hook lets go.
+#[test]
+fn clone_takes_the_key_of_a_deleted_scheme() {
+    let f = tenant();
+    let std1 = id(&f, ROOM_BUILTIN, "standard-1");
+    let clone = || {
+        let h = f.as_(PERSON);
+        let params = json!({ "source": std1, "title": "Ours", "key": "ours" });
+        let out = h.end(crate::run(&h, "clone", &params.to_string()));
+        let parse = |s: String| serde_json::from_str::<Value>(&s).expect("JSON");
+        out.map(parse).map_err(parse)
+    };
+    let mut last = clone().unwrap()["id"].clone();
+    assert_eq!(clone().unwrap_err()["error_id"], "integrity.not_unique");
+    for frozen in [false, true] {
+        let old = last.as_str().unwrap().to_string();
+        f.state
+            .borrow_mut()
+            .store
+            .objects
+            .get_mut(&old)
+            .unwrap()
+            .frozen = frozen;
+        order(&f, PERSON, json!([{ "op": "delete", "id": old }])).unwrap();
+        let copy = clone().unwrap();
+        assert_eq!(copy["key"], "ours");
+        assert_ne!(copy["id"], last);
+        last = copy["id"].clone();
+    }
+}
+
+/// The fake keeps a logo of a frozen scheme as the kernel does: it goes only with the scheme. The
+/// module has no part in this refusal.
+#[test]
+fn the_fake_keeps_a_logo_of_a_frozen_scheme() {
+    let (f, a) = with_scheme();
+    order(&f, PERSON, logo_ops(&a, "image/png", &png(64))).unwrap();
+    let logo = logos(&f)[0].clone();
+    let freeze = |on: bool| {
+        let mut s = f.state.borrow_mut();
+        s.store.objects.get_mut(&a).unwrap().frozen = on;
+    };
+    freeze(true);
+    let delete = json!([{ "op": "delete", "id": logo }]);
+    let e = order(&f, PERSON, delete.clone()).unwrap_err();
+    assert_eq!(e["error_id"], "object.frozen");
+    assert_eq!(e["params"]["id"], json!(a));
+    freeze(false);
+    order(&f, PERSON, delete).unwrap();
 }
 
 /// An object stored with both types: the kernel refuses to attach one it has; one taken off does
@@ -1125,11 +1374,10 @@ fn a_kind_can_change_over_a_state_without_a_scheme_type() {
     assert!(f.store().objects[&x].is(SIGNAL));
 }
 
-/// While an object carries another module's settings type, kernel 0.12.8 runs no hook of this module for
-/// its updates, content, links and deletion: a known limit. Attaching and detaching name one type
-/// only, so the kind of the scheme is held all the same.
+/// Another module's settings type on an object (one an earlier kernel let through) takes nothing
+/// from the checks of its scheme type.
 #[test]
-fn a_foreign_settings_type_stops_the_checks_but_not_the_kind() {
+fn a_foreign_settings_type_does_not_stop_the_checks() {
     let (f, a) = with_scheme();
     let foreign = json!({ "op": "attach", "id": a, "type": OTHER_SETTINGS, "values": {} });
     let ops = json!([foreign, attach_signal(&a), detach(&a, BASE)]);
@@ -1143,8 +1391,7 @@ fn a_foreign_settings_type_stops_the_checks_but_not_the_kind() {
         "type",
     );
     let bad = json!([{ "op": "update", "id": a, "types": { "colors:Scheme": { "title": "" } } }]);
-    order(&f, PERSON, bad.clone()).unwrap();
-    // checked again once the type is gone
+    refused(&f, PERSON, bad.clone(), "colors.text_length", "title");
     order(&f, GUARDIAN, json!([detach(&a, OTHER_SETTINGS)])).unwrap();
     refused(&f, PERSON, bad, "colors.text_length", "title");
 }
@@ -1884,8 +2131,9 @@ fn unreadable_content_passes_a_png_by_its_media_type_and_refuses_an_svg() {
 #[test]
 fn a_person_without_write_on_the_scheme_adds_no_logo() {
     let (f, a) = with_scheme();
+    // the logo is created in a room the profiles of the module do not read
     let e = order(&f, READER, logo_ops(&a, "image/png", &png(64))).unwrap_err();
-    assert_eq!(e["error_id"], "rights.denied");
+    assert_eq!(e["error_id"], "room.unknown");
     // nor to a built-in scheme, which a designer may not write
     let std1 = id(&f, ROOM_BUILTIN, "standard-1");
     let e = order(&f, PERSON, logo_ops(&std1, "image/png", &png(64))).unwrap_err();

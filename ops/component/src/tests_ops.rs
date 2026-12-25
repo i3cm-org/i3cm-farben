@@ -675,14 +675,15 @@ fn clone_of_a_custom_scheme() {
 }
 
 /// Only as the caller: a reader may not create in `colors`, an outsider cannot read the source;
-/// the kernel's errors pass unchanged and nothing is created. Parameters of the wrong kind.
+/// the kernel's errors pass unchanged and nothing is created. The module's profiles do
+/// not read the room, so the refused create says `room.unknown`. Parameters of the wrong kind.
 #[test]
 fn clone_works_only_as_the_caller() {
     let f = tenant();
     let source = id(&f, ROOM_BUILTIN, "standard-1");
     let count = f.store().objects.len();
     let e = clone(&f, READER, json!({ "source": source, "title": "Ours" })).unwrap_err();
-    assert_eq!(e["error_id"], "rights.denied");
+    assert_eq!(e["error_id"], "room.unknown");
     let e = clone(&f, OUTSIDER, json!({ "source": source, "title": "Ours" })).unwrap_err();
     assert_eq!(e["error_id"], "object.not_found");
     assert_eq!(f.store().objects.len(), count);

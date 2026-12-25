@@ -18,13 +18,14 @@ hand.
 
 ## Decision
 
-1. `ops/wit/module.wit` is the file `wit/module.wit` of the kernel tag the component is built
-   against (now v0.12.8, package `i3cm:module@0.12.0`), unchanged, with its SHA-256 in
+1. `ops/wit/module.wit` is the file `wit/module.wit` of the kernel tag whose world the
+   component is built against (now v0.12.8, package `i3cm:module@0.12.0`), unchanged, with its SHA-256 in
    `ops/wit/module.wit.sha256`. `wit-bindgen` reads it from there.
-2. CI (job `pins`) checks the checksum, that the tag still names the commit the build pins
-   (`kernel-ref`), that the file equals `wit/module.wit` of that tag, and, once the release
-   carries the WIT archive, that the file equals the one in the archive with the published
-   checksum.
+2. CI (job `pins`) checks the checksum, that the tag still names the pinned commit, that the file
+   equals `wit/module.wit` of that tag, and, once the release carries the WIT archive, that the file
+   equals the one in the archive with the published checksum. The kernel the declarative part is
+   checked against (`kernel-ref`) can be newer, since a kernel keeps running earlier worlds: CI also
+   checks that it carries the file, as `wit/module.wit` or in `wit/compat/`.
 3. The component's flows are written against a trait `Host`, one method per host function. The
    binding to the kernel implements it without logic of its own and exists only on `wasm32`.
    The unit tests run the flows natively against a fake host that records every call with the
@@ -50,7 +51,7 @@ hand.
 
 ## Consequences
 
-- Moving to a newer kernel world means replacing the file and its checksum and moving
-  `kernel-ref` and the tag in the job `pins` together.
+- Moving to a newer kernel world means replacing the file and its checksum and moving the tag in the
+  job `pins`, and `kernel-ref` where that kernel is older than the world.
 - The fake host is a model of the kernel, not the kernel: where it differs, the runtime tests
   decide, and the fake is corrected.

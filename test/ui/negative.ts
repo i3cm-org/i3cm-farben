@@ -8,6 +8,7 @@ import type {
   ResolvedScheme,
   ResolvedValues,
   ResolveUnchanged,
+  SettingsState,
 } from "../../i3cm/ui/resolved";
 import contrast from "./generated/check-base-contrast";
 import signal from "./generated/check-signal-standard";
@@ -118,8 +119,24 @@ export const schemeWithoutEtag = {
   signal: { ...standard.signal, id: "o2", version: 1 },
   mode: "system",
   logo: null,
+  settings: { state: "none" },
   // @ts-expect-error `etag` is required
 } satisfies ResolvedScheme;
+
+// the answer of the operation without the state of the settings
+export const schemeWithoutSettings = {
+  ...standard,
+  etag: "e1",
+  base: { ...standard.base, id: "o1", version: 3 },
+  signal: { ...standard.signal, id: "o2", version: 1 },
+  mode: "system",
+  logo: null,
+  // @ts-expect-error `settings` is required
+} satisfies ResolvedScheme;
+
+// refused settings name the host function
+// @ts-expect-error `function` is required with "refused"
+export const refusedWithoutFunction = { state: "refused" } satisfies SettingsState;
 
 // "unchanged" is always true
 // @ts-expect-error `unchanged` is the literal true

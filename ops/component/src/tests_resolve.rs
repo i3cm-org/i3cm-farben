@@ -85,7 +85,7 @@ fn values(f: &Fake, base: &str, signal: &str) -> Value {
 
 /// A result without what the component adds.
 fn values_only(mut v: Value) -> Value {
-    for k in ["etag", "mode", "logo"] {
+    for k in ["etag", "mode", "logo", "settings"] {
         v.as_object_mut().unwrap().remove(k);
     }
     for s in ["base", "signal"] {
@@ -726,13 +726,14 @@ fn the_default_for_the_logo_never_fails_the_call() {
     );
 }
 
-/// A settings object `get` refuses holds no choice: the default applies, mode and high contrast
-/// still count.
+/// A settings object `person_settings` names and `get` refuses: the default applies, with nothing of
+/// what was read before, and the result says so.
 #[test]
-fn a_refused_settings_object_holds_no_choice() {
+fn a_refused_settings_object_gives_the_default_and_says_so() {
     let f = tenant();
     let office = builtin_id(&f, "office-1");
-    let s = settings(&f, READER, json!({ "mode": "dark" }), Some(&office));
+    let values = json!({ "mode": "dark", "highContrast": true });
+    let s = settings(&f, READER, values, Some(&office));
     f.state.borrow_mut().failures.insert(
         format!("get {s}"),
         json!({ "error_id": "object.not_found", "status": 404 }).to_string(),
@@ -744,7 +745,19 @@ fn a_refused_settings_object_holds_no_choice() {
         &builtin_id(&f, "standard-1"),
         &builtin_id(&f, "signal-standard-2"),
     );
-    assert_eq!(out["mode"], "dark");
+    assert_eq!(out["mode"], "system");
+    assert_eq!(
+        out["settings"],
+        json!({ "state": "refused", "function": "get" })
+    );
+    // any other error is one of the call
+    let other = json!({ "error_id": "store.unavailable", "status": 503 }).to_string();
+    f.state
+        .borrow_mut()
+        .failures
+        .insert(format!("get {s}"), other);
+    let e = run(&f, READER, json!({})).unwrap_err();
+    assert_eq!(e["error_id"], "store.unavailable");
 }
 
 /// A person who may not read the scheme chosen (the profile `colors:reader` lost) has no choice:
@@ -781,22 +794,73 @@ fn person_false_and_the_etag() {
     assert!(out.get("unchanged").is_none());
 }
 
-/// The kernel refuses the caller's own settings (`object.*`, as in some nested calls): the call
-/// answers as for a caller without settings. Other errors stay errors.
+/// Every state of the field `settings`: `read` with stored settings; `none` before the person stored
+/// any, for a caller who is no person, outside a request and with `person: false`; `refused` when the
+/// kernel refuses a person their own settings (`object.*`): the default applies, never told as `none`,
+/// and the `etag` of one state does not hold in another. Other errors are errors of the call.
 #[test]
-fn refused_settings_count_as_none() {
+fn the_result_tells_whether_the_settings_were_read() {
     let f = tenant();
+    let none = json!({ "state": "none" });
+    let before = ok(&f, READER, json!({}));
+    assert_eq!(before["settings"], none);
     let office = builtin_id(&f, "office-1");
-    settings(
+    let values = json!({ "mode": "dark", "highContrast": true });
+    settings(&f, READER, values, Some(&office));
+    let read = ok(&f, READER, json!({}));
+    assert_eq!(read["settings"], json!({ "state": "read" }));
+    assert_eq!(read["mode"], "dark");
+    let without = ok(&f, READER, json!({ "person": false }));
+    assert_eq!(without["settings"], none);
+    assert_eq!(ok(&f, AGENT, json!({}))["settings"], none);
+
+    let fail = |id: &str, status: u16| {
+        let e = json!({ "error_id": id, "status": status }).to_string();
+        let mut s = f.state.borrow_mut();
+        s.failures.insert("person_settings".into(), e);
+    };
+    fail("object.not_found", 404);
+    let refused = ok(&f, READER, json!({ "etag": read["etag"] }));
+    assert_eq!(
+        refused["settings"],
+        json!({ "state": "refused", "function": "person-settings" })
+    );
+    assert_eq!(refused["mode"], "system");
+    assert_eq!(refused["base"], before["base"]);
+    // the same values as without settings, and still another etag, in both directions
+    assert_ne!(refused["etag"], before["etag"]);
+    let again = ok(&f, READER, json!({ "etag": refused["etag"] }));
+    assert_eq!(again, json!({ "etag": refused["etag"], "unchanged": true }));
+    let out = ok(
         &f,
         READER,
-        json!({ "mode": "dark", "highContrast": true }),
-        Some(&office),
+        json!({ "person": false, "etag": refused["etag"] }),
     );
-    f.state.borrow_mut().failures.insert(
-        "person_settings".into(),
-        json!({ "error_id": "object.not_found", "status": 404 }).to_string(),
-    );
+    assert_eq!(out["settings"], none);
+    assert_eq!(ok(&f, AGENT, json!({}))["settings"], none);
+
+    fail("store.unavailable", 503);
+    let e = run(&f, READER, json!({})).unwrap_err();
+    assert_eq!(e["error_id"], "store.unavailable");
+    f.state.borrow_mut().failures.clear();
+    assert_eq!(ok(&f, READER, json!({ "etag": refused["etag"] })), read);
+    f.state.borrow_mut().not_requested = true;
+    let out = ok(&f, READER, json!({}));
+    assert_eq!(out["mode"], "system");
+    assert_eq!(out["settings"], none);
+}
+
+/// The configuration is deleted: the newest `standard` and `signal-standard` apply, and nothing else
+/// can be chosen, until there is a configuration again.
+#[test]
+fn without_the_deleted_configuration_the_built_in_defaults_apply() {
+    let f = tenant();
+    let office = builtin_id(&f, "office-1");
+    settings(&f, READER, json!({ "mode": "dark" }), Some(&office));
+    assert_eq!(ok(&f, READER, json!({}))["base"]["id"], json!(office));
+    let h = f.as_(GUARDIAN);
+    let delete = json!([{ "op": "delete", "id": config(&f) }]);
+    h.end(h.order(&delete.to_string())).unwrap();
     let out = ok(&f, READER, json!({}));
     names(
         &f,
@@ -804,14 +868,13 @@ fn refused_settings_count_as_none() {
         &builtin_id(&f, "standard-1"),
         &builtin_id(&f, "signal-standard-2"),
     );
-    assert_eq!(out["mode"], "system");
-    let other = json!({ "error_id": "store.unavailable", "status": 503 }).to_string();
-    f.state
-        .borrow_mut()
-        .failures
-        .insert("person_settings".into(), other);
-    let e = run(&f, READER, json!({})).unwrap_err();
-    assert_eq!(e["error_id"], "store.unavailable");
+    // `setup` of the next version makes one with the defaults, and the choice counts again
+    f.state.borrow_mut().lifecycle = true;
+    let upgrade = json!({ "on": "upgrade", "module": "colors", "from": "0.14.1", "to": "0.15.0" });
+    f.end(setup::setup(&f, &upgrade, colors_logic::builtin()))
+        .unwrap();
+    quiet(&f);
+    assert_eq!(ok(&f, READER, json!({}))["base"]["id"], json!(office));
 }
 
 /// The path for an `allowed` longer than a view: each scheme is read once there too.
@@ -976,9 +1039,9 @@ fn the_etag_changes_exactly_with_what_the_result_depends_on() {
     changed("signal scheme");
 }
 
-/// Changing and deleting a logo through orders changes the `etag`, by the logo's own entry in the
-/// stamp: that of the scheme's own logo, and that of the default's logo shown with a scheme without
-/// one.
+/// Changing and deleting a logo through orders changes the `etag`: that of the scheme's own logo, which
+/// also gives the scheme a new version, and that of the default's logo shown with a scheme without
+/// one, where neither resolved scheme changes and the logo's own entry in the stamp counts.
 #[test]
 fn a_changed_or_deleted_logo_changes_the_etag() {
     for of_default in [false, true] {
@@ -988,18 +1051,26 @@ fn a_changed_or_deleted_logo_changes_the_etag() {
         settings(&f, READER, json!({}), Some(&chosen));
         let default = custom(&f, "standard", "default");
         set_links(&f, &config(&f), LINK_COLOR_SCHEME, &[&default]);
-        let l = logo(&f, if of_default { &default } else { &chosen });
+        let whole = if of_default { &default } else { &chosen };
+        let l = logo(&f, whole);
+        let write = |op: Value| {
+            let h = f.as_(PERSON);
+            h.end(h.order(&json!([op]).to_string())).unwrap();
+        };
         let mut last = ok(&f, READER, json!({}));
         assert_eq!(last["base"]["id"], json!(chosen));
         assert_eq!(last["logo"]["id"], json!(l));
         let png = base64_encode(&colors_logic::rules::PNG_SIGNATURE);
         let content = json!({ "op": "content", "id": l, "mediaType": "image/png", "base64": png });
         for op in [content, json!({ "op": "delete", "id": l })] {
-            let h = f.as_(PERSON);
-            h.end(h.order(&json!([op]).to_string())).unwrap();
+            let version = f.store().objects[whole].version;
+            write(op.clone());
+            assert!(f.store().objects[whole].version > version, "{op}");
             let out = ok(&f, READER, json!({ "etag": last["etag"] }));
             assert!(out.get("unchanged").is_none(), "{op}");
             assert_ne!(out["etag"], last["etag"], "{op}");
+            assert_eq!(out["base"] == last["base"], of_default, "{op}");
+            assert_eq!(out["signal"], last["signal"]);
             last = out;
         }
         assert_eq!(last["logo"], Value::Null);
@@ -1015,6 +1086,7 @@ fn every_part_of_the_stamp_changes_the_etag() {
         base: ("b".into(), 1),
         signal: ("s".into(), 1),
         config: Some(("c".into(), 1)),
+        state: "read".into(),
         settings: Some(("p".into(), 1)),
         logo: Some(("l".into(), 1)),
     };
@@ -1025,7 +1097,7 @@ fn every_part_of_the_stamp_changes_the_etag() {
             .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
     );
     assert_eq!(stamp.clone().etag(), e);
-    let changes: [fn(&mut Stamp); 13] = [
+    let changes: [fn(&mut Stamp); 15] = [
         |s| s.module = "0.10.1".into(),
         |s| s.calc = 2,
         |s| s.base.0 = "x".into(),
@@ -1035,6 +1107,8 @@ fn every_part_of_the_stamp_changes_the_etag() {
         |s| s.config = None,
         |s| s.config = Some(("c".into(), 2)),
         |s| s.settings = None,
+        |s| s.state = "none".into(),
+        |s| s.state = "refused".into(),
         |s| s.settings = Some(("p".into(), 2)),
         |s| s.logo = None,
         |s| s.logo = Some(("m".into(), 1)),

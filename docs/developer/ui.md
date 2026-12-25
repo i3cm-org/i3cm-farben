@@ -12,7 +12,9 @@ values the module provides. The user interface is not built yet (see the
 2. That code calls [`resolve`](operations.md#resolve) and returns the result.
 3. The frame applies the result as CSS custom properties.
 4. When the choice changes, the module signals the frame, and the frame applies the new result.
-5. If resolution fails, the frame keeps its visible fallback look.
+5. If resolution fails, the frame keeps its visible fallback look. If the kernel refuses the person their
+   own settings, it does not fail: the result is the tenant's default with `settings.state`
+   [`refused`](operations.md#the-settings-in-the-result).
 
 The browser code caches the last result under its `etag`. When the frame starts and after a
 change of the choice it calls `resolve` with that `etag`; if nothing has changed, `resolve`
@@ -125,7 +127,8 @@ The frame and other modules can import these types.
 | Type | What |
 |---|---|
 | `ResolvedValues` | the values the logic library computes: `calc`, `base`, `signal` (absent without a signal scheme), `light`, `dark`, `clipped` |
-| `ResolvedScheme` | what `resolve` answers: `ResolvedValues` with `etag`, `mode`, `logo` and `id` and `version` of both schemes |
+| `ResolvedScheme` | what `resolve` answers: `ResolvedValues` with `etag`, `mode`, `logo`, `settings` (`SettingsState`) and `id` and `version` of both schemes |
+| `SettingsState` | whether the person's stored settings count: `state` is `read`, `none` or `refused`, the last with `function` |
 | `ResolveUnchanged` | the answer `{ etag, unchanged: true }` to a call whose `etag` still holds |
 | `ResolveResult` | `ResolvedScheme` or `ResolveUnchanged`; tell them apart by the field `unchanged` |
 | `CheckResult` | what `check` answers; `check` in a finding is one of the 23 names of `CheckName`; a signal scheme's result carries the scale in the deficiency views as `scaleViews`, five colors (`ScaleColors`) per mode and view, and the base scheme it was checked on as `base` (`SchemeRef`, `{ id, version }`) |
