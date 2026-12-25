@@ -756,7 +756,9 @@ first.
   example one in a park room, created by an account that holds `create` there but not `read`.
 - An order that links a scheme and deletes the same scheme is refused, although the link is gone at
   its end: end the link in the order, or leave it out.
-- Moving a scheme or a configuration (`move`, `place`, `remove`) runs no hook.
+- Moving a scheme or a configuration (`move`, `place`, `remove`) runs no hook. A scheme moved out of the
+  module's rooms no longer applies, unless it is also the logo of a scheme in them: a logo is read with the
+  rights of its scheme, wherever it was moved, so the system account still reads it and `resolve` still uses it.
 - For a person's choice, see [the end of the next section](#the-choice-of-a-person).
 
 ### The choice of a person
