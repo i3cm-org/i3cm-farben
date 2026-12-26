@@ -1052,8 +1052,8 @@ scheme these are
 - **The choice of a person does not count.** The reference `scheme` in `colors:Settings` is `@weak`: when the scheme
   is deleted, the choice ends in the same order, whoever deletes it, and the default applies to the person again.
   `mode` and `highContrast` stay. The settings get a version, no hook runs on them, and the person is not told. A
-  refusal does not mention such choices. The answer to the delete lists the ended links in `_written.unlinked`,
-  one per person, without the settings that held them: how many had chosen the scheme, not who. An `unlink` of the
+  refusal does not mention such choices. The answer to the delete does not list them either: they only count in `_written.hidden`,
+  with everything else the order wrote that the caller cannot read. An `unlink` of the
   choice with its `target` after the `delete` in the same order finds no link any more (`reference.not_found`).
 - **The answer** lists the references in `params.blockers` (`object`, `type`, `field`, `target`), as far as the caller
   may read their holders. `more_hidden` says that there are others.

@@ -77,8 +77,9 @@
 //!   [`WEAK`] ones counts that is held by an object neither frozen nor deleted by then, and not ended in the order, before the `delete` or
 //!   after it. A new link beside it does not end it. Its parts go with it. A link of a `@weak` reference ends
 //!   with the `delete` (kernel 0.13.0-beta.2), whoever may write its holder and without a hook of its own.
-//!   A deleted object is `object.not_found` for hooks; the kernel lets them read one that was there before the
-//!   order as it was then (0.13.0-beta.2), which is not modelled.
+//!   Module code still reads an object its order deleted with `get`, as it was before the order, marked
+//!   `"deleted": true` (kernel 0.13.0-beta.2), one the order created not. Differences: it has no `references`
+//!   here, its `ends` are `object.not_found`, and one an earlier request of the transaction created is read too.
 //!   `blockers` names every holder here, whoever asks. Differences: views and hooks see the links gone from the
 //!   delete on, their holders get a version, and a link pending in another transaction is not seen.
 //! - **Parts inherit rights.** A `colors:Logo` (`@partOf @inheritsRights`) may be read by whoever
@@ -2885,6 +2886,11 @@ impl Host for Fake {
             Ok(store
                 .view_for(id, &rights, names_rooms(&rights), Some(&rights))
                 .to_string())
+        } else if !store.objects.contains_key(id) && s.store.can(&rights, "read", id) {
+            // deleted by the open order
+            let mut view = s.store.view_for(id, &rights, names_rooms(&rights), None);
+            view["deleted"] = json!(true);
+            Ok(view.to_string())
         } else {
             Err(kernel_error("object.not_found", 404, json!({ "id": id })))
         }

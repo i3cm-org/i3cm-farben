@@ -44,7 +44,7 @@ scheme of its kind ([`checkChoice`](../developer/operations.md#checkchoice)). A 
 deleted only when no configuration names it any more and no copy made from it is left. Otherwise the kernel
 refuses with `object.referenced` and names what is in the way, as far as you may read
 it. The choice of a person is not in the way: it ends with the scheme, and the default applies to them again.
-The person is not told. The answer to the delete shows how many choices ended, not whose. To only stop offering a scheme, take it out of the allowed
+Neither the person nor you are told. To only stop offering a scheme, take it out of the allowed
 alternatives and leave it ([deleting a scheme in use](../developer/operations.md#deleting-a-scheme-in-use)). A scheme that breaks a rule of the module, for example one moved in from
 another room, cannot be newly chosen (`colors.scheme_unusable`): run [`check`](../developer/operations.md#check) on it
 and repair it first. Do not delete the configuration itself: until there is a new one

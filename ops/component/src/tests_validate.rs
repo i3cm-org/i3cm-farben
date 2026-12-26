@@ -1147,6 +1147,23 @@ fn deleting_an_unreadable_built_in_scheme_is_refused_and_told_nothing() {
     assert!(f.store().by_key(ROOM_BUILTIN, "standard-1").is_none());
 }
 
+/// An order that changes a scheme and then deletes it: the hook at the end reads the scheme as it was
+/// before the order, marked as deleted, and leaves it alone, also when it was invalid before.
+#[test]
+fn a_scheme_changed_and_deleted_in_one_order_is_gone() {
+    let f = tenant();
+    let (ty, mut attrs) = setup::attributes(&base("bad", |_| {}));
+    attrs["length"] = json!(7);
+    let bad = f.put(&ty, ROOM_CUSTOM, attrs, false);
+    let update =
+        json!({ "op": "update", "id": bad, "types": { "colors:Scheme": { "title": "X" } } });
+    let e = order(&f, PERSON, json!([update])).unwrap_err();
+    assert_eq!(e["params"]["hook"], "colors:validate", "{e}");
+    let delete = json!({ "op": "delete", "id": bad });
+    order(&f, PERSON, json!([update, delete])).unwrap();
+    assert!(!f.store().objects.contains_key(&bad));
+}
+
 /// A scheme moved to a room where neither the system account nor the writer reads it: the hook cannot
 /// tell a built-in one, so the right to delete there is not enough. What the same order created is
 /// its writer's own.
