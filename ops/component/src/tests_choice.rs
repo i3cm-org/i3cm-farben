@@ -1792,6 +1792,10 @@ fn a_choice_is_checked_on_the_end_state() {
     );
     let e = order(&f, PERSON, json!([choice])).unwrap_err();
     assert_eq!(e["error_id"], "colors.not_allowed", "{e}");
+    // the link has ended by then: no link to take off after the delete
+    let ended = unlink(&mine, "scheme", &own);
+    let e = order(&f, PERSON, json!([choice, delete, ended])).unwrap_err();
+    assert_eq!(e["error_id"], "reference.not_found", "{e}");
     passes(&f, PERSON, json!([choice, delete]));
     assert_eq!(chosen(&f, &mine), Vec::<String>::new());
 }

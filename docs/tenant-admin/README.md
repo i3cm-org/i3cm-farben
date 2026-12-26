@@ -43,8 +43,8 @@ The configuration always names a default scheme and a signal scheme, and every s
 scheme of its kind ([`checkChoice`](../developer/operations.md#checkchoice)). A custom scheme can be
 deleted only when no configuration names it any more and no copy made from it is left. Otherwise the kernel
 refuses with `object.referenced` and names what is in the way, as far as you may read
-it. The choice of a person is not in the way: it ends with the scheme, the default applies to them again, and
-nobody is told, neither you nor the person. To only stop offering a scheme, take it out of the allowed
+it. The choice of a person is not in the way: it ends with the scheme, and the default applies to them again.
+The person is not told. The answer to the delete shows how many choices ended, not whose. To only stop offering a scheme, take it out of the allowed
 alternatives and leave it ([deleting a scheme in use](../developer/operations.md#deleting-a-scheme-in-use)). A scheme that breaks a rule of the module, for example one moved in from
 another room, cannot be newly chosen (`colors.scheme_unusable`): run [`check`](../developer/operations.md#check) on it
 and repair it first. Do not delete the configuration itself: until there is a new one
@@ -134,7 +134,7 @@ itself is not rewritten; the `choice` and `tenant` pages show it.
 
 If a person's chosen scheme is taken out of the allowed alternatives, step 3 (or
 step 1) applies to that person by itself; the page `choice` shows that the earlier choice no
-longer applies. Nothing is written, and the stored choice still keeps the scheme from being deleted. The same holds for a scheme moved where the module's own
+longer applies. Nothing is written: the choice stays stored and applies again once the scheme is allowed again. The same holds for a scheme moved where the module's own
 account cannot read it, and for a person who may no longer read the scheme they chose (without
 the profile `colors:reader`, for example). A contrast scheme out of the module's reach, or one
 that is no base scheme, counts as none: step 2 applies. A default scheme out of its reach counts

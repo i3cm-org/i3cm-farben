@@ -87,7 +87,10 @@
 //! object in a room outside the module's). A view names only the types its reader may read, so when
 //! an event names a side the system account's view does not show, the hook's handle is asked for
 //! that side too. Only `object.not_found` from both means the object is
-//! gone from the end state (deleted later in the same order); it then passes. Any other error of
+//! gone from the end state (deleted later in the same order); it then passes. From kernel 0.13.0-beta.2 on that
+//! holds only for an object the order created too: one that was there before is read as it was before the order,
+//! and nothing tells that it is deleted. An order that changes and deletes a scheme which was
+//! invalid before is therefore refused; the delete alone passes. Any other error of
 //! the kernel is the hook's answer. The errors are derived from the system account's view of the
 //! whole object: their places can name parts the writer's profile does not read (a place and a
 //! kind, never a value of them).

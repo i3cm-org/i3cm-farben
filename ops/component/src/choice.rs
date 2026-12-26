@@ -174,7 +174,8 @@ fn configuration<H: Host>(conn: &H, id: &str, params: &Value) -> Result<(), Stri
         Some(view) => (view, &sys),
         None => match get(conn, id)? {
             Some(view) => (view, conn),
-            // gone from the end state: deleted later in the same order
+            // gone from the end state: created and deleted in the same order (one that was there before
+            // is read as it was, from kernel 0.13.0-beta.2 on)
             None => return Ok(()),
         },
     };

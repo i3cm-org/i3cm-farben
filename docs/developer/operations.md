@@ -934,8 +934,11 @@ In the first row the configuration may be that of any module.
 - **Deleting a scheme an open transaction has linked** is refused with `object.referenced` (before kernel
   0.13.0-beta.1 `lock.held`). The entry carries the id of the `transaction`, if the caller may read what holds the
   link. It is possible again when the transaction ended
-  without the link or was rolled back. The choice of a person does not count here either, but while an open transaction has
-  written their settings the delete is refused with `lock.held`.
+  without the link or was rolled back. The choice of a person does not count here either, but the delete is refused with `lock.held`
+  while an open transaction of the person has linked the scheme as their choice (`holders` then names their
+  account), and while one has written the settings of a person whose stored choice is this scheme. The other way
+  round, a delete pending in an open transaction keeps everyone who chose the scheme from writing their color
+  settings (`lock.held`) until that transaction ends: do not leave it open.
 - **A person's choice** is not checked again: if the tenant withdraws a permission while the choice is
   pending, the choice is stored, and `resolve` does not apply it.
 
@@ -1048,8 +1051,11 @@ scheme these are
 
 - **The choice of a person does not count.** The reference `scheme` in `colors:Settings` is `@weak`: when the scheme
   is deleted, the choice ends in the same order, whoever deletes it, and the default applies to the person again.
-  `mode` and `highContrast` stay. The settings get a version; no hook runs on them, and neither the refusal nor the
-  delete tells the caller that somebody had chosen the scheme.- **The answer** lists the references in `params.blockers` (`object`, `type`, `field`, `target`), as far as the caller
+  `mode` and `highContrast` stay. The settings get a version, no hook runs on them, and the person is not told. A
+  refusal does not mention such choices. The answer to the delete lists the ended links in `_written.unlinked`,
+  one per person, without the settings that held them: how many had chosen the scheme, not who. An `unlink` of the
+  choice with its `target` after the `delete` in the same order finds no link any more (`reference.not_found`).
+- **The answer** lists the references in `params.blockers` (`object`, `type`, `field`, `target`), as far as the caller
   may read their holders. `more_hidden` says that there are others.
   `GET /v1/objects/{id}/blockers` gives the same list without a delete, to an account that may delete the
   scheme; so does the delete with `dry_run`. The first runs no hooks of a module: for a built-in scheme it

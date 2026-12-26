@@ -77,6 +77,8 @@
 //!   [`WEAK`] ones counts that is held by an object neither frozen nor deleted by then, and not ended in the order, before the `delete` or
 //!   after it. A new link beside it does not end it. Its parts go with it. A link of a `@weak` reference ends
 //!   with the `delete` (kernel 0.13.0-beta.2), whoever may write its holder and without a hook of its own.
+//!   A deleted object is `object.not_found` for hooks; the kernel lets them read one that was there before the
+//!   order as it was then (0.13.0-beta.2), which is not modelled.
 //!   `blockers` names every holder here, whoever asks. Differences: views and hooks see the links gone from the
 //!   delete on, their holders get a version, and a link pending in another transaction is not seen.
 //! - **Parts inherit rights.** A `colors:Logo` (`@partOf @inheritsRights`) may be read by whoever
