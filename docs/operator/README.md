@@ -407,8 +407,8 @@ version of `colors` you installed over the one of the image; otherwise the new i
   - The choice of a person no longer keeps a scheme from being deleted. It ends with the scheme, and the default applies
     to the person again. This holds for choices made before the upgrade too, without a migration; the configuration and
     copies protect a scheme as before. See [deleting a scheme in use](../developer/operations.md#deleting-a-scheme-in-use).
-  - A client that ends its own choice and deletes the scheme in one order puts the `unlink` first or leaves it out: after
-    the `delete` it fails with `reference.not_found`.
+  - A client that ends its own choice and deletes the scheme in one order puts the `unlink` first or leaves it out: with a
+    `target`, after the `delete`, it fails with `reference.not_found`.
   - Nothing stored changes with the upgrade, and no rights or profiles do.
 - **Higher data format:** the hook lifts custom schemes to the new format (`format`). Frozen built-in schemes are skipped and stay in the format they were created in. The module therefore reads every format from 1 up to its current one, permanently. Only a scheme whose format is newer than the module (for example after going back to an older module release) or below 1 is rejected, with `colors.format`. A format change alone needs no new edition of the built-in schemes.
 - **Changed color rule:** the result field `calc` goes up ([architecture](../architecture.md#determinism)). The release notes name the roles whose visible values change.
