@@ -144,7 +144,8 @@ fn op_text<'a>(params: &'a Value, name: &str) -> Option<&'a str> {
 }
 
 /// `Ok` when the writer reads object `id`, else the kernel's own answer (`object.not_found`), which
-/// is the same for an id that names nothing.
+/// is the same for an id that names nothing. For phase `before` only: the kernel refuses an operation on
+/// an object the order deleted before these hooks, so `deleted` ([`get`]) is not looked at.
 fn readable<H: Host>(conn: &H, id: &str) -> Result<(), String> {
     conn.get(id).map(|_| ())
 }

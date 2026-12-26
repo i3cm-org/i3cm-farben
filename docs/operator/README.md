@@ -403,7 +403,9 @@ version of `colors` you installed over the one of the image; otherwise the new i
     creation, but no facet and no type for errors, deletes the whole object: a custom scheme that was created with a main type of another
     module goes with `delete` on that type. Built-in schemes stay.
 - **To 0.17.0:** the module needs kernel 0.13.0-beta.2 or later. Upgrade the kernel first, or both in one image
-  ([on an older kernel](#on-an-older-kernel)); in between, 0.16.0 runs on the new kernel as before. What changes:
+  ([on an older kernel](#on-an-older-kernel)); in between, 0.16.0 runs on the new kernel, but refuses some orders that change an object and
+  delete it as well: a scheme that was invalid before (`colors.definition`, for example), or the module's configuration
+  after its default was unlinked (`colors.config_scheme`). Delete it in an order of its own. What changes:
   - The choice of a person no longer keeps a scheme from being deleted. It ends with the scheme, and the default applies
     to the person again. This holds for choices made before the upgrade too, without a migration; the configuration and
     copies protect a scheme as before. See [deleting a scheme in use](../developer/operations.md#deleting-a-scheme-in-use).

@@ -1162,6 +1162,26 @@ fn a_scheme_changed_and_deleted_in_one_order_is_gone() {
     let delete = json!({ "op": "delete", "id": bad });
     order(&f, PERSON, json!([update, delete])).unwrap();
     assert!(!f.store().objects.contains_key(&bad));
+
+    // a logo stored before the hook existed, given content the hook refuses and deleted
+    let (f, a) = with_scheme();
+    order(&f, PERSON, logo_ops(&a, "image/png", &png(64))).unwrap();
+    let logo = logos(&f)[0].clone();
+    let unsafe_svg = Some(("image/svg+xml".into(), onload_svg().to_vec()));
+    let mut s = f.state.borrow_mut();
+    s.store.objects.get_mut(&logo).unwrap().content = unsafe_svg;
+    drop(s);
+    let content = json!({ "op": "content", "id": logo, "mediaType": "image/svg+xml",
+        "base64": base64_encode(onload_svg()) });
+    refused(
+        &f,
+        PERSON,
+        json!([content]),
+        "colors.logo_svg",
+        "attribute:onload",
+    );
+    order(&f, PERSON, json!([content, { "op": "delete", "id": logo }])).unwrap();
+    assert!(logos(&f).is_empty());
 }
 
 /// A scheme moved to a room where neither the system account nor the writer reads it: the hook cannot
