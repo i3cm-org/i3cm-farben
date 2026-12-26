@@ -35,7 +35,8 @@ colors-schemes--label-title = Titel
 colors-schemes--label-edition = Ausgabe
 colors-schemes--label-builtin = Mitgeliefert
 colors-schemes--label-length = Zahl der Farben
-colors-schemes--label-origin = Geklont aus
+colors-schemes--label-clonedFrom = Geklont aus
+colors-schemes--label-origin = Geklont aus (vor 0.16.0)
 colors-schemes--label-logo = Logo
 colors-schemes--label-file = Datei
 colors-schemes--label-mediaType = Medientyp
@@ -130,6 +131,7 @@ check-scale-order = Helligkeitsfolge des Farbverlaufs
 
 error-builtin-readonly = Ein mitgeliefertes Schema lässt sich nicht ändern oder löschen, und ein eigenes Schema darf nicht die Merkmale eines mitgelieferten tragen (Feld { $field }).
 error-builtin-readonly-hint = Klone das Schema und ändere die Kopie; lass in einem eigenen Schema builtin auf false, edition auf 0 und supersedes leer, und halte family gleich key.
+error-builtin-readonly-delete-hint = Mitgelieferte Schemata bleiben im Mandanten. Soll eines nicht mehr angeboten werden, nimm jede Ausgabe seiner Familie aus den erlaubten Schemata in der Konfiguration des Farbmoduls; ist es dort Standard-, Signal- oder Kontrastschema, wähle ein anderes, ebenso dort, wo die Konfiguration eines anderen Moduls es als colorScheme nennt.
 error-key = { $field } passt nicht zum Muster [a-z][a-z0-9-]* mit höchstens 64 Zeichen oder nicht zur Ausgabe.
 error-key-hint = Wähle einen Schlüssel aus Kleinbuchstaben, Ziffern und Bindestrichen, der mit einem Buchstaben beginnt. Eine Kopie ohne angegebenen Schlüssel heißt nach der Familie ihrer Quelle; ist die zu lang, gib einen Schlüssel an.
 error-length = Die Zahl der Farben liegt nicht zwischen 6 und 48 oder passt nicht zu den Einträgen des Kreises.

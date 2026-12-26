@@ -25,7 +25,7 @@ rules, text rows and signal classes by their name (`shadeRules.muchLighter.amoun
 them on a read-only handle, also when another module calls them with `call-data`.
 
 **Built so far:** the WebAssembly component with [`resolve`](#resolve), [`check`](#check),
-[`preview`](#preview), [`clone`](#clone), the hook [`validate`](#validate) on schemes and logos,
+[`preview`](#preview), [`clone`](#clone) with its hook `nameCopy`, the hook [`validate`](#validate) on schemes and logos,
 the hook [`checkChoice`](#checkchoice) on configurations and on a person's choice, the lifecycle hook
 [`setup`](#setup) and the [error form](#error-form).
 
@@ -54,6 +54,7 @@ Errors come in a fixed order in `check` and `preview`: first the scheme (reading
 | [`check`](#check) | `dataSource` | the caller | `{ scheme, base?, modules? }` | check results |
 | [`preview`](#preview) | `dataSource` | the caller | `{ definition, base?, modules? }` | resolution and check results for a definition that is not saved; writes nothing |
 | [`clone`](#clone) | writing | the caller | `{ source, title, key? }` | creates a copy in the room `colors` |
+| [`nameCopy`](#a-clone-without-this-operation) | `hookOnly`; phase `after` on create of schemes | the identity of the order | the kernel's hook parameters | gives a clone its key, its family and the marks of a custom scheme; does nothing for any other create |
 | [`validate`](#validate) | `hookOnly`, `impersonates: ["system"]`; phase `commit` on create and update of schemes and on create and content of logos, phase `before` on attaching a scheme type and on delete of schemes, phase `transaction` on detaching one | the identity of the order; reads as the system account where the writer cannot, and tells the room of a scheme as the system account; in phase `transaction` the system account | the kernel's hook parameters | structural validation of schemes and logos, built-in schemes only by the system account |
 | [`checkChoice`](#checkchoice) | `hookOnly`, `impersonates: ["system"]`; phase `commit` on create of `colors:Config`, and on link and unlink of the references to schemes in `colors:Config` and of `colorScheme` in every module's configuration, and on link of `scheme` in `colors:Settings`; phase `transaction` on a link of `colors:Config` | the identity of the order, with which it reads a person's settings; reads the configuration and the referenced schemes as the system account; in phase `transaction` the system account | the kernel's hook parameters | validation of the tenant's choice and of a person's new choice |
 | [`setup`](#setup) | `hookOnly`, `impersonates: ["system"]` | the system account | — | lifecycle hooks `activate` and `upgrade` |
@@ -103,7 +104,7 @@ Who reads what, in this order:
 3. **The tenant's choice**, as the module's system account: the configuration and the schemes it
    and the person chose, for the [effective choice](../tenant-admin/README.md#effective-choice)
    and the tenant's signal scheme. A reference whose scheme the system account cannot read
-   (deleted, moved out of the module's rooms, hidden) counts as ended: a person's choice then gives
+   (moved out of the module's rooms, hidden, or deleted under a kernel before 0.13.0-beta.1) counts as ended: a person's choice then gives
    way to the default, and a tenant default that cannot be read to the newest edition of
    `standard`; a contrast scheme that cannot be read, or that is no base scheme, counts as none,
    and the person's choice applies. A reference to an older edition of a built-in scheme resolves
@@ -390,19 +391,66 @@ caller. The base scheme of a signal scheme and the modules of a base scheme are 
 ## `clone`
 
 `clone { source, title, key? }` creates a copy of the scheme `source` (its id) in the room
-`colors`, as the caller, in one order of the request.
+`colors`, as the caller, in one order of the request. The kernel makes the copy (its operation `clone` of an
+order); this operation adds the title and a given key. A clone ordered
+[from the kernel directly](#a-clone-without-this-operation) gives a valid custom scheme as well.
 
-- **Requires:** read access to the source and `create` in the room `colors` (`colors:designer`).
+- **Requires:** read access to the source and `create` in the room `colors` on the types the copy gets, for a
+  scheme with a logo also on `colors:Logo` (`colors:designer` has both).
   Without them the kernel's error comes back unchanged and nothing is created.
-- **Errors:** a given `key` that violates the key pattern is rejected with `colors.key`; so is a source whose family is too long for `<family>-copy` (60 characters or more), with a hint to pass a key. The copy is validated as a whole before it is created, so `clone` can answer with any of the [`validate` errors](#validate-errors) (a `title` longer than 120 characters gives `colors.text_length`). A missing `source` or `title`, a `key` that is not a string, or a `source` that is no scheme gives `colors.params`.
-- **What the copy takes over:** all notated values, also `format`. With data format 1, the only one so far, this has no effect.
-- **What changes:** `builtin` becomes `false` and `edition` becomes `0`. `origin` points to the source, `family` is set to the new key, and `supersedes` is cleared.
+- **Errors:** a given `key` that violates the key pattern is rejected with `colors.key`; so is a source whose family is too long for `<family>-copy` (60 characters or more), with a hint to pass a key. Source, title and key are checked before anything is written, so `clone` can answer with any of the [`validate` errors](#validate-errors) (a `title` longer than 120 characters gives `colors.text_length`). A missing `source` or `title`, a `key` that is not a string, or a `source` that is no scheme gives `colors.params`.
+- **What the copy takes over:** all notated values, also `format`. With data format 1, the only one so far, this has no effect. From a frozen source, a built-in scheme for example, everything comes as it was when it was frozen, the `summary` too.
+- **What changes:** `builtin` becomes `false` and `edition` becomes `0`. `family` is set to the new key, and `supersedes` is cleared.
+- **The source:** the copy names it at the kernel's reference end `clonedFrom`; from the source, `clones` lists the copies. Copies made before 0.16.0 name it at `origin` instead (from the source: `originOf`), which is no longer written. A client that shows the source reads both; no scheme has both. Only the kernel sets `clonedFrom`: an order that links `base:clonedFrom` is refused (`reference.kernel_managed`, 400), ending the link is allowed.
 - **Room:** the copy is created in the room named `colors`; the kernel takes the name of a room of the module in place of its id.
-- **`key`:** the given key, or `<family of the source>-copy`. If that key is taken in the room `colors`, the copy gets a running number (`-copy-2`, `-copy-3`, …): the kernel reports the taken key in the answer of the order, and the copy is renamed in the same request (an `update` of the part `colors:Scheme`, which declares `key` and `family`), at most 100 times, so the last key tried is `-copy-101`. If that is taken too, the kernel refuses the request with `integrity.not_unique` and nothing is created. A given key is kept as it is: if it is taken, the kernel refuses the request the same way.
-- **Logos:** a logo is not copied.
+- **`key`:** the given key, or `<family of the source>-copy`. If that key is taken in the room `colors`, the copy gets a running number (`-copy-2`, `-copy-3`, …), at most 100 times, so the last key tried is `-copy-101`. If that is taken too, the kernel refuses the request with `integrity.not_unique` and nothing is created. A given key is kept as it is: if it is taken, the kernel refuses the request the same way.
+- **Deleting the source later:** the copy's reference to it [stands in the way](#deleting-a-scheme-in-use) until it is ended.
+- **Logos:** the logo of a base scheme is copied with it, as an object of its own: a change of one does not touch the other. It is checked like a new logo, so a stored one that breaks the [rules](types.md#colorslogo) stops the copy with the error of the logo: replace or delete it first. A logo the caller cannot read, because it is hidden for example, is left out (`omitted`); without that it is read like its scheme. Only the scheme names its source, the copied logo does not name the logo it came from.
 - **Result:** `{ "id": "<id of the copy>", "key": "<its key>", "link": "#a=_id&n=o:<id>" }` (TypeScript `CloneResult`).
+  - `key` is missing when it was generated and the caller may create in `colors` but not read there.
+  - `omitted` is there only when the kernel left something out, as it reports it: `{ "unreadable": 1, "deletedLinks": [], "noClone": [] }`,
+    the number of types, parts and link targets the caller cannot read (the logo, a type of another module), ends
+    whose target is deleted, and types their module keeps out of clones.
 
 Base and signal schemes are cloned the same way.
+
+### A clone without this operation
+
+`{"op": "clone", "id": "<source>", "ref": "c", "room": "<id of the room colors>"}` in an order, a transaction or
+the `order()` of another module does the same but for the title, which stays that of the source. The hook
+`nameCopy` runs right after each scheme is created and acts only on a clone: it sets `key` and `family` as
+above, `builtin` to `false` and `edition` to `0`. So a built-in scheme can be cloned this way too. It runs in
+the identity of the order and needs no right beyond the `create` of the clone.
+
+- **The clone can bring values itself:** with `"types": {"colors:BaseScheme": {"key": "ours", "title": "Ours"}}` in the
+  operation (`colors:SignalScheme` for a signal scheme; the kernel refuses `colors:Scheme` with
+  `clone.unknown_type`, 400) the copy keeps this key, `family` is set to it, and the title is the given one. A key that is
+  taken is refused (`integrity.not_unique`), not numbered. A given `family` without a key is the base of the
+  generated key. `builtin` and `edition` cannot be given: the hook sets them.
+- **A later operation of the same order wins**, for example an `update` of the title. Set `key` and `family`
+  together, to the same value: with `key` alone the family of the hook stays, and the order is refused with
+  `colors.builtin_readonly` (`field: "family"`).
+- **A long family is cut** so that the key keeps to 64 characters; only the operation asks for a key instead.
+- **The room has to be named.** Without `room` the kernel puts a clone into the root room.
+- **Only the two kinds of schemes** get a generated key. The clone of an object of a type that another module derives
+  from one of them is refused unless a later operation of the order sets `key` and `family`.
+
+### A source that changes meanwhile
+
+The kernel holds the source, its logo included, until the order ends. When the source keeps changing while it is
+read, or a later step of the same order meets an object another order has changed, the answer is `order.retry`
+(409), also from the operation: send the request again.
+
+### What cannot be cloned
+
+Neither way copies
+
+- a scheme that is at the same time the logo of another scheme: it is a part of that scheme, and the
+  kernel puts the clone of a part only beside it (`clone.room_at_part`);
+- a scheme that also carries a type of another module, if the caller can read that type but not create it
+  in `colors` (`rights.denied`, or `room.unknown` where the caller cannot read the room). A type the caller
+  cannot read is left out, and so is one its module leaves out of clones; one its module forbids to clone
+  refuses the clone (`object.no_clone`).
 
 ## `validate`
 
@@ -437,7 +485,7 @@ the order is refused with [`colors.unreadable`](#validate-errors) (the object in
 |---|---|---|
 | `colors:Scheme` (both subtypes), `create`, `update`, and `link` at the end `supersedes` | `commit`: once per scheme at the end of the order, on its end state; `triggers` lists every event | an object that carries no scheme type at the end (a type detached later in the order) passes; otherwise, in this order: `builtin: true` written by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`); any write to a scheme in `colors-builtin` by another account (the same error and field); attributes that do not read as a scheme (`colors.definition` with the place, `colors.format`); on every scheme but one the system account created in `colors-builtin`, the marks of a built-in scheme (`colors.builtin_readonly`, `field` the first of `builtin`, `edition`, `supersedes`, `family`); both scheme types on one object (`colors.definition`, `field: "type"`); the values (the other [errors](#validate-errors)) |
 | `colors:Scheme`, `create`, looked at only when it is an `attach` | `before`: on the state before the attach | an object that carries one scheme type gets the other one, for every account that reads the object or created it in the same order (`colors.kind_fixed`, `field: "type"`, the object in `target`; [the kind of a scheme](#the-kind-of-a-scheme)); [what a writer without `read` is told](#what-a-writer-without-read-is-told) |
-| `colors:Scheme`, `delete` (also detaching a scheme type) | `before`: on the state before the delete | an object with `builtin: true`, or any scheme in `colors-builtin`, deleted by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`; [for a writer who reads the object](#what-a-writer-without-read-is-told)). Then, only for a detach of `colors:BaseScheme` and for every account: an object that the `colorScheme` of a configuration names, of this module or another, as far as the account that reads the scheme (the system account, or else the writer) can read the configuration (`colors.kind_fixed`, `field: "colorScheme"`, the configuration in `target` if the writer may read it) |
+| `colors:Scheme`, `delete` (also detaching a scheme type) | `before`: on the state before the delete | an object with `builtin: true`, or any scheme in `colors-builtin`, deleted by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`; [for a writer who reads the object](#what-a-writer-without-read-is-told); the `hint` for a delete says how to stop offering the scheme). Then, only for a detach of `colors:BaseScheme` and for every account: an object that the `colorScheme` of a configuration names, of this module or another, as far as the account that reads the scheme (the system account, or else the writer) can read the configuration (`colors.kind_fixed`, `field: "colorScheme"`, the configuration in `target` if the writer may read it) |
 | `colors:Scheme`, `detach` | `transaction`: once at the end of a transaction, on its end state, for all schemes that lost a type in it | an object that lost `colors:BaseScheme`, does not have it at the end and is named as `colorScheme` by a configuration the system account can read; also one that lost it, still exists and that the system account cannot read at the end ([what has to stay readable](#what-has-to-stay-readable)). Both `colors.kind_fixed`, `field: "colorScheme"`, the object in `object` ([explicit transactions](#explicit-transactions)) |
 | `colors:Logo`, `create`, `content`, and `link` at the end `scheme` | `commit`: at the end of the order, on its end state | a logo whose scheme lies in `colors-builtin`, written by any account other than the system account (`colors.builtin_readonly`, `field: "builtin"`; built-in schemes carry no logo); then the media type and the size of the stored content; more than 256 KiB is refused before the bytes are read (`colors.logo_size`, or `colors.logo_type` for a media type other than PNG and SVG); then the bytes, read with `content(id)`: PNG signature, size, and the [SVG check](types.md#svg-check) for `image/svg+xml`. Bytes that cannot be read: a PNG is judged by its media type, an SVG is refused (`colors.logo_svg`, `field: "syntax"`). A logo without content passes when the order wrote none, and writing its content runs the hook again; when the order wrote content and neither the system account's view nor the writer's shows any, what was stored cannot be told, and the hook refuses with `colors.kernel_answer` (`function: "get"`, the object's id in `target`) |
 
@@ -607,6 +655,13 @@ of the hook is the same `object.not_found`, with `params.hook`.
   right to delete it, and `object.not_found` from the kernel to one who does not. Freezing is no second
   protection here: from 0.13.0-alpha.2 on the kernel deletes
   frozen objects too, so this hook alone keeps built-in schemes from an account that holds `delete`.
+- **`delete` on one type is enough.** From kernel 0.13.0-beta.1 on, the whole object is deleted with `delete` on
+  `*`, or on one type it has had without a break since its creation and that the account may read, whatever other
+  types it carries. A facet (a type that is only attached to objects of other types) and a type for errors do not
+  count for this. So a scheme created
+  together with a main type of another module can be deleted by an account that holds `delete` on that type
+  only, and the other way round; `delete` on a facet or on a type attached later is not enough. The hook runs
+  for the scheme type all the same: a built-in scheme stays.
 - **Deleting a scheme that neither the writer nor the system account can read** (moved to a room
   outside the module's, for example) is refused as well: nobody can tell whether it is a
   built-in one, so the right to delete it is not enough. What counts is
@@ -674,8 +729,9 @@ own configuration it runs once more at the end of a transaction. A refusal is
   did not, and an object stored that way stays. The hook runs once for such an object, and the types of all events decide what
   it checks: the configuration, the choice, or both, in either order. The choice of settings outside a
   person's own room applies to nobody.
-- **A default that ended.** In kernel 0.12.8 deleting a scheme ends the links to it without an event
-  of the configuration, so this hook does not run. A configuration that lost its default that way
+- **A default that ended.** Before kernel 0.13.0-beta.1, deleting a scheme ended the links to it without an event
+  of the configuration. Since then the kernel refuses to delete a scheme a configuration names
+  ([deleting a scheme](#deleting-a-scheme-in-use)). A configuration that lost its default earlier
   stays as it is, and [`resolve`](#resolve) takes the newest built-in `standard`. The next change of
   the configuration is refused until the same order also names a default.
 
@@ -745,8 +801,8 @@ first.
   turned into a signal scheme before 0.14.0 stays as it is: `resolve` takes the newest built-in
   `standard`, and the next change of the module's configuration is refused until it names a base
   scheme.
-- Deleting a scheme a configuration names is not refused by the module. Kernel 0.12.8 refuses it for
-  the tenant's signal scheme, which is required (`integrity.violated`); the other references end.
+- Deleting a scheme a configuration names is refused by the kernel, not by this hook
+  ([deleting a scheme](#deleting-a-scheme-in-use)).
 - A reference that was there before the order and whose target the system account cannot read is
   not told from an empty one: `colorScheme` and `signal` are then refused as missing, an entry of
   `allowed` or `contrastScheme` passes. `resolve` ignores such a scheme.
@@ -755,8 +811,8 @@ first.
   module's own configuration; in another module's it looks empty and passes.
 - A configuration that neither the system account nor the writer can read passes unchecked, for
   example one in a park room, created by an account that holds `create` there but not `read`.
-- An order that links a scheme and deletes the same scheme is refused, although the link is gone at
-  its end: end the link in the order, or leave it out.
+- An order that links a scheme and deletes the same scheme is refused, by this hook or by the kernel
+  (`object.deleted`, `object.referenced`): leave the link out.
 - Moving a scheme or a configuration (`move`, `place`, `remove`) runs no hook. A scheme moved out of the
   module's rooms no longer applies. One that is also the logo of a scheme in them cannot be moved out
   entirely: a part keeps lying in every room of its whole, so the system account still reads it and
@@ -817,7 +873,7 @@ allowed or refused; long lists add up to five. One when the order also ended the
 - A choice is checked when it is made. If the tenant later withdraws the permission, or another default
   takes the place of the chosen one, the choice stays stored and `resolve` no longer applies it. The same
   holds for choices stored before 0.13.0.
-- A scheme the order links and the person cannot read at its end, because the order also deleted, hid
+- A scheme the order links and the person cannot read at its end, because the order also hid
   or moved it, does not show in the settings and passes. `resolve` does not apply it.
 - Settings that got the settings type of another module from a kernel before 0.12.10 were not checked
   then. The next new choice is.
@@ -875,6 +931,10 @@ In the first row the configuration may be that of any module.
   through another account (module code that writes as its carrier), even if the caller cannot read it; and, for
   a link at the module's configuration made by someone who cannot read it, that its `colorScheme` names
   no base scheme the system account can read.
+- **Deleting a scheme an open transaction has linked** is refused with `object.referenced` (before kernel
+  0.13.0-beta.1 `lock.held`). The entry carries the id of the `transaction`, if the caller may read what holds the
+  link; for the choice of a person there is only `more_hidden`, usually with `hidden_settings`. It is possible again when the transaction ended
+  without the link or was rolled back.
 - **A person's choice** is not checked again: if the tenant withdraws a permission while the choice is
   pending, the choice is stored, and `resolve` does not apply it.
 
@@ -941,7 +1001,7 @@ and for a missing `signal`. `colorScheme` takes any object, so the hook alone de
 same holds for a person's `scheme`: a signal scheme gives `reference.wrong_type`.
 
 The texts of the module also hold `colors.in_use` (a scheme still chosen in a configuration). No
-operation answers it at present.
+operation answers it: the kernel refuses such a delete with [`object.referenced`](#deleting-a-scheme-in-use).
 
 The data-source operations reject:
 
@@ -951,7 +1011,7 @@ The data-source operations reject:
 | `colors.definition` | `preview`, `validate` | the definition cannot be read: not a JSON object, a missing `type` or other missing or unknown field, or a value of the wrong kind; `field` names the place ([`preview`](#preview)). From `validate` with `field: "type"`: the stored object is a base scheme and a signal scheme at once |
 | `colors.too_large` | `check`, `preview` | `definition` above 64 KiB (bytes of the UTF-8 text as the module receives it), more than 200 entries in a given `modules`, or a module name in it longer than 64 characters (Unicode characters, not bytes; the field names the entry) |
 | `colors.no_access` | `resolve`, `check`, `preview`, `checkChoice` (a person's choice) | `resolve` and `checkChoice`: the module's own account can read neither a configured scheme nor a built-in edition of `standard` (or `signal-standard`): the built-in schemes were moved out of `colors-builtin` or hidden ([operation](../operator/README.md#if-resolve-answers-colorsno_access)); no `field`. `check` and `preview` of a signal scheme without `base`: the caller can read no base scheme to check it on (neither the tenant's default nor a built-in `standard`); `field` is `base`, and the hint says that naming a readable base scheme there helps |
-| `colors.params` | `resolve`, `check`, `preview`, `clone`, `validate`, `checkChoice` | a parameter is missing or of the wrong kind, or its id names an object of the wrong kind; `field` names the parameter (`scheme`, `base`, `signal`, `person`, `etag`, `modules`, `definition`, `source`, `title`, `key`; for the hooks `validate` and `checkChoice`, `type`, `phase`, `on` or `id`, set by the kernel: the manifest and the component disagree) |
+| `colors.params` | `resolve`, `check`, `preview`, `clone`, `nameCopy`, `validate`, `checkChoice` | a parameter is missing or of the wrong kind, or its id names an object of the wrong kind; `field` names the parameter (`scheme`, `base`, `signal`, `person`, `etag`, `modules`, `definition`, `source`, `title`, `key`; for the hooks `nameCopy`, `validate` and `checkChoice`, `type`, `phase`, `on`, `id` or `op`, set by the kernel: the manifest and the component disagree) |
 
 The component itself rejects:
 
@@ -960,7 +1020,7 @@ The component itself rejects:
 | `colors.unreadable` | `validate`: an order changed a scheme or attached a scheme type, and neither the system account nor the writer reads the part `colors:Scheme` of the object at the end (`target`: the object; no `field`), so the change cannot be checked. Remedy: `read` on `colors:Scheme` in the room of the object, or move it to `colors` first ([what a writer without `read` is told](#what-a-writer-without-read-is-told)) |
 | `colors.unknown_operation` | an operation name the module does not have (`params.op`; `params.operations` lists the operations a request may call: `resolve`, `check`, `preview` and `clone`). The kernel refuses an operation the manifest does not declare itself, so this error means the manifest and the component disagree |
 | `colors.lifecycle_event` | `setup` called for another event than `activate` or `upgrade` (`field: "on"`); the kernel runs it only as the lifecycle hook |
-| `colors.kernel_answer` | `resolve`, `check`, `preview`, `clone`, `setup`, `validate`, `checkChoice`: an answer of the kernel without the form the module expects (`params.function`: `rooms`, `query`, `get`, `ends`, `modules`, `person-settings` or `order`), also an object with `builtin: true` in `colors-builtin` without a readable `key`, `family` or `edition`, a stored scheme whose attributes do not read as a scheme (its id in `target`), and a list from `modules()` beyond the limits of a given `modules` |
+| `colors.kernel_answer` | `resolve`, `check`, `preview`, `clone`, `nameCopy`, `setup`, `validate`, `checkChoice`: an answer of the kernel without the form the module expects (`params.function`: `rooms`, `query`, `get`, `ends`, `modules`, `person-settings` or `order`), also an object with `builtin: true` in `colors-builtin` without a readable `key`, `family` or `edition`, a stored scheme whose attributes do not read as a scheme (its id in `target`), and a list from `modules()` beyond the limits of a given `modules` |
 | `colors.builtin_conflict` | `setup` found built-in editions that contradict each other: two with the same key, two with the same family and edition, or one whose key is not `<family>-<edition>` (`params.key`, `params.id`). It writes nothing rather than create a second object ([`setup`](#setup)) |
 | `colors.builtin_missing` | `setup` would have to create the tenant's configuration, but for one of its references no built-in scheme of the family lives in `colors-builtin` (`field`: `colorScheme`, `allowed`, `signal` or `contrastScheme`; `params.family`), because an object that is no edition holds the key of the edition ([`setup`](#setup)) |
 
@@ -968,10 +1028,37 @@ In addition the kernel's own errors apply: `config.exists` (a second `colors:Con
 `settings.exists` and `object.frozen` (a frozen built-in scheme). Every error carries a `hint`
 with the next step.
 
-A person's reference to a scheme may end: if a chosen custom scheme is deleted or taken out of
+A person's choice may stop to apply: if the chosen scheme is taken out of
 `allowed`, the tenant default applies to that person again
 ([effective choice](../tenant-admin/README.md#effective-choice)). Nothing is rewritten, and the old
-choice stands in the way of no other setting ([`checkChoice`](#the-choice-of-a-person)).
+choice stands in the way of no other setting ([`checkChoice`](#the-choice-of-a-person)). It does stand in the
+way of deleting the scheme:
+
+## Deleting a scheme in use
+
+From kernel 0.13.0-beta.1 on, a reference protects its target: at the end of an order the kernel refuses to
+delete an object that a live reference from outside still names, with `object.referenced` (409). For a custom
+scheme these are
+
+| Reference | Held by | Way out |
+|---|---|---|
+| `colorScheme`, `allowed`, `signal`, `contrastScheme` | the configuration of this module; `colorScheme` that of any module | choose another scheme: end the link to this one and make the new one, in the same order if you like. `allowed`, `contrastScheme` and the `colorScheme` of another module can also just be ended; this module's `colorScheme` and `signal` need a scheme |
+| `scheme` | the settings of a person who chose it, whether the choice applies or not | the person chooses something else or ends the choice; nobody else can write their settings |
+| `clonedFrom`, for copies made before 0.16.0 `origin` | each copy of the scheme | end the link at the copy (`{"op": "unlink", "id": "<copy>", "end": "clonedFrom"}`, needs `write` on it), or delete the copy in the same order |
+
+- **The answer** lists the references in `params.blockers` (`object`, `type`, `field`, `target`), as far as the caller
+  may read their holders. `more_hidden` says that there are others, `hidden_settings` that persons are
+  among them: nobody but the person reads their settings, a tenant administrator neither.
+  `GET /v1/objects/{id}/blockers` gives the same list without a delete, to an account that may delete the
+  scheme; so does the delete with `dry_run`. The first runs no hooks of a module: for a built-in scheme it
+  can answer an empty list although the delete is always refused. The dry run says so.
+- **To stop offering a scheme there is no need to delete it:** take it out of `allowed`. Whoever chose it gets the
+  default.
+- **A logo does not count.** It goes with its scheme, and the logo of a copy does not name the one it was cloned
+  from: the logo of the source can be deleted while there are copies.
+- **References held by frozen or deleted objects** do not count.
+- **Built-in schemes** cannot be deleted at all ([`validate`](#validate)).
+- References that ended because an earlier kernel deleted the scheme stay ended.
 
 ## Error form
 
@@ -990,8 +1077,8 @@ Every error of the module is a JSON object in the kernel's form:
   pages, which show the text of the person's language.
 - `params` carries `field` and `target` where the error has them, and further values such as `op`.
 - `hint` names the next step in English. An error of a computation carries the concrete step the
-  computation names; the component's own errors carry the text `error-<name>-hint`, so each
-  hint has one source.
+  computation names; the component's own errors carry the text `error-<name>-hint` (the delete of a built-in
+  scheme `error-builtin-readonly-delete-hint`), so each hint has one source.
 - `status` is the HTTP status the request answers with: 409 when other objects stand in the way
   (`colors.builtin_readonly`, `colors.in_use`, `colors.builtin_missing`,
   `colors.builtin_conflict`), 404 when something

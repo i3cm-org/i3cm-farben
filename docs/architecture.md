@@ -3,7 +3,7 @@
 This page describes the target design. Implemented so far are the logic crate with all color
 rules, checks and the built-in schemes, the declarative part (types, manifest, view, texts,
 page declarations, operations, hooks), and the runtime component with the operations `resolve`,
-`check`, `preview` and `clone`, the hook `validate` on schemes and logos, the hook
+`check`, `preview` and `clone`, the hook `nameCopy` on copies, the hook `validate` on schemes and logos, the hook
 `checkChoice` on configurations and on a person's choice, and the lifecycle hook `setup`; the content of the pages follows ([status](README.md)). The
 sections below say where this matters.
 
@@ -51,7 +51,7 @@ ops/                  Rust workspace
     src/host.rs       the host functions as a trait; the binding to the kernel in src/lib.rs
     src/setup.rs      the lifecycle hook setup
     src/check.rs      the data sources check and preview
-    src/clone.rs      the operation clone
+    src/clone.rs      the operation clone and the hook nameCopy, which gives a copy its key
     src/resolve.rs    the data source resolve: the person's settings as the caller, the tenant's
                       choice as the module's own account, the logo, the etag; the rule for what a
                       person may choose, which checkChoice shares

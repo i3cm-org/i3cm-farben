@@ -257,6 +257,19 @@ export interface PreviewResult {
 /** What `clone` answers: the copy, its key (with a running number where the plain one was taken) and a link to it. */
 export interface CloneResult {
   id: string;
-  key: string;
+  /** Missing only when the key was generated and the caller may not read the copy. */
+  key?: string;
   link: string;
+  /** What the kernel left out of the copy; missing when that is nothing. */
+  omitted?: CloneOmitted;
+}
+
+/** The kernel's account of what a clone did not take over. */
+export interface CloneOmitted {
+  /** Types, parts (the logo) and link targets the caller cannot read. */
+  unreadable: number;
+  /** Ends whose target is deleted. */
+  deletedLinks: string[];
+  /** Types their module keeps out of clones. */
+  noClone: string[];
 }

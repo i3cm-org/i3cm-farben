@@ -10,6 +10,7 @@
 #   error-<error>, error-<error>-hint        errors colors.<error>, with "_" written as "-"; variables
 #                                            $field: the field of the error; $target is not shown in
 #                                            a text, the page makes a link of it
+#   error-builtin-readonly-delete-hint       the hint of that error for a delete
 # German texts address the reader with "du", as the frame and the kernel do.
 
 colors-module-title = Colors
@@ -47,7 +48,8 @@ colors-schemes--label-title = Title
 colors-schemes--label-edition = Edition
 colors-schemes--label-builtin = Built in
 colors-schemes--label-length = Number of colors
-colors-schemes--label-origin = Cloned from
+colors-schemes--label-clonedFrom = Cloned from
+colors-schemes--label-origin = Cloned from (before 0.16.0)
 colors-schemes--label-logo = Logo
 colors-schemes--label-file = File
 colors-schemes--label-mediaType = Media type
@@ -142,6 +144,7 @@ check-scale-order = Lightness order of the red–yellow–green scale
 
 error-builtin-readonly = A built-in scheme cannot be changed or deleted, and a custom scheme cannot carry the marks of a built-in one (field { $field }).
 error-builtin-readonly-hint = Clone the scheme and change the copy; in a custom scheme leave builtin false, edition 0 and supersedes empty, and keep family equal to key.
+error-builtin-readonly-delete-hint = Built-in schemes stay in the tenant. To stop offering one, take every edition of its family out of the allowed schemes in the configuration of the colors module; if it is the default, the signal or the contrast scheme there, choose another one, and likewise where the configuration of another module names it as colorScheme.
 error-key = { $field } does not fit the pattern [a-z][a-z0-9-]* with at most 64 characters, or does not match the edition.
 error-key-hint = Choose a key of lower-case letters, digits and hyphens that starts with a letter. A copy without a given key is named after the family of its source; if that is too long, pass a key.
 error-length = The number of colors is not between 6 and 48, or not equal to the entries of the wheel.

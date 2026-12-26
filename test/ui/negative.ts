@@ -166,6 +166,6 @@ export const baseWithoutVersion = {
 // @ts-expect-error `check` is required
 export const previewWithoutCheck = { resolve: standard } satisfies PreviewResult;
 
-// a copy without its key
-// @ts-expect-error `key` is required
-export const copyWithoutKey = { id: "o4", link: "#a=_id&n=o:o4" } satisfies CloneResult;
+// a copy without its link
+// @ts-expect-error `link` is required
+export const copyWithoutLink = { id: "o4", key: "standard-copy" } satisfies CloneResult;

@@ -14,6 +14,7 @@ component runs:
 - the operations [`check`](developer/operations.md#check),
   [`preview`](developer/operations.md#preview) and [`clone`](developer/operations.md#clone);
 - the data source [`resolve`](developer/operations.md#resolve);
+- the hook [`nameCopy`](developer/operations.md#a-clone-without-this-operation) on the copies a clone makes;
 - the lifecycle hook [`setup`](developer/operations.md#setup);
 - the hook [`validate`](developer/operations.md#validate) on schemes and logos;
 - the hook [`checkChoice`](developer/operations.md#checkchoice) on configurations and on a person's

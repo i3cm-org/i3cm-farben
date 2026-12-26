@@ -58,3 +58,10 @@ export const preview = {
 } satisfies PreviewResult;
 
 export const copy = { id: "o4", key: "standard-copy-2", link: "#a=_id&n=o:o4" } satisfies CloneResult;
+
+// a copy its maker cannot read, without a logo they cannot read either
+export const copyInPart = {
+  id: "o4",
+  link: "#a=_id&n=o:o4",
+  omitted: { unreadable: 1, deletedLinks: [], noClone: [] },
+} satisfies CloneResult;

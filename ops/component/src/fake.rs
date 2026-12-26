@@ -50,8 +50,9 @@
 //!   pages by key).
 //!
 //! - **`may`** answers `read` and `history` from the same rights, at the object's room; an
-//!   object the identity cannot read gives `false`. `delete` asks for the right on each explicit type
-//!   and not for `read`, as the kernel's. A right names an art or `*` (every art but
+//!   object the identity cannot read gives `false`. `delete` asks for the right on `*` or on one
+//!   explicit type the object has had since its creation, a facet ([`FACET`]) not counted (kernel
+//!   0.13.0-beta.1), and not for `read`, as the delete itself; types of errors are not modelled. A right names an art or `*` (every art but
 //!   `backup`) and a type or `*`; `write` covers `read`; blocks are not modelled; a right on a supertype does not reach its subtypes here, so a
 //!   test names the explicit type. An object has one room: a second place, which the kernel
 //!   allows, is not modelled; a test that needs one writes the view's `rooms` itself.
@@ -71,7 +72,12 @@
 //! - **A change of a part is a change of its whole** (kernel 0.13): creating a logo's link, changing,
 //!   deleting or unlinking the logo gives its scheme a new version, unless it is frozen, and the kind
 //!   `part`. Hooks of other phases do not run on the scheme for it. Write locks are not modelled.
-//! - **Deleting an object** ends the links to it, and the objects that held them get a version.
+//! - **Deleting an object** something else still names is refused at the end of the order or transaction, after
+//!   the hooks of phase `commit`, with `object.referenced` (kernel 0.13.0-beta.1): every reference counts that is
+//!   held by an object neither frozen nor deleted by then, and not ended in the order, before the `delete` or
+//!   after it. A new link beside it does not end it. Its parts go with it.
+//!   `blockers` names every holder here, whoever asks. Differences: views and hooks see the links gone from the
+//!   delete on, their holders get a version, and a link pending in another transaction is not seen.
 //! - **Parts inherit rights.** A `colors:Logo` (`@partOf @inheritsRights`) may be read by whoever
 //!   may read the scheme it belongs to, as the kernel lets a part take the rights of its whole. Not
 //!   modelled: a part also lies in every room of its whole, so rights in those rooms reach its other types.
@@ -135,16 +141,31 @@
 //! - **Not modelled: `move`, `place` and `remove`** (no hook runs for them; a test sets the room of an
 //!   object itself), hiding (a test puts an object where the identity cannot read it), and the park
 //!   rooms of modules.
+//! - **Clones** (`{"op": "clone", "id", "ref", "room"?, "types"?}`, kernel 0.13.0-beta.1). The object without its
+//!   `key` (unique in the room) and with the logo as a part of its own, open. `types` gives values of the
+//!   object itself before the hooks (`clone.unknown_type` for a type it does not carry by name, a supertype too); `null`
+//!   empties a required value too. Only the object
+//!   itself is linked to its source ([`CLONED_FROM`]), not its parts; an order can end that link, not make it
+//!   (`reference.kernel_managed`). The references of a scheme stay behind (`@noClone`, a test compares this with
+//!   `colors.ts`); no other type that can be cloned here holds one but the logo. `create` is needed on every
+//!   type taken over, the part `colors:Scheme` included, after the hooks of phase `before`; a type the caller cannot
+//!   read stays behind and is counted. The clone of a part hangs at the same whole and takes no `room`
+//!   (`clone.room_at_part`). Configurations and settings are `object.no_clone`. Each object is an event
+//!   `create`, with `clonedFrom` in the parameters of the hooks; links and content taken over are none. The
+//!   answer reports in `cloned`; a required value still missing at the end of the order is
+//!   `value.required`. Not modelled: `sameRoomsAs`, texts, deleted link targets, the limit of parts.
 //! - **Hooks.** The hooks of `i3cm/module.ts` on types (`create`, `update`, `delete`, `content`,
 //!   and `link` and `unlink` at an `end`: a link made or ended is an event at both of its ends, as the
 //!   kernel's link events, with `end`, `other` and `reference`; `unlink` from the holder's end, by
 //!   `id`, `end` and `target`, or by `reference` and the id of the link, here [`link_id`]) run as the kernel runs them ([`manifest_hooks`]; [`State::hooks`] switches them off for a
 //!   test). Phase `before` runs inside the `order` call before the operation, before its rights
 //!   and frozen checks, in the identity of the writing handle, on the state the call has reached.
+//!   Phase `after` (on `create` only) runs right after the operation in the same identity and writes
+//!   into the same order; an object the order created needs no `write` for an `update`.
 //!   Phase `commit` runs in [`Fake::end`], once per operation and object, whatever types its events
 //!   name (the first event gives `type` and `on`), in the identity of the
 //!   handle the operation ended on (the identity of the order), on the end state, before the checks
-//!   at the end of the order; `triggers` lists every event. A hook's handle only reads (`order` is
+//!   at the end of the order; `triggers` lists every event. The handle of every other hook only reads (`order` is
 //!   refused with `module.read_only`, reason `hook`); its calls are logged in
 //!   [`State::hook_calls`], apart from the operation's own. A refusing hook aborts the order, with
 //!   `params.hook` added as the kernel adds it. A write left out at a frozen object in a lifecycle
@@ -232,7 +253,7 @@ pub const REFERENCES: [Reference; 8] = [
         false,
         false,
         None,
-        "clones",
+        "originOf",
     ),
     (
         "colors:Scheme.supersedes",
@@ -299,6 +320,14 @@ pub const REFERENCES: [Reference; 8] = [
     ),
 ];
 
+/// The kernel's reference from a clone to its source (ends `clonedFrom` and `clones`), held by any
+/// object; no order links it, one may end it.
+pub const CLONED_FROM: &str = "base:clonedFrom";
+
+/// A facet of another module: a type that is no reason for the object to exist, so `delete` on it does not
+/// delete the object.
+pub const FACET: &str = "tasks:Reminder";
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Call {
     pub who: String,
@@ -323,6 +352,8 @@ pub struct Obj {
     pub content: Option<(String, Vec<u8>)>,
     /// the account whose order created the object (`created_by` of its view)
     pub created_by: String,
+    /// explicit types attached after the creation
+    pub later: BTreeSet<String>,
 }
 
 impl Obj {
@@ -406,8 +437,12 @@ pub struct Store {
     txn: u64,
     /// objects the open order created: a link at one of them needs only `create`
     created: BTreeSet<String>,
+    /// objects of clones the open order made, each with its source
+    cloned: BTreeMap<String, String>,
     /// objects the open order took a type off
     detached: BTreeSet<String>,
+    /// references to objects the open order deleted, held when it did: holder, reference, target
+    cut: Vec<(String, String, String)>,
     /// events of the open order for hooks of phase `commit`
     pub events: Vec<Event>,
     /// what the open order changed, for hooks of phase `transaction`
@@ -448,6 +483,8 @@ pub struct State {
     pub hooks: bool,
     /// a hook runs: its handle only reads, and its calls go to `hook_calls`
     pub in_hook: bool,
+    /// the running hook is one of phase `after`, whose handle may write
+    pub hook_writes: bool,
     /// the module waits for its lifecycle hook in this tenant (or that hook failed): the kernel
     /// refuses every order that would run one of its hooks
     pub held: bool,
@@ -1312,6 +1349,19 @@ impl Store {
                 .is_some_and(|w| w != id && self.can(rights, art, w))
     }
 
+    /// Whether `rights` let the whole object `id` be deleted: by `delete` on one explicit type it has
+    /// had since its creation and that is no facet, or on `*`.
+    pub fn may_delete(&self, rights: &[Right], id: &str) -> bool {
+        let Some(o) = self.objects.get(id) else {
+            return false;
+        };
+        let counts = |t: &String| t != FACET && !o.later.contains(t);
+        may(rights, "delete", "*", &o.room)
+            || o.types()
+                .iter()
+                .any(|t| counts(t) && self.can_as(rights, "delete", id, t))
+    }
+
     /// The ends object `id` has by its type, each with every object linked there, in the order
     /// the links were made at a holder end and in id order of the holders at a target end.
     pub fn ends_of(&self, id: &str) -> BTreeMap<String, Vec<String>> {
@@ -1343,6 +1393,15 @@ impl Store {
                     .extend(linked);
             }
         }
+        let source = o.links.get(CLONED_FROM).cloned().unwrap_or_default();
+        out.insert("clonedFrom".into(), source);
+        let from = |p: &Obj| {
+            p.links
+                .get(CLONED_FROM)
+                .is_some_and(|s| s.contains(&id.into()))
+        };
+        let clones = self.objects.iter().filter(|(_, p)| from(p));
+        out.insert("clones".into(), clones.map(|(c, _)| c.clone()).collect());
         out
     }
 
@@ -1553,6 +1612,37 @@ impl Store {
                 ));
             }
         }
+        // what still names an object the order deleted (the kernel's `check_referenced`)
+        let live = |(holder, ..): &&(String, String, String)| {
+            self.objects.get(holder).is_some_and(|o| !o.frozen)
+        };
+        let blockers: Vec<Value> = self
+            .cut
+            .iter()
+            .filter(live)
+            .map(|(holder, name, target)| {
+                let ty = REFERENCES.iter().find(|r| r.0 == name).map_or("*", |r| r.1);
+                let field = name.rsplit(['.', ':']).next();
+                json!({ "object": holder, "type": ty, "field": field, "target": target })
+            })
+            .collect();
+        if !blockers.is_empty() {
+            let params =
+                json!({ "total": blockers.len(), "blockers": blockers, "more_hidden": false });
+            return Err(kernel_error("object.referenced", 409, params));
+        }
+        // what a clone left empty (the kernel's `check_cloned`)
+        for (id, o) in self
+            .objects
+            .iter()
+            .filter(|(id, _)| self.cloned.contains_key(*id))
+        {
+            let empty = |f: &&Field| f.required && !o.attrs.contains_key(&f.name);
+            if let Some(f) = attributes_of(&o.ty).into_iter().flatten().find(empty) {
+                let params = json!({ "attribute": f.name, "type": o.ty, "id": id });
+                return Err(kernel_error("value.required", 400, params));
+            }
+        }
         // every violation in one list, object by object, as the kernel's `check_end_state`
         let mut violations = Vec::new();
         for (id, o) in &self.objects {
@@ -1621,6 +1711,7 @@ pub struct Fake {
 pub struct Tx {
     objects: BTreeMap<String, (Option<Obj>, Option<Obj>)>,
     changes: BTreeMap<String, Changed>,
+    cut: Vec<(String, String, String)>,
 }
 
 fn parsed(r: Result<String, String>) -> Result<Value, Value> {
@@ -1678,6 +1769,7 @@ impl Tx {
                 self.objects.entry(id.clone()).or_insert((was, None)).1 = now;
             }
         }
+        self.cut.append(&mut after.cut);
         for (id, c) in std::mem::take(&mut after.changes) {
             let into = self.changes.entry(id).or_default();
             into.types.extend(c.types);
@@ -1696,6 +1788,7 @@ impl Tx {
     pub fn check(&self, f: &Fake) -> Result<(), Value> {
         let mut end = self.view(&f.store());
         end.changes = self.changes.clone();
+        end.cut = self.cut.clone();
         f.state.borrow_mut().open = Some(end.clone());
         let hooks = f.state.borrow().hooks;
         let r = if hooks {
@@ -1762,8 +1855,8 @@ impl Fake {
         }
     }
 
-    /// Runs hook operation `op` as `me` on a read-only handle; a refusal carries `params.hook`. A
-    /// module that is held refuses the order instead.
+    /// Runs hook operation `op` as `me`, on a handle that writes in phase `after` and only reads in the
+    /// others; a refusal carries `params.hook`. A module that is held refuses the order instead.
     fn run_hook(&self, me: &str, op: &str, params: Value) -> Result<(), String> {
         if self.state.borrow().held {
             return Err(kernel_error(
@@ -1772,9 +1865,17 @@ impl Fake {
                 json!({ "module": "colors", "hook": format!("colors:{op}") }),
             ));
         }
-        let was = std::mem::replace(&mut self.state.borrow_mut().in_hook, true);
+        let was = {
+            let mut s = self.state.borrow_mut();
+            let was = (s.in_hook, s.hook_writes);
+            (s.in_hook, s.hook_writes) = (true, params["phase"] == "after");
+            was
+        };
         let r = crate::run(&self.as_(me), op, &params.to_string());
-        self.state.borrow_mut().in_hook = was;
+        {
+            let mut s = self.state.borrow_mut();
+            (s.in_hook, s.hook_writes) = was;
+        }
         r.map(|_| ())
             .map_err(|e| match serde_json::from_str::<Value>(&e) {
                 Ok(mut v) if v.is_object() => {
@@ -1805,6 +1906,9 @@ impl Fake {
                         "phase": "commit", "on": on, "type": h.ty, "id": id,
                         "end": end, "other": other, "reference": reference,
                     });
+                }
+                if let Some(source) = store.cloned.get(id).filter(|_| on == "create") {
+                    p["clonedFrom"] = json!(source);
                 }
                 match noted.iter_mut().find(|(op, i, _)| *op == h.op && i == id) {
                     Some((_, _, params)) => {
@@ -1852,6 +1956,7 @@ impl Fake {
                 version,
                 content: None,
                 created_by: CARRIER.into(),
+                later: BTreeSet::new(),
             },
         );
         id
@@ -1937,8 +2042,10 @@ impl Fake {
             // a request of a transaction leaves these checks to the end ([`Tx::check`])
             if !self.state.borrow().in_tx {
                 store.check_end(store.txn)?;
+                store.cut.clear();
             }
             store.created.clear();
+            store.cloned.clear();
             store.detached.clear();
             self.state.borrow_mut().store = store;
         }
@@ -1981,7 +2088,7 @@ impl Fake {
     /// The hooks of phase `before` on `on` for `types` of object `id` (all of them for `create`, which
     /// has no id yet, and `delete`, the one named for `attach` and `detach`), before the operation,
     /// before its rights and frozen checks, on the state `s` the call has reached. `op` is the
-    /// operation as hooks see it.
+    /// operation as hooks see it, `source` the source of an object of a clone.
     fn before(
         &self,
         s: &Store,
@@ -1989,6 +2096,7 @@ impl Fake {
         types: &[String],
         id: Option<&str>,
         op: &Value,
+        source: Option<&str>,
     ) -> Result<(), String> {
         if !self.state.borrow().hooks {
             return Ok(());
@@ -1998,13 +2106,110 @@ impl Fake {
             self.state.borrow_mut().open = Some(s.clone());
         }
         for h in hooks {
-            let params = json!({
-                "phase": "before", "on": on, "type": h.ty, "id": id,
-                "textType": null, "deleted": false, "op": op,
-            });
+            let params = typed_params("before", on, &h, id, op, source);
             self.run_hook(&self.me, &h.op, params)?;
         }
         Ok(())
+    }
+
+    /// The hooks of phase `after` on `create` for `types` of object `id`: they write into the order, and
+    /// the call goes on with what they left.
+    fn after(
+        &self,
+        s: &mut Store,
+        types: &[String],
+        id: &str,
+        op: &Value,
+        source: Option<&str>,
+    ) -> Result<(), String> {
+        if !self.state.borrow().hooks {
+            return Ok(());
+        }
+        for h in hooks_for("create", "after", types, None) {
+            self.state.borrow_mut().open = Some(s.clone());
+            let params = typed_params("after", "create", &h, Some(id), op, source);
+            self.run_hook(&self.me, &h.op, params)?;
+            let st = self.state.borrow();
+            *s = match (&st.open, &st.aborted) {
+                (Some(open), None) => open.clone(),
+                (_, e) => return Err(e.clone().expect("the error of the hook's order")),
+            };
+        }
+        Ok(())
+    }
+
+    /// The objects a clone of `src` makes, the object itself first, and what the answer reports of it (the
+    /// kernel's `clone_plan`). `room`: the room the operation names.
+    fn clone_plan(
+        &self,
+        s: &Store,
+        src: &str,
+        room: Option<String>,
+    ) -> Result<(Vec<(String, Obj)>, Value), String> {
+        let rights = self.rights();
+        let no_clone = |params: Value| kernel_error("object.no_clone", 409, params);
+        let unknown = || kernel_error("object.not_found", 404, json!({ "id": src }));
+        let source = s.objects.get(src).ok_or_else(unknown)?;
+        if source.is(MODULE_CONFIG) || source.is("base:PersonSettings") {
+            return Err(no_clone(json!({ "id": src, "type": source.ty })));
+        }
+        let whole = s.wholes(src).first().cloned();
+        let lies = match (&whole, &room) {
+            (Some(_), Some(_)) => {
+                return Err(kernel_error(
+                    "clone.room_at_part",
+                    400,
+                    json!({ "id": src }),
+                ));
+            }
+            (Some(w), None) => s.objects[w].room.clone(),
+            (None, r) => r.clone().unwrap_or_default(),
+        };
+        let parts = s
+            .objects
+            .keys()
+            .filter(|p| s.wholes(p).contains(&src.into()));
+        let (mut out, mut unreadable) = (Vec::new(), 0);
+        for id in std::iter::once(src).chain(parts.map(String::as_str)) {
+            let o = &s.objects[id];
+            // a type comes along only with all of its parts
+            let reads = |t: &String| {
+                s.can_as(&rights, "read", id, t)
+                    && (!is_a(t, "colors:Scheme") || may(&rights, "read", "colors:Scheme", &o.room))
+            };
+            let (keep, leave): (Vec<String>, Vec<String>) = o.types().into_iter().partition(reads);
+            unreadable += leave.len();
+            if keep.is_empty() {
+                if id == src {
+                    return Err(no_clone(json!({ "id": src })));
+                }
+                continue;
+            }
+            let mut copy = o.clone();
+            leave.iter().for_each(|t| copy.drop_type(t));
+            // unique per room
+            copy.attrs.remove("key");
+            // the module's references are marked `@noClone` or lead from a part to its whole
+            copy.links = BTreeMap::new();
+            if id == src {
+                copy.links.insert(CLONED_FROM.into(), vec![src.into()]);
+            }
+            if !copy.is("colors:Logo") {
+                copy.content = None;
+            }
+            (copy.room, copy.frozen, copy.version) = (lies.clone(), false, s.txn);
+            copy.created_by = self.me.clone();
+            copy.later.clear();
+            out.push((id.to_string(), copy));
+        }
+        if let Some(w) = whole {
+            out[0].1.links.insert("colors:Logo.scheme".into(), vec![w]);
+        }
+        let report = json!({
+            "from": src, "parts": out.len() - 1,
+            "omitted": { "unreadable": unreadable, "deletedLinks": [], "noClone": [] },
+        });
+        Ok((out, report))
     }
 
     fn apply(&self, ops: &[Value]) -> Result<Value, String> {
@@ -2025,6 +2230,7 @@ impl Fake {
         let mut written: Vec<String> = Vec::new();
         let mut local: BTreeMap<String, String> = BTreeMap::new();
         let mut freeze = Vec::new();
+        let mut cloned = Map::new();
         let resolve = |local: &BTreeMap<String, String>, v: &Value| -> String {
             let x = v.as_str().unwrap_or_default();
             local.get(x).cloned().unwrap_or_else(|| x.to_string())
@@ -2078,7 +2284,7 @@ impl Fake {
                         return Err(kernel_error("order.no_types", 400, json!({})));
                     };
                     let named: Vec<String> = types.keys().cloned().collect();
-                    self.before(&s, "create", &named, None, op)?;
+                    self.before(&s, "create", &named, None, op, None)?;
                     if types.keys().any(|ty| !may(&rights, "create", ty, &room)) {
                         // a caller who cannot read the room gets the answer for an unknown one (the
                         // kernel's `at_room`, from 0.13.0-alpha.2 on)
@@ -2101,6 +2307,7 @@ impl Fake {
                         version: txn,
                         content: None,
                         created_by: self.me.clone(),
+                        later: BTreeSet::new(),
                     };
                     for (ty, attrs) in &types {
                         o.set(ty, write_values(ty, ty, attrs)?);
@@ -2113,7 +2320,75 @@ impl Fake {
                     s.created.insert(id.clone());
                     s.one_config()?;
                     written.push(id.clone());
-                    local.insert(op["ref"].as_str().unwrap_or_default().into(), id);
+                    local.insert(op["ref"].as_str().unwrap_or_default().into(), id.clone());
+                    self.after(&mut s, &named, &id, op, None)?;
+                }
+                "clone" => {
+                    let name = op["ref"].as_str().unwrap_or_default().to_string();
+                    if name == "cloned" {
+                        return Err(kernel_error("order.bad_local", 400, json!({ "ref": name })));
+                    }
+                    let room = op["room"].as_str();
+                    let room = room.map(|_| room_id(&resolve(&local, &op["room"])));
+                    let src = resolve(&local, &op["id"]);
+                    let named = room.is_some();
+                    let (steps, report) = self.clone_plan(&s, &src, room)?;
+                    let mut root: Option<String> = None;
+                    for (from, mut o) in steps {
+                        let types = o.types();
+                        let given = op["types"].as_object().filter(|_| root.is_none());
+                        for (ty, values) in given.into_iter().flatten() {
+                            if !types.contains(ty) {
+                                let params = json!({ "type": ty });
+                                return Err(kernel_error("clone.unknown_type", 400, params));
+                            }
+                            // `null` empties a required value too: the end state is checked
+                            let mut set = values.clone();
+                            if let Some(set) = set.as_object_mut() {
+                                set.retain(|_, v| !v.is_null());
+                            }
+                            let nulls = values.as_object().into_iter().flatten();
+                            let nulls = nulls.filter(|(_, v)| v.is_null());
+                            o.set(ty, nulls.map(|(k, _)| (k.clone(), None)).collect());
+                            o.set(ty, write_values(ty, ty, &set)?);
+                        }
+                        let mut seen = json!({
+                            "op": "create", "room": o.room, "types": types_with_values(&o),
+                        });
+                        if root.is_none() {
+                            seen["ref"] = json!(name);
+                        }
+                        self.before(&s, "create", &types, None, &seen, Some(&from))?;
+                        let part = o.is("colors:Scheme").then(|| "colors:Scheme".to_string());
+                        let mut needed = types.iter().chain(&part);
+                        if needed.any(|ty| !may(&rights, "create", ty, &o.room)) {
+                            if named && !names_rooms(&rights) {
+                                let params = json!({ "room": o.room });
+                                return Err(kernel_error("room.unknown", 404, params));
+                            }
+                            return Err(denied("create", &o.room));
+                        }
+                        let id = s.new_id();
+                        match &root {
+                            Some(whole) => {
+                                let whole = vec![whole.clone()];
+                                o.links.insert("colors:Logo.scheme".into(), whole);
+                            }
+                            None => {
+                                local.insert(name.clone(), id.clone());
+                                root = Some(id.clone());
+                            }
+                        }
+                        s.events
+                            .push((id.clone(), "create".into(), types.clone(), None));
+                        s.note(&id, types.clone(), "create", &self.me);
+                        s.objects.insert(id.clone(), o);
+                        s.created.insert(id.clone());
+                        s.cloned.insert(id.clone(), from.clone());
+                        written.push(id.clone());
+                        self.after(&mut s, &types, &id, &seen, Some(&from))?;
+                    }
+                    cloned.insert(name, report);
                 }
                 "attach" => {
                     let id = resolve(&local, &op["id"]);
@@ -2122,7 +2397,8 @@ impl Fake {
                     // for an id that names nothing
                     let seen =
                         json!({ "op": "attach", "id": op["id"], "types": { &ty: op["values"] } });
-                    self.before(&s, "create", std::slice::from_ref(&ty), Some(&id), &seen)?;
+                    let attached = std::slice::from_ref(&ty);
+                    self.before(&s, "create", attached, Some(&id), &seen, None)?;
                     let o = s.objects.get(&id).ok_or_else(|| not_found(&id))?;
                     let refuse = |error: &str, status: u16| {
                         Err(kernel_error(error, status, json!({ "type": ty, "id": id })))
@@ -2147,6 +2423,7 @@ impl Fake {
                     }
                     let values = write_values(&ty, &ty, &op["values"])?;
                     let o = s.objects.get_mut(&id).expect("object");
+                    o.later.insert(ty.clone());
                     o.also.insert(ty.clone(), Map::new());
                     o.set(&ty, values);
                     o.version = txn;
@@ -2157,13 +2434,17 @@ impl Fake {
                     c.attached.insert(ty.clone());
                     s.part_changed(&s.wholes(&id), &self.me);
                     // the attached type alone, as the kernel's create event of an attach
-                    s.events.push((id.clone(), "create".into(), vec![ty], None));
-                    written.push(id);
+                    let types = vec![ty];
+                    s.events
+                        .push((id.clone(), "create".into(), types.clone(), None));
+                    written.push(id.clone());
+                    self.after(&mut s, &types, &id, &seen, None)?;
                 }
                 "detach" => {
                     let id = resolve(&local, &op["id"]);
                     let ty = op["type"].as_str().unwrap_or_default().to_string();
-                    self.before(&s, "delete", std::slice::from_ref(&ty), Some(&id), op)?;
+                    let detached = std::slice::from_ref(&ty);
+                    self.before(&s, "delete", detached, Some(&id), op, None)?;
                     let types = s.objects.get(&id).ok_or_else(|| not_found(&id))?.types();
                     if !types.contains(&ty) {
                         let params = json!({ "type": ty, "id": id });
@@ -2190,6 +2471,10 @@ impl Fake {
                 }
                 "link" => {
                     let name = op["reference"].as_str().unwrap_or_default();
+                    if name == CLONED_FROM {
+                        let params = json!({ "reference": name });
+                        return Err(kernel_error("reference.kernel_managed", 400, params));
+                    }
                     let Some((_, holder, target, ..)) =
                         REFERENCES.iter().find(|r| r.0 == name).copied()
                     else {
@@ -2265,6 +2550,20 @@ impl Fake {
                     };
                     let o = s.objects.get(&id).ok_or_else(|| not_found(&id))?;
                     let from_types = o.types();
+                    if op["end"] == "clonedFrom" {
+                        // the holder is any object: `write` on one of its types
+                        if !s.can(&rights, "write", &id) {
+                            return Err(denied("write", &id));
+                        }
+                        if !s.frozen(&id, lifecycle)? {
+                            let o = s.objects.get_mut(&id).expect("object");
+                            o.links.remove(CLONED_FROM);
+                            o.version = txn;
+                            s.cut.retain(|(h, name, _)| *h != id || name != CLONED_FROM);
+                            s.note(&id, from_types, "unlink", &self.me);
+                        }
+                        continue;
+                    }
                     let (name, holder, .., target_end) = REFERENCES
                         .iter()
                         .find(|r| match (op["reference"].as_str(), op["end"].as_str()) {
@@ -2288,7 +2587,18 @@ impl Fake {
                         .get(name)
                         .and_then(|ts| ts.iter().position(|t| *t == to));
                     let Some(at) = at else {
-                        return Err(kernel_error("reference.not_found", 404, json!({})));
+                        // a target the order deleted before: only the holder lets go of it
+                        let named = (id.clone(), name.to_string(), to);
+                        let Some(cut) = s.cut.iter().position(|c| *c == named) else {
+                            return Err(kernel_error("reference.not_found", 404, json!({})));
+                        };
+                        if !s.frozen(&id, lifecycle)? {
+                            let at_from = Some((end.to_string(), named.2, name.into()));
+                            s.cut.remove(cut);
+                            s.note(&id, from_types.clone(), "unlink", &self.me);
+                            s.events.push((id, "unlink".into(), from_types, at_from));
+                        }
+                        continue;
                     };
                     if s.frozen(&id, lifecycle)? {
                         continue;
@@ -2319,7 +2629,9 @@ impl Fake {
                     if touched.is_empty() {
                         touched.push(&types[0]);
                     }
-                    if touched.iter().any(|ty| !may(&rights, "write", ty, &room)) {
+                    // an object the order created needs no `write`
+                    let new = s.created.contains(&id);
+                    if !new && touched.iter().any(|ty| !may(&rights, "write", ty, &room)) {
                         return Err(denied("write", &id));
                     }
                     if s.frozen(&id, lifecycle)? {
@@ -2362,9 +2674,8 @@ impl Fake {
                     let id = resolve(&local, &op["id"]);
                     let o = s.objects.get(&id).ok_or_else(|| not_found(&id))?;
                     let types = o.types();
-                    self.before(&s, "delete", &types, Some(&id), op)?;
-                    // on each explicit type
-                    if types.iter().any(|t| !s.can_as(&rights, "delete", &id, t)) {
+                    self.before(&s, "delete", &types, Some(&id), op, None)?;
+                    if !s.may_delete(&rights, &id) {
                         return Err(hidden(&s, "delete", &id));
                     }
                     // a frozen object may go, a part of a frozen whole only with its whole
@@ -2377,14 +2688,32 @@ impl Fake {
                     }
                     s.note(&id, types, "delete", &self.me);
                     s.part_changed(&s.wholes(&id), &self.me);
-                    s.objects.remove(&id);
+                    // parts go with their whole, without hooks of their own
+                    let mut gone = vec![id];
+                    let mut next = 0;
+                    while let Some(whole) = gone.get(next).cloned() {
+                        next += 1;
+                        let parts = s.objects.keys().filter(|p| s.wholes(p).contains(&whole));
+                        let parts: Vec<String> =
+                            parts.filter(|p| !gone.contains(p)).cloned().collect();
+                        for part in &parts {
+                            let types = s.objects[part].types();
+                            s.note(part, types, "delete", &self.me);
+                        }
+                        gone.extend(parts);
+                    }
+                    s.objects.retain(|id, _| !gone.contains(id));
                     // the objects that pointed to it get a version
-                    for o in s.objects.values_mut() {
-                        for ts in o.links.values_mut() {
-                            let n = ts.len();
-                            ts.retain(|t| *t != id);
-                            if ts.len() < n && !o.frozen {
+                    for (holder, o) in &mut s.objects {
+                        for (name, ts) in &mut o.links {
+                            let (cut, left) = ts.drain(..).partition(|t| gone.contains(t));
+                            let cut: Vec<String> = cut;
+                            *ts = left;
+                            if !cut.is_empty() && !o.frozen {
                                 o.version = txn;
+                            }
+                            for target in cut {
+                                s.cut.push((holder.clone(), name.clone(), target));
                             }
                         }
                     }
@@ -2446,8 +2775,50 @@ impl Fake {
         self.state.borrow_mut().open = Some(s);
         let mut out: Map<String, Value> = local.into_iter().map(|(k, v)| (k, json!(v))).collect();
         out.insert("conflicts".into(), json!(conflicts));
+        if !cloned.is_empty() {
+            out.insert("cloned".into(), Value::Object(cloned));
+        }
         Ok(Value::Object(out))
     }
+}
+
+/// The parameters of a hook on `create` or `delete` in phase `before` or `after`.
+fn typed_params(
+    phase: &str,
+    on: &str,
+    hook: &HookEntry,
+    id: Option<&str>,
+    op: &Value,
+    source: Option<&str>,
+) -> Value {
+    let mut params = json!({
+        "phase": phase, "on": on, "type": hook.ty, "id": id,
+        "textType": null, "deleted": false, "op": op,
+    });
+    if let Some(source) = source {
+        params["clonedFrom"] = json!(source);
+    }
+    params
+}
+
+/// The types of an object with their values, those of the part `colors:Scheme` with each scheme type, as
+/// hooks see an object of a clone in `op.types`.
+fn types_with_values(o: &Obj) -> Value {
+    let above = |k: &String| SCHEME_ATTRIBUTES.contains(&k.as_str());
+    let mut out = Map::new();
+    for ty in o.types() {
+        let mut values = match o.also.get(&ty) {
+            Some(own) => own.clone(),
+            None => o.attrs.clone(),
+        };
+        values.retain(|k, _| !above(k));
+        if is_a(&ty, "colors:Scheme") {
+            let scheme = o.attrs.iter().filter(|(k, _)| above(k));
+            values.extend(scheme.map(|(k, v)| (k.clone(), v.clone())));
+        }
+        out.insert(ty, Value::Object(values));
+    }
+    Value::Object(out)
 }
 
 /// A condition of the form `<attr> = <value>` (`true`, `false`, a number or `'text'`); empty
@@ -2613,7 +2984,7 @@ impl Host for Fake {
             let e = kernel_error("module.read_only", 400, json!({ "reason": "data source" }));
             return Err(self.abort(e));
         }
-        if self.state.borrow().in_hook {
+        if self.state.borrow().in_hook && !self.state.borrow().hook_writes {
             let e = kernel_error("module.read_only", 400, json!({ "reason": "hook" }));
             return Err(self.abort(e));
         }
@@ -2695,11 +3066,8 @@ impl Host for Fake {
         let s = self.state.borrow();
         let store = s.open.as_ref().unwrap_or(&s.store);
         if art == "delete" {
-            // on each explicit type, as a delete needs it; it does not ask for `read`
-            return Ok(store.objects.get(id).is_some_and(|o| {
-                let mut types = o.types().into_iter();
-                types.all(|t| store.can_as(&rights, "delete", id, &t))
-            }));
+            // as a delete needs it; it does not ask for `read`
+            return Ok(store.may_delete(&rights, id));
         }
         // `history`, like `read`, on a type of the object in its room; nothing for an object the
         // identity cannot read

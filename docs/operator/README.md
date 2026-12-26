@@ -11,7 +11,8 @@ operations `check`, `preview` and `clone`, since 0.10.0 `resolve`, since 0.11.0 
 `validate`, which checks schemes and logos when they are saved, since 0.12.0 the hook
 `checkChoice`, which checks the schemes a configuration names, since 0.13.0 also the scheme a person
 chooses, since 0.14.0 `validate` also keeps the kind of a scheme, and since 0.15.0 `validate` for every scheme and
-`checkChoice` for the module's own configuration look at `colorScheme` once more when a transaction ends; the content of the pages follows (see the [status](../../README.md)). `validate` checks what an order
+`checkChoice` for the module's own configuration look at `colorScheme` once more when a transaction ends, and since
+0.16.0 the hook `nameCopy`, which gives a clone its key; the content of the pages follows (see the [status](../../README.md)). `validate` checks what an order
 writes, not what is stored already: schemes and logos saved before 0.11.0 are checked the next time
 they are changed. Each check by `validate` takes the module's system account once
 (`impersonate`), so the audit trail holds one such line per saved scheme or logo, and two when an order
@@ -26,7 +27,7 @@ have content, the package goes into no image.
 
 | Need | Value |
 |---|---|
-| Kernel | **0.13.0-alpha.2 or later** (`minKernel`); 0.13.0-alpha.2 was tagged but has no images, so use 0.13.0-alpha.3 or later. Older kernels refuse the package with `module.bad_part` and start without the module if it lies in the modules directory ([on an older kernel](#on-an-older-kernel)) |
+| Kernel | **0.13.0-beta.1 or later** (`minKernel`), with the feature `clone` (`kernelFeatures`). The same kernel protects a scheme that is in use from being deleted. Older kernels refuse the package with `module.kernel_too_old`, before 0.13.0-alpha.2 with `module.bad_part`, and start without the module if it lies in the modules directory ([on an older kernel](#on-an-older-kernel)) |
 | Required modules | `base` |
 | Secrets, external services | none |
 | Network access | none |
@@ -207,7 +208,7 @@ answers `colors.builtin_readonly`, for a tenant administrator too. An account wi
 `place` and `remove` (the guardian role `base:admin` holds them) moves the object into another room
 instead, where no scheme has the same key: `{"op": "move", "id": "<id>", "room": "<room>"}`. Moving
 works for a frozen object as well, and it is enough for `setup`. Afterwards the object can be deleted
-there. If it carries `builtin: true`, the module still refuses that. First take the marks off: end its
+there, unless something still names it ([deleting a scheme in use](../developer/operations.md#deleting-a-scheme-in-use)). If it carries `builtin: true`, the module still refuses that. First take the marks off: end its
 `supersedes` link if it has one, before the update or in the same order, and set `builtin` to `false`,
 `edition` to 0 and `family` to the value of `key` in one update. That update is checked like any
 other, so wrong values in a hand-made object have to be put right in the same order; otherwise it is
@@ -221,7 +222,8 @@ An object can carry both scheme types only if it was stored before 0.11.0; the m
 save one since. `check` cannot read it and answers `colors.kernel_answer` with its id in `target`,
 and as the tenant's default it stops `resolve` the same way for everyone. Remedy: detach the type
 that is wrong (`{"op": "detach", "id": "<id>", "type": "colors:SignalScheme"}`), or choose another
-scheme in the configuration and delete the object. With `builtin: true` the module refuses both
+scheme in the configuration and delete the object, which the kernel allows once
+[nothing names it any more](../developer/operations.md#deleting-a-scheme-in-use). With `builtin: true` the module refuses both
 alone; set `builtin` to `false` and detach the type in one order. A frozen object cannot be changed:
 choose another scheme in the configuration, then delete the object (from kernel 0.13.0-alpha.2 on; not
 with `builtin: true`, which the module refuses). While a configuration names the object
@@ -260,19 +262,20 @@ kernel. Saving the settings again does not help; the kernel assigns `base:self` 
 
 ### On an older kernel
 
-The module needs kernel 0.13.0-alpha.2 or later (as images: 0.13.0-alpha.3 or later). What a kernel that is too old does with the package:
+The module needs kernel 0.13.0-beta.1 or later. What a kernel that is too old does with the package:
 
 | Kernel | Installing the package | Package in the modules directory at the start, for example from an image |
 |---|---|---|
+| 0.13.0-alpha.2 to 0.13.0-alpha.4 | refused with `module.kernel_too_old` | the server starts **without the module** |
 | 0.12.2 to 0.13.0-alpha.1 | refused with `module.bad_part` | the server starts **without the module** |
 | before 0.12.2 | not refused for this: it does not know `minKernel` | not left out for this either; the module's code does not fit these kernels, and the start can fail. Do not run the module there |
 
-- **`module.bad_part` means "kernel too old" here.** These kernels read `minKernel` only as
-  `MAJOR.MINOR.PATCH` and cannot read `0.13.0-alpha.2`. Their message asks to install the module again; that does
+- **`module.bad_part` means "kernel too old" here.** The kernels that answer it read `minKernel` only as
+  `MAJOR.MINOR.PATCH` and cannot read `0.13.0-beta.1`. Their message asks to install the module again; that does
   not help. Upgrade the kernel.
 - **The start does not stop, although `colors` is mandatory.** The server leaves the module out, together with
   every module that requires it, and serves all tenants with the others. The log says `module not loaded`
-  with `module.bad_part`, and `GET /v1/modules` lists the module with `"loaded": false` and the error. A server
+  with `module.bad_part` or `module.kernel_too_old`, and `GET /v1/modules` lists the module with `"loaded": false` and the error. A server
   that runs is therefore no proof that the module does: look there after a change of the image or the
   package. Remedy: upgrade the kernel; the next start loads the module and runs [`setup`](#if-setup-fails).
 
@@ -373,6 +376,32 @@ version of `colors` you installed over the one of the image; otherwise the new i
   place. Back up before you go to kernel 0.13: the way back to 0.12 is the backup.
 - **To 0.15.1:** changing the configuration of `colors` takes time by the number of schemes it names, no longer
   by the number of schemes in the tenant. Nothing else changes, and the kernel required stays 0.13.0-alpha.2.
+- **To 0.16.0:** the module needs kernel 0.13.0-beta.1 or later. Upgrade the kernel first, or both in one image
+  ([on an older kernel](#on-an-older-kernel)). The kernel now makes the copy of a scheme
+  ([`clone`](../developer/operations.md#clone)); parameters and generated keys stay as they were. Nothing
+  stored changes, and no rights or profiles do. What changes:
+  - The logo of a base scheme is copied with it. Whoever clones one needs `create` on `colors:Logo` too
+    (`colors:designer` holds it), and a stored logo that breaks the rules stops the copy. The answer has a new field
+    `omitted` when something was left out, such as a hidden logo the caller cannot read.
+  - Whoever may create in `colors` but not read there gets no `key` in the answer unless they gave one.
+  - The source of a new copy stands at the kernel's reference end `clonedFrom`, no longer at `origin`. Copies made
+    before keep `origin`. A client that shows the source reads both; the view shows both.
+  - The end at the source that lists those earlier copies is called `originOf`, no longer `clones`: `clones` is
+    now the kernel's name for the copies it made. Between the two upgrades nothing breaks: 0.15.1 loads on the new
+    kernel with a warning about that name, `GET /v1/objects/{id}/ends/clones` at a scheme goes on listing
+    the copies `colors:clone` made, and the kernel's own end stays hidden behind it until 0.16.0 is installed.
+  - Schemes can also be cloned from the kernel without the module's operation, built-in ones included.
+  - A scheme that is also the logo of another one can no longer be cloned, nor one with a type of
+    another module that the caller reads but may not create
+    ([what cannot be cloned](../developer/operations.md#what-cannot-be-cloned)).
+  - The attempt to delete a built-in scheme is refused as before (`colors.builtin_readonly`), now with a hint for
+    it: how to stop offering the scheme.
+  - With kernel 0.13.0-beta.1, a custom scheme that something still names cannot be deleted: a configuration, a copy,
+    or a person who chose it (`object.referenced`). Until then such a reference simply ended, except the
+    tenant's signal scheme. See [deleting a scheme in use](../developer/operations.md#deleting-a-scheme-in-use).
+  - With the same kernel, `delete` on `*` or on one type the account may read and an object has had since its
+    creation, but no facet and no type for errors, deletes the whole object: a custom scheme that was created with a main type of another
+    module goes with `delete` on that type. Built-in schemes stay.
 - **Higher data format:** the hook lifts custom schemes to the new format (`format`). Frozen built-in schemes are skipped and stay in the format they were created in. The module therefore reads every format from 1 up to its current one, permanently. Only a scheme whose format is newer than the module (for example after going back to an older module release) or below 1 is rejected, with `colors.format`. A format change alone needs no new edition of the built-in schemes.
 - **Changed color rule:** the result field `calc` goes up ([architecture](../architecture.md#determinism)). The release notes name the roles whose visible values change.
 

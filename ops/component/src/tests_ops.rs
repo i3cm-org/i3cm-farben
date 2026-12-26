@@ -6,9 +6,9 @@
 use colors_logic::{BaseScheme, Module, Scheme};
 use serde_json::{Value, json};
 
-use crate::clone::LINK_ORIGIN;
 use crate::fake::{
-    CARRIER, Fake, GUARDIAN, OUTSIDER, PERSON, READER, ROOM_BUILTIN, ROOM_CUSTOM, ROOM_OTHER, Right,
+    CARRIER, CLONED_FROM, Fake, GUARDIAN, OUTSIDER, PERSON, READER, ROOM_BUILTIN, ROOM_CUSTOM,
+    ROOM_OTHER, Right,
 };
 use crate::setup::{self, LINK_COLOR_SCHEME};
 
@@ -573,8 +573,8 @@ fn clone(f: &Fake, who: &str, params: Value) -> Result<Value, Value> {
 }
 
 /// Copies of a base and a signal scheme, twice each with the same title:
-/// `<family>-copy`, then `-copy-2`; `family` equal to the key, `origin` on the source, not built
-/// in, edition 0, no `supersedes`, no logo.
+/// `<family>-copy`, then `-copy-2`; `family` equal to the key, `clonedFrom` on the source, not built
+/// in, edition 0, no `origin`, no `supersedes`, no logo where the source has none.
 #[test]
 fn clone_copies_with_running_numbers() {
     let f = tenant();
@@ -596,8 +596,8 @@ fn clone_copies_with_running_numbers() {
             assert_eq!(o.attrs["title"], "Ours");
             assert_eq!(o.attrs["builtin"], false);
             assert_eq!(o.attrs["edition"], 0);
-            assert_eq!(o.links.get(LINK_ORIGIN), Some(&vec![source.clone()]));
-            assert_eq!(o.links.len(), 1, "only origin");
+            assert_eq!(o.links.get(CLONED_FROM), Some(&vec![source.clone()]));
+            assert_eq!(o.links.len(), 1, "only clonedFrom");
             // all notated values of the source
             let src = f.store().objects[&source].clone();
             for (k, v) in &src.attrs {
@@ -671,7 +671,7 @@ fn clone_of_a_custom_scheme() {
     let out = clone(&f, PERSON, json!({ "source": own, "title": "Again" })).unwrap();
     assert_eq!(out["key"], "own-copy-2");
     let copy = out["id"].as_str().unwrap();
-    assert_eq!(f.store().objects[copy].links[LINK_ORIGIN], vec![own]);
+    assert_eq!(f.store().objects[copy].links[CLONED_FROM], vec![own]);
 }
 
 /// Only as the caller: a reader may not create in `colors`, an outsider cannot read the source;
@@ -1072,10 +1072,11 @@ fn clone_of_a_long_family_needs_a_key() {
     assert_eq!(e["params"]["field"], "title");
 }
 
-/// `clone` creates in the room named `colors`, without asking `rooms()`, and renumbers through the
-/// part `colors:Scheme`, which the fake accepts only for attributes that type declares.
+/// `clone` is one order of two operations: the clone into the room named `colors`, without asking
+/// `rooms()`, and the title at the part `colors:Scheme`, which the fake accepts only for attributes that
+/// type declares. The key is the hook's.
 #[test]
-fn clone_names_the_room_and_renumbers_through_the_scheme_part() {
+fn clone_names_the_room_and_writes_through_the_scheme_part() {
     let f = tenant();
     let source = id(&f, ROOM_BUILTIN, "standard-1");
     clone(&f, PERSON, json!({ "source": source, "title": "One" })).unwrap();
@@ -1088,11 +1089,14 @@ fn clone_names_the_room_and_renumbers_through_the_scheme_part() {
         .filter(|c| c.function == "order")
         .map(|c| c.arg.as_str())
         .collect();
-    assert!(orders.iter().any(|o| o.contains("\"room\":\"colors\"")));
-    assert!(
-        orders
-            .iter()
-            .any(|o| o.contains("\"op\":\"update\"") && o.contains("\"colors:Scheme\""))
+    assert_eq!(orders.len(), 2, "one for each copy");
+    let ops: Value = serde_json::from_str(orders[1]).unwrap();
+    assert_eq!(
+        ops,
+        json!([
+            { "op": "clone", "id": source, "ref": "copy", "room": "colors" },
+            { "op": "update", "id": "copy", "types": { "colors:Scheme": { "title": "Two" } } },
+        ])
     );
     // the fake refuses an update of a type the object does not carry, as the kernel does
     let copy = out["id"].as_str().unwrap();

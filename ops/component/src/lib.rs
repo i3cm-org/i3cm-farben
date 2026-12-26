@@ -10,7 +10,8 @@
 //! Built so far: the data source [`resolve`](resolve::resolve), which reads the person's settings
 //! and named schemes as the caller and the tenant's choice as the module's carrier; the data sources
 //! [`check`](check::check) and [`preview`](check::preview) and the operation [`clone`](clone::clone),
-//! all three only as the caller; the hook [`validate`](validate::validate) on schemes and logos;
+//! all three only as the caller; the hook [`nameCopy`](clone::name_copy) on the copies a clone makes;
+//! the hook [`validate`](validate::validate) on schemes and logos;
 //! the hook [`checkChoice`](choice::check_choice) on configurations and persons' choices;
 //! and the lifecycle hook [`setup`](setup::setup). Parameters that are not JSON count as none; an
 //! unknown operation gives `colors.unknown_operation`.
@@ -32,6 +33,8 @@ mod tests;
 #[cfg(test)]
 mod tests_choice;
 #[cfg(test)]
+mod tests_clone;
+#[cfg(test)]
 mod tests_ops;
 #[cfg(test)]
 mod tests_resolve;
@@ -47,11 +50,12 @@ use crate::host::Host;
 
 /// Every operation `run` dispatches; equal to the operations of `i3cm/module.ts` (a test compares
 /// them).
-pub const OPERATIONS: [&str; 7] = [
+pub const OPERATIONS: [&str; 8] = [
     "resolve",
     "check",
     "preview",
     "clone",
+    "nameCopy",
     "validate",
     "checkChoice",
     "setup",
@@ -74,6 +78,7 @@ pub fn run<H: Host>(conn: &H, op: &str, params: &str) -> Result<String, String> 
         "check" => check::check(conn, &params),
         "preview" => check::preview(conn, &params),
         "clone" => clone::clone(conn, &params),
+        "nameCopy" => clone::name_copy(conn, &params),
         "validate" => validate::validate(conn, &params),
         "checkChoice" => choice::check_choice(conn, &params),
         "setup" => setup::setup(conn, &params, &package()),

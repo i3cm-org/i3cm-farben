@@ -581,7 +581,8 @@ fn a_change_of_the_configuration_costs_the_same_with_many_schemes() {
     assert!(queries <= 5 && objects <= 17, "{queries} {objects}");
 }
 
-/// A default that ended (its scheme deleted) has to be chosen again with the next change.
+/// The kernel keeps a scheme the configuration names. A default that ended under an earlier kernel (its
+/// scheme deleted) has to be chosen again with the next change.
 #[test]
 fn an_ended_default_is_asked_for_with_the_next_change() {
     let f = tenant();
@@ -593,7 +594,15 @@ fn an_ended_default_is_asked_for_with_the_next_change() {
         link(LINK_COLOR_SCHEME, &c, &own)
     ]);
     passes(&f, ADMIN, ops);
-    passes(&f, PERSON, json!([{ "op": "delete", "id": own }]));
+    let delete = json!([{ "op": "delete", "id": own }]);
+    let e = order(&f, PERSON, delete).unwrap_err();
+    assert_eq!(e["error_id"], "object.referenced", "{e}");
+    {
+        let mut s = f.state.borrow_mut();
+        s.store.objects.remove(&own);
+        let c = s.store.objects.get_mut(&c).unwrap();
+        c.links.remove(LINK_COLOR_SCHEME);
+    }
     let contrast = builtin(&f, "contrast-1");
     let off = unlink(&c, "contrastScheme", &contrast);
     refused(&f, ADMIN, json!([off]), "colorScheme", None);
@@ -1773,12 +1782,47 @@ fn a_choice_is_checked_on_the_end_state() {
             "reference": LINK_CHOSEN, "count": 2, "min": 0, "max": 1,
         }])
     );
-    // a scheme deleted in the same order is no choice at the end
+    // a scheme deleted in the same order is no choice at the end: the hook, which refuses this one as
+    // long as it is there, passes, and the kernel refuses the delete unless the link is ended too
     let own = copy(&f, "vivid", "own", ROOM_CUSTOM);
     let mine = settings(&f, PERSON);
-    let ops = json!([link(LINK_CHOSEN, &mine, &own), { "op": "delete", "id": own }]);
-    passes(&f, PERSON, ops);
+    let (choice, delete) = (
+        link(LINK_CHOSEN, &mine, &own),
+        json!({ "op": "delete", "id": own }),
+    );
+    let e = order(&f, PERSON, json!([choice])).unwrap_err();
+    assert_eq!(e["error_id"], "colors.not_allowed", "{e}");
+    let e = order(&f, PERSON, json!([choice, delete])).unwrap_err();
+    assert_eq!(e["error_id"], "object.referenced", "{e}");
+    assert!(e["params"].get("hook").is_none(), "{e}");
+    let ended = unlink(&mine, "scheme", &own);
+    passes(&f, PERSON, json!([choice, delete, ended]));
     assert_eq!(chosen(&f, &mine), Vec::<String>::new());
+}
+
+/// A scheme the configuration names is replaced and deleted in one order, the delete first or last. A
+/// new default beside the old one does not end the old link.
+#[test]
+fn a_named_scheme_is_replaced_and_deleted_in_one_order() {
+    for first in [true, false] {
+        let f = tenant();
+        let c = config(&f);
+        let own = copy(&f, "vivid", "own", ROOM_CUSTOM);
+        let std1 = builtin(&f, "standard-1");
+        let to_own = [
+            unlink(&c, "colorScheme", &std1),
+            link(LINK_COLOR_SCHEME, &c, &own),
+        ];
+        passes(&f, ADMIN, json!(to_own));
+        let delete = json!({ "op": "delete", "id": own });
+        let new = link(LINK_COLOR_SCHEME, &c, &std1);
+        let e = order(&f, ADMIN, json!([delete, new])).unwrap_err();
+        assert_eq!(e["error_id"], "object.referenced", "{e}");
+        let mut ops = vec![unlink(&c, "colorScheme", &own), new];
+        ops.insert(if first { 0 } else { 2 }, delete);
+        passes(&f, ADMIN, json!(ops));
+        assert!(!f.store().objects.contains_key(&own));
+    }
 }
 
 /// The settings are read as the person, whose room the system account does not reach, and the

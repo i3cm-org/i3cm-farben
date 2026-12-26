@@ -1,4 +1,4 @@
-import { ns, abstractType, hasContent, indexed, searchable, uniqueIn, partOf, inheritsRights, Ref, Int, Decimal, Enum, Text, Struct } from "@i3cm/lib";
+import { ns, abstractType, hasContent, indexed, searchable, uniqueIn, noClone, partOf, inheritsRights, Ref, Int, Decimal, Enum, Text, Struct } from "@i3cm/lib";
 import { ModuleConfig, PersonSettings } from "@i3cm/base";
 
 /**
@@ -28,10 +28,11 @@ export abstract class Scheme {
   @indexed builtin!: boolean;
   /** Edition of a built-in scheme, from 1; 0 for custom schemes. */
   edition!: Int;
-  /** The scheme this one was cloned from. */
-  origin?: Ref<Scheme, "clones">;
+  /** The scheme this one was cloned from, for copies made before 0.16.0; later ones carry the kernel's
+   * `clonedFrom`. No longer written. */
+  @noClone origin?: Ref<Scheme, "originOf">;
   /** The previous edition of the same built-in scheme. */
-  supersedes?: Ref<Scheme, "supersededBy", "0..1">;
+  @noClone supersedes?: Ref<Scheme, "supersededBy", "0..1">;
 }
 
 /**
