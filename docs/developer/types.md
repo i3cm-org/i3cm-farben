@@ -399,7 +399,9 @@ object tree and in the file system that agents use. It is declared in `i3cm/aspe
   `key` (`Standard (standard-1)`).
 - A scheme shows `key`, `family`, `title`, `edition`, `builtin` and the `key` of the scheme it was
   cloned from (`clonedFrom`, for copies made before 0.16.0 `origin`; one of the two stays empty); a base scheme
-  also its `length`.
+  also its `length`. The kernel reads these names as the caller sees the object, not for this module: a type of
+  another module on the same scheme that brings an end `origin` or `logo` of its own makes the view answer
+  `path.ambiguous` (400) for that scheme.
 - A base scheme has its logo as a sub node `logo`; the logo node is its file, under its own file
   name.
 

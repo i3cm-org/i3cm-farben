@@ -432,6 +432,8 @@ the identity of the order and needs no right beyond the `create` of the clone.
   `colors.builtin_readonly` (`field: "family"`).
 - **A long family is cut** so that the key keeps to 64 characters; only the operation asks for a key instead.
 - **The room has to be named.** Without `room` the kernel puts a clone into the root room.
+- **Only the two kinds of schemes** get a generated key. The clone of an object of a type that another module derives
+  from one of them is refused unless a later operation of the order sets `key` and `family`.
 
 ### A source that changes meanwhile
 

@@ -5,7 +5,8 @@ import type { ProfileDef, CarrierDef, PageDef, OperationDef, HookDef } from "@i3
  * the version of the package: equal to the version of the Cargo workspace in ops/ and to the tag.
  * `minKernel` names the first kernel with all the module needs: hooks of phase `transaction`, the
  * person's settings in calls from other modules, a new configuration after a deleted one, and the
- * operation `clone` of an order, which `kernelFeatures` names too. Kernels
+ * operation `clone` of an order, which `kernelFeatures` names too. The protection of a scheme by the
+ * references to it comes with this kernel as well; the module runs without it, so it is not named. Kernels
  * from 0.12.2 to 0.13.0-alpha.1 cannot read a pre-release here and refuse the package with
  * `module.bad_part`. */
 export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.16.0", minKernel: "0.13.0-beta.1", kernelFeatures: ["clone"] };

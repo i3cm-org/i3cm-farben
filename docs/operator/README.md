@@ -27,7 +27,7 @@ have content, the package goes into no image.
 
 | Need | Value |
 |---|---|
-| Kernel | **0.13.0-beta.1 or later** (`minKernel`), with the feature `clone` (`kernelFeatures`). Older kernels refuse the package with `module.kernel_too_old`, before 0.13.0-alpha.2 with `module.bad_part`, and start without the module if it lies in the modules directory ([on an older kernel](#on-an-older-kernel)) |
+| Kernel | **0.13.0-beta.1 or later** (`minKernel`), with the feature `clone` (`kernelFeatures`). The same kernel protects a scheme that is in use from being deleted. Older kernels refuse the package with `module.kernel_too_old`, before 0.13.0-alpha.2 with `module.bad_part`, and start without the module if it lies in the modules directory ([on an older kernel](#on-an-older-kernel)) |
 | Required modules | `base` |
 | Secrets, external services | none |
 | Network access | none |
