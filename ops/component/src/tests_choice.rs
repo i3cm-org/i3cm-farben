@@ -1783,7 +1783,7 @@ fn a_choice_is_checked_on_the_end_state() {
         }])
     );
     // a scheme deleted in the same order is no choice at the end: the hook, which refuses this one as
-    // long as it is there, passes, and the kernel refuses the delete unless the link is ended too
+    // long as it is there, passes, and the link has ended with the scheme
     let own = copy(&f, "vivid", "own", ROOM_CUSTOM);
     let mine = settings(&f, PERSON);
     let (choice, delete) = (
@@ -1792,12 +1792,45 @@ fn a_choice_is_checked_on_the_end_state() {
     );
     let e = order(&f, PERSON, json!([choice])).unwrap_err();
     assert_eq!(e["error_id"], "colors.not_allowed", "{e}");
-    let e = order(&f, PERSON, json!([choice, delete])).unwrap_err();
-    assert_eq!(e["error_id"], "object.referenced", "{e}");
-    assert!(e["params"].get("hook").is_none(), "{e}");
-    let ended = unlink(&mine, "scheme", &own);
-    passes(&f, PERSON, json!([choice, delete, ended]));
+    passes(&f, PERSON, json!([choice, delete]));
     assert_eq!(chosen(&f, &mine), Vec::<String>::new());
+}
+
+/// The choice of a person does not keep a scheme from being deleted by someone who cannot read their
+/// settings: it ends with the scheme, the mode stays, and the default applies again.
+#[test]
+fn a_choice_ends_with_its_scheme() {
+    let f = tenant();
+    let own = copy(&f, "vivid", "own", ROOM_CUSTOM);
+    let c = config(&f);
+    passes(&f, ADMIN, json!([link(LINK_ALLOWED, &c, &own)]));
+    let s = settings(&f, READER);
+    let mode =
+        json!({ "op": "update", "id": s, "types": { "colors:Settings": { "mode": "dark" } } });
+    passes(&f, READER, json!([mode, link(LINK_CHOSEN, &s, &own)]));
+    let delete = json!({ "op": "delete", "id": own });
+    // the configuration still protects it, and is the only one named
+    let e = order(&f, ADMIN, json!([delete])).unwrap_err();
+    assert_eq!(e["error_id"], "object.referenced", "{e}");
+    let blocker =
+        json!({ "object": c, "type": "colors:Config", "field": "allowed", "target": own });
+    assert_eq!(e["params"]["blockers"], json!([blocker]));
+    assert_eq!(chosen(&f, &s), [own.as_str()]);
+    passes(&f, ADMIN, json!([unlink(&c, "allowed", &own)]));
+    let before = f.store().objects[&s].version;
+    quiet(&f);
+    passes(&f, PERSON, json!([delete]));
+    // no hook ran on the settings
+    let calls = f.state.borrow().hook_calls.clone();
+    assert!(!calls.iter().any(|c| c.arg == s), "{calls:?}");
+    let store = f.store();
+    assert!(!store.objects.contains_key(&own) && store.objects[&s].version > before);
+    assert_eq!(store.objects[&s].attrs["mode"], "dark");
+    assert_eq!(chosen(&f, &s), Vec::<String>::new());
+    let seen = f.as_(READER);
+    let r = crate::run(&seen, "resolve", "{}").unwrap();
+    let r: Value = serde_json::from_str(&r).unwrap();
+    assert_eq!(r["base"]["key"], "standard-1", "{r}");
 }
 
 /// A scheme the configuration names is replaced and deleted in one order, the delete first or last. A

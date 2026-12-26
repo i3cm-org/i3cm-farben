@@ -1,4 +1,4 @@
-import { ns, abstractType, hasContent, indexed, searchable, uniqueIn, noClone, partOf, inheritsRights, Ref, Int, Decimal, Enum, Text, Struct } from "@i3cm/lib";
+import { ns, abstractType, hasContent, indexed, searchable, uniqueIn, noClone, weak, partOf, inheritsRights, Ref, Int, Decimal, Enum, Text, Struct } from "@i3cm/lib";
 import { ModuleConfig, PersonSettings } from "@i3cm/base";
 
 /**
@@ -118,8 +118,9 @@ export class Config extends ModuleConfig {
 /** A person's choice, in the person's own room (`PUT /v1/settings/colors`). */
 @ns("colors")
 export class Settings extends PersonSettings {
-  /** The default scheme of the tenant or one of the allowed alternatives. */
-  scheme?: Ref<BaseScheme, "chosenBy">;
+  /** The default scheme of the tenant or one of the allowed alternatives. The choice does not keep the
+   * scheme from being deleted: it ends with it. */
+  @weak scheme?: Ref<BaseScheme, "chosenBy">;
   /** Absent means "system": follow the device. */
   mode?: Enum<"system" | "light" | "dark">;
   /** Absent means false. */

@@ -933,8 +933,9 @@ In the first row the configuration may be that of any module.
   no base scheme the system account can read.
 - **Deleting a scheme an open transaction has linked** is refused with `object.referenced` (before kernel
   0.13.0-beta.1 `lock.held`). The entry carries the id of the `transaction`, if the caller may read what holds the
-  link; for the choice of a person there is only `more_hidden`, usually with `hidden_settings`. It is possible again when the transaction ended
-  without the link or was rolled back.
+  link. It is possible again when the transaction ended
+  without the link or was rolled back. The choice of a person does not count here either, but while an open transaction has
+  written their settings the delete is refused with `lock.held`.
 - **A person's choice** is not checked again: if the tenant withdraws a permission while the choice is
   pending, the choice is stored, and `resolve` does not apply it.
 
@@ -1031,8 +1032,8 @@ with the next step.
 A person's choice may stop to apply: if the chosen scheme is taken out of
 `allowed`, the tenant default applies to that person again
 ([effective choice](../tenant-admin/README.md#effective-choice)). Nothing is rewritten, and the old
-choice stands in the way of no other setting ([`checkChoice`](#the-choice-of-a-person)). It does stand in the
-way of deleting the scheme:
+choice stands in the way of no other setting ([`checkChoice`](#the-choice-of-a-person)), nor of deleting the
+scheme.
 
 ## Deleting a scheme in use
 
@@ -1043,12 +1044,13 @@ scheme these are
 | Reference | Held by | Way out |
 |---|---|---|
 | `colorScheme`, `allowed`, `signal`, `contrastScheme` | the configuration of this module; `colorScheme` that of any module | choose another scheme: end the link to this one and make the new one, in the same order if you like. `allowed`, `contrastScheme` and the `colorScheme` of another module can also just be ended; this module's `colorScheme` and `signal` need a scheme |
-| `scheme` | the settings of a person who chose it, whether the choice applies or not | the person chooses something else or ends the choice; nobody else can write their settings |
 | `clonedFrom`, for copies made before 0.16.0 `origin` | each copy of the scheme | end the link at the copy (`{"op": "unlink", "id": "<copy>", "end": "clonedFrom"}`, needs `write` on it), or delete the copy in the same order |
 
-- **The answer** lists the references in `params.blockers` (`object`, `type`, `field`, `target`), as far as the caller
-  may read their holders. `more_hidden` says that there are others, `hidden_settings` that persons are
-  among them: nobody but the person reads their settings, a tenant administrator neither.
+- **The choice of a person does not count.** The reference `scheme` in `colors:Settings` is `@weak`: when the scheme
+  is deleted, the choice ends in the same order, whoever deletes it, and the default applies to the person again.
+  `mode` and `highContrast` stay. The settings get a version; no hook runs on them, and neither the refusal nor the
+  delete tells the caller that somebody had chosen the scheme.- **The answer** lists the references in `params.blockers` (`object`, `type`, `field`, `target`), as far as the caller
+  may read their holders. `more_hidden` says that there are others.
   `GET /v1/objects/{id}/blockers` gives the same list without a delete, to an account that may delete the
   scheme; so does the delete with `dry_run`. The first runs no hooks of a module: for a built-in scheme it
   can answer an empty list although the delete is always refused. The dry run says so.

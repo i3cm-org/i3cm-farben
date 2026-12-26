@@ -73,9 +73,10 @@
 //!   deleting or unlinking the logo gives its scheme a new version, unless it is frozen, and the kind
 //!   `part`. Hooks of other phases do not run on the scheme for it. Write locks are not modelled.
 //! - **Deleting an object** something else still names is refused at the end of the order or transaction, after
-//!   the hooks of phase `commit`, with `object.referenced` (kernel 0.13.0-beta.1): every reference counts that is
-//!   held by an object neither frozen nor deleted by then, and not ended in the order, before the `delete` or
-//!   after it. A new link beside it does not end it. Its parts go with it.
+//!   the hooks of phase `commit`, with `object.referenced` (kernel 0.13.0-beta.1): every reference but the
+//!   [`WEAK`] ones counts that is held by an object neither frozen nor deleted by then, and not ended in the order, before the `delete` or
+//!   after it. A new link beside it does not end it. Its parts go with it. A link of a `@weak` reference ends
+//!   with the `delete` (kernel 0.13.0-beta.2), whoever may write its holder and without a hook of its own.
 //!   `blockers` names every holder here, whoever asks. Differences: views and hooks see the links gone from the
 //!   delete on, their holders get a version, and a link pending in another transaction is not seen.
 //! - **Parts inherit rights.** A `colors:Logo` (`@partOf @inheritsRights`) may be read by whoever
@@ -319,6 +320,9 @@ pub const REFERENCES: [Reference; 8] = [
         "colorSchemeOf",
     ),
 ];
+
+/// The references marked `@weak`: they protect no target, and their links end when it is deleted.
+pub const WEAK: [&str; 1] = ["colors:Settings.scheme"];
 
 /// The kernel's reference from a clone to its source (ends `clonedFrom` and `clones`), held by any
 /// object; no order links it, one may end it.
@@ -1621,7 +1625,9 @@ impl Store {
             .iter()
             .filter(live)
             .map(|(holder, name, target)| {
-                let ty = REFERENCES.iter().find(|r| r.0 == name).map_or("*", |r| r.1);
+                // of a clone's link to its source the clone's own type (kernel 0.13.0-beta.2)
+                let own = self.objects.get(holder).map_or("*", |o| o.ty.as_str());
+                let ty = REFERENCES.iter().find(|r| r.0 == name).map_or(own, |r| r.1);
                 let field = name.rsplit(['.', ':']).next();
                 json!({ "object": holder, "type": ty, "field": field, "target": target })
             })
@@ -2712,7 +2718,8 @@ impl Fake {
                             if !cut.is_empty() && !o.frozen {
                                 o.version = txn;
                             }
-                            for target in cut {
+                            for target in cut.into_iter().filter(|_| !WEAK.contains(&name.as_str()))
+                            {
                                 s.cut.push((holder.clone(), name.clone(), target));
                             }
                         }

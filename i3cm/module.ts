@@ -4,12 +4,13 @@ import type { ProfileDef, CarrierDef, PageDef, OperationDef, HookDef } from "@i3
  * component is built against the module world 0.12.0, which kernel 0.12.7 introduced. `version` is
  * the version of the package: equal to the version of the Cargo workspace in ops/ and to the tag.
  * `minKernel` names the first kernel with all the module needs: hooks of phase `transaction`, the
- * person's settings in calls from other modules, a new configuration after a deleted one, and the
- * operation `clone` of an order, which `kernelFeatures` names too. The protection of a scheme by the
+ * person's settings in calls from other modules, a new configuration after a deleted one, the
+ * operation `clone` of an order, and references that end with their target (`@weak`), the last two of
+ * which `kernelFeatures` names too. The protection of a scheme by the other
  * references to it comes with this kernel as well; the module runs without it, so it is not named. Kernels
  * from 0.12.2 to 0.13.0-alpha.1 cannot read a pre-release here and refuse the package with
  * `module.bad_part`. */
-export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.16.0", minKernel: "0.13.0-beta.1", kernelFeatures: ["clone"] };
+export const module = { name: "colors", requires: ["base"], mandatory: true, version: "0.17.0", minKernel: "0.13.0-beta.2", kernelFeatures: ["clone", "weak-references"] };
 
 /** The module's place on the color wheel (see docs/developer/color-rules.md, start numbers). */
 export const color = { start: 22 };

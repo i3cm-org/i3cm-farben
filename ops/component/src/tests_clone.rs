@@ -18,7 +18,7 @@ const PNG: &[u8] = b"\x89PNG\r\n\x1a\n....";
 /// A tenant after `setup`; orders are no longer lifecycle orders.
 fn tenant() -> Fake {
     let f = Fake::tenant(CARRIER);
-    let activate = json!({ "on": "activate", "module": "colors", "version": "0.16.0" });
+    let activate = json!({ "on": "activate", "module": "colors", "version": "0.17.0" });
     f.end(setup::setup(&f, &activate, colors_logic::builtin()))
         .unwrap();
     let mut s = f.state.borrow_mut();
@@ -94,7 +94,7 @@ fn the_manifest_and_the_types_declare_what_a_clone_needs() {
     );
     let manifest = include_str!("../../../i3cm/module.ts");
     assert!(manifest.contains(r#"{ name: "nameCopy", hookOnly: true }"#));
-    assert!(manifest.contains(r#"kernelFeatures: ["clone"]"#));
+    assert!(manifest.contains(r#"kernelFeatures: ["clone", "weak-references"]"#));
     let types = include_str!("../../../i3cm/types/colors.ts");
     let marked: Vec<&str> = types
         .split("@noClone ")
@@ -102,6 +102,13 @@ fn the_manifest_and_the_types_declare_what_a_clone_needs() {
         .filter_map(|r| r.split('?').next())
         .collect();
     assert_eq!(marked, ["origin", "supersedes"]);
+    let weak: Vec<&str> = types
+        .split("@weak ")
+        .skip(1)
+        .filter_map(|r| r.split('?').next())
+        .collect();
+    assert_eq!(weak, ["scheme"]);
+    assert_eq!(crate::fake::WEAK, ["colors:Settings.scheme"]);
     assert!(!types.contains("@notClonable"));
 }
 
@@ -534,7 +541,8 @@ fn a_copy_protects_its_source() {
     logo(&f, &own, "image/png", PNG);
     let e = order(&f, PERSON, json!([delete(&own)])).unwrap_err();
     assert_eq!(error_id(&e), "object.referenced");
-    let blocker = json!({ "object": c, "type": "*", "field": "clonedFrom", "target": own });
+    let blocker =
+        json!({ "object": c, "type": "colors:BaseScheme", "field": "clonedFrom", "target": own });
     assert_eq!(e["params"]["blockers"], json!([blocker]));
     let link = json!({ "op": "link", "reference": CLONED_FROM, "from": own, "to": c });
     let e = order(&f, PERSON, json!([link])).unwrap_err();

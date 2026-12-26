@@ -370,7 +370,7 @@ in [tenant-admin/README.md](../tenant-admin/README.md#what-a-tenant-decides).
 ```ts
 @ns("colors")
 export class Settings extends PersonSettings {
-  scheme?: Ref<BaseScheme, "chosenBy">;       // own choice: the default or one of the allowed
+  @weak scheme?: Ref<BaseScheme, "chosenBy">; // own choice: the default or one of the allowed
   mode?: Enum<"system" | "light" | "dark">;   // absent means "system"
   highContrast?: boolean;                     // absent means false
 }
@@ -383,7 +383,8 @@ tenant's choice is described under [effective choice](../tenant-admin/README.md#
 `PUT /v1/settings/colors` writes `mode` and `highContrast`; `scheme` is a reference and is set with an
 order (`link` and `unlink`) once the object exists. The hook
 [`checkChoice`](operations.md#the-choice-of-a-person) refuses a new `scheme` that is neither the
-default nor allowed (`colors.not_allowed`). A choice whose permission is withdrawn later stays stored;
+default nor allowed (`colors.not_allowed`). The reference is `@weak`: it does not keep the scheme from being
+deleted, and ends with it ([deleting a scheme in use](operations.md#deleting-a-scheme-in-use)). A choice whose permission is withdrawn later stays stored;
 `resolve` does not apply it.
 
 ## View
@@ -418,7 +419,7 @@ The manifest `i3cm/module.ts` declares:
 
 | Entry | Value |
 |---|---|
-| `module` | `{ name: "colors", requires: ["base"], mandatory: true, version, minKernel: "0.13.0-beta.1", kernelFeatures: ["clone"] }`; `version` equals the Cargo workspace version and the release tag. Kernels from 0.12.2 to 0.13.0-alpha.1 cannot read a pre-release in `minKernel` and refuse the package with `module.bad_part` ([operation](../operator/README.md#on-an-older-kernel)) |
+| `module` | `{ name: "colors", requires: ["base"], mandatory: true, version, minKernel: "0.13.0-beta.2", kernelFeatures: ["clone", "weak-references"] }`; `version` equals the Cargo workspace version and the release tag. Kernels from 0.12.2 to 0.13.0-alpha.1 cannot read a pre-release in `minKernel` and refuse the package with `module.bad_part` ([operation](../operator/README.md#on-an-older-kernel)) |
 | `color` | `{ start: 22 }`, the module's [start number](color-rules.md#start-numbers) |
 | `rooms` | `colors` and `colors-builtin` ([rooms](#rooms)) |
 | `profiles` | `colors:reader`, `colors:designer`, `colors:admin` (assigned to persons) and `colors:keeper` (for the module's own account only); see [profiles](../tenant-admin/README.md#profiles) |

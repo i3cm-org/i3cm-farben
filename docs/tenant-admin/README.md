@@ -41,11 +41,11 @@ choosing a scheme.
 
 The configuration always names a default scheme and a signal scheme, and every setting takes only a
 scheme of its kind ([`checkChoice`](../developer/operations.md#checkchoice)). A custom scheme can be
-deleted only when nothing names it any more: no configuration, no copy made from it, and no person who chose
-it. Otherwise the kernel refuses with `object.referenced` and names what is in the way, as far as you may read
-it. You cannot see or end the choice of a person: ask people to choose something else, or
-leave the scheme and only take it out of the allowed alternatives, which is enough to stop offering it
-([deleting a scheme in use](../developer/operations.md#deleting-a-scheme-in-use)). A scheme that breaks a rule of the module, for example one moved in from
+deleted only when no configuration names it any more and no copy made from it is left. Otherwise the kernel
+refuses with `object.referenced` and names what is in the way, as far as you may read
+it. The choice of a person is not in the way: it ends with the scheme, the default applies to them again, and
+nobody is told, neither you nor the person. To only stop offering a scheme, take it out of the allowed
+alternatives and leave it ([deleting a scheme in use](../developer/operations.md#deleting-a-scheme-in-use)). A scheme that breaks a rule of the module, for example one moved in from
 another room, cannot be newly chosen (`colors.scheme_unusable`): run [`check`](../developer/operations.md#check) on it
 and repair it first. Do not delete the configuration itself: until there is a new one
 the newest `standard` applies to everyone and nobody can choose another scheme, the tenant's choice is
